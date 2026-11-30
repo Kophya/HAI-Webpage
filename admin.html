@@ -163,9 +163,28 @@
         </div>
       </section>
 
-      <!-- CHARTS (Milestone 2 part B) -->
+      <!-- CHARTS (admin/charts.js): summary cards and five charts -->
       <section class="admin-section" id="section-charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
-        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+        <div class="admin-card">
+          <div class="section-head">
+            <h2 data-i18n="charts_title">Income and bookings</h2>
+            <div class="button-row no-print">
+              <div class="field field-inline">
+                <label for="charts-range" data-i18n="charts_label_range">Show</label>
+                <select id="charts-range">
+                  <option value="all" data-i18n="charts_range_all">All time</option>
+                  <option value="30" data-i18n="charts_range_30">Last 30 days</option>
+                  <option value="7" data-i18n="charts_range_7">Last 7 days</option>
+                </select>
+              </div>
+              <button class="btn-secondary" id="btn-charts-print" type="button" data-i18n="btn_print_charts">Print charts</button>
+            </div>
+          </div>
+          <p class="muted" data-i18n="charts_intro">Voided payments are not counted.</p>
+          <p class="form-message" id="charts-message" role="alert" hidden></p>
+          <div class="summary-cards" id="charts-summary"></div>
+        </div>
+        <div class="charts-grid" id="charts-grid"></div>
       </section>
 
       <!-- MAP & BOOTH TYPES (Milestone 2 part B) -->
@@ -464,6 +483,8 @@
   <script src="site-config.js"></script>
   <script src="event-settings.default.js"></script>
   <script src="store.js"></script>
+  <!-- Chart.js 4.4.9 (copied into vendor/, see vendor/README.md), for the Charts tab -->
+  <script src="vendor/chart.umd.min.js"></script>
   <!-- Draws the booth map and legend (same file as the public page) -->
   <script src="map-draw.js"></script>
   <!-- Admin texts (English + Hmong), sign-in, then the admin tabs -->
@@ -474,5 +495,6 @@
   <script src="admin/receipt.js"></script>
   <script src="admin/bookings.js"></script>
   <script src="admin/export.js"></script>
+  <script src="admin/charts.js"></script>
 </body>
 </html>

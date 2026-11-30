@@ -2126,6 +2126,69 @@ const testCases = [
     }
   },
   {
+    id: "admin-charts-summary",
+    name: "Charts: summary cards equal the Bookings tab totals (voided payments and cancelled balances left out); five charts with text alternatives",
+    fn: async () => {
+      await openAdminBookings('owner');
+      const { win, doc } = getApp();
+      assert(Array.from(doc.scripts).some(s => s.getAttribute('src') === 'vendor/chart.umd.min.js') && typeof win.Chart === 'function',
+        "Chart.js is loaded from vendor/ (never a CDN)");
+      // Bookings tab totals with every booking shown (status "All")
+      const bookingTotals = () => {
+        setControl(doc, 'filter-status', 'all');
+        const cells = Array.from(doc.querySelectorAll('#bookings-totals td'));
+        return { paid: cells.find(td => td.getAttribute('data-label') === 'Paid').textContent,
+                 due: cells.find(td => td.getAttribute('data-label') === 'Balance due').textContent };
+      };
+      const card = (id) => doc.querySelector(`#${id} .summary-value`).textContent;
+      const openCharts = async () => {
+        win.adminApp.showSection('charts');
+        await win.adminCharts.reload(); // wait for the fresh numbers
+        await waitFor(() => doc.querySelectorAll('#charts-grid .chart-card').length === 5, 3000, "The five chart cards should be drawn");
+      };
+
+      let totals = bookingTotals();
+      await openCharts();
+      assert(card('card-collected') === totals.paid && totals.paid === '$2,350', `Collected ${card('card-collected')} should equal the Bookings total ${totals.paid} ($2,350)`);
+      assert(card('card-outstanding') === totals.due && totals.due === '$1,250', `Still owed ${card('card-outstanding')} should equal ${totals.due} ($1,250, cancelled booking owes $0)`);
+      assert(card('card-bookings') === '3', `3 active bookings, got ${card('card-bookings')}`);
+      assert(/^3 of \d+$/.test(card('card-booths')), `Booths reserved should be "3 of N", got ${card('card-booths')}`);
+
+      // Void a payment and add one today: both numbers still match
+      const ids = (await win.store.getBooking('39')).payments.map(p => p.id);
+      await win.store.voidPayment('39', ids[0], 'test');
+      await win.store.addPayment('21', { amount: 200, method: 'cash' });
+      win.adminApp.showSection('bookings');
+      await waitFor(() => bookingTotals().paid === '$2,200', 3000, `Bookings tab total should be $2,200 after voiding $350 and adding $200, got ${bookingTotals().paid}`);
+      totals = bookingTotals();
+      await openCharts();
+      assert(card('card-collected') === totals.paid && card('card-outstanding') === totals.due, `After voiding: charts ${card('card-collected')}/${card('card-outstanding')}, bookings ${totals.paid}/${totals.due}`);
+
+      // Date range: only today's $200 is in the last 7 days
+      setControl(doc, 'charts-range', '7');
+      assert(card('card-collected') === '$200', `Last 7 days should show only today's $200, got ${card('card-collected')}`);
+      assert(card('card-outstanding') === totals.due, "Still owed is always as of now");
+      setControl(doc, 'charts-range', 'all');
+
+      // Every chart has a spoken summary and a table of numbers; colours come from the booth types
+      doc.querySelectorAll('#charts-grid .chart-card').forEach(c => {
+        const canvas = c.querySelector('canvas');
+        assert(canvas && canvas.getAttribute('role') === 'img' && canvas.getAttribute('aria-label').length > 10, `${c.id} needs an aria-label`);
+        assert(c.querySelector('details.chart-numbers table'), `${c.id} needs a "Show the numbers" table`);
+      });
+      const byType = win.adminCharts.charts.byType;
+      const foodIndex = byType.data.labels.indexOf('Food');
+      assert(foodIndex >= 0 && byType.data.datasets[0].backgroundColor[foodIndex] === '#ffcc80', "The Food bar uses the Food colour from the settings");
+      assert(doc.querySelector('#chart-methods table').textContent.includes('Cash'), "Payment methods table lists cash");
+      assert(doc.querySelector('#chart-status table').textContent.includes('Deposit paid'), "Status table lists deposits");
+
+      // Hmong labels
+      win.adminApp.setLanguage('hm');
+      assert(doc.querySelector('#chart-by-type h3').textContent === win.ADMIN_TEXT.hm.charts_by_type, "Chart titles follow the language");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  {
     id: "admin-cancelled-balance",
     name: "Admin bookings: a cancelled booking owes $0 everywhere; cancelling a paid booking mentions refunds; it stays visible to undo",
     fn: async () => {
@@ -2867,7 +2930,7 @@ const testCases = [
   // ===========================================================================
   {
     id: "admin-phone-no-sideways",
-    name: "Admin (375px): no sideways scrolling on Bookings and Admins in English and Hmong; all tabs visible; admins as cards",
+    name: "Admin (375px): no sideways scrolling on Bookings, Admins and the other tabs in English and Hmong; all tabs visible; admins as cards",
     fn: async () => {
       iframe.style.width = "375px";
       iframe.style.height = "667px";
@@ -2884,7 +2947,7 @@ const testCases = [
         .slice(0, 5).map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ')[0]}`).join(', ');
       for (const lang of ['en', 'hm']) {
         win.adminApp.setLanguage(lang);
-        for (const section of ['bookings', 'admins']) {
+        for (const section of ['bookings', 'charts', 'admins']) {
           win.adminApp.showSection(section);
           await new Promise(r => setTimeout(r, 150));
           assert(doc.documentElement.scrollWidth <= win.innerWidth, `[${lang}, ${section}] page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen: ${tooWide()}`);
