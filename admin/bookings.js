@@ -801,7 +801,7 @@
     await reload();
   });
   app.onSection('bookings', reload);
-  // Booth types or booths changed (Map & booth types tab)
+  // Booth types or booths changed (Booth map or Booth types & prices tab)
   app.onSettings(() => {
     fillTypeFilter();
     renderTable();

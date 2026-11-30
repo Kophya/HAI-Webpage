@@ -6,8 +6,8 @@
 
    How it is used:
    - In "demo" mode the site starts from these settings.
-   - Owners change the settings on the admin page (Map & booth types, Event
-     details). Those changes are saved through store.js; this file is not
+   - Owners change the settings on the admin page (Booth map, Booth types &
+     prices, Event details). Those changes are saved through store.js; this file is not
      changed by them. In "live" mode these are the settings until saving
      settings to the database is added (Milestone 4).
    - Nothing else in the code should contain prices, booth numbers or venue
