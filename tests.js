@@ -1,0 +1,1026 @@
+/*
+   HAI RESERVATION SITE - BROWSER TEST SUITE
+   Loaded by tests.html. Each test opens index.html in the iframe (always in
+   demo mode with no sample bookings) and checks one feature. run_tests.py
+   opens tests.html?auto=true in a headless browser and prints the results.
+   Kept in its own file because the site's security policy (_headers) does
+   not allow scripts written inside HTML pages.
+*/
+const iframe = document.getElementById('app-frame');
+const runBtn = document.getElementById('btn-run-tests');
+const listContainer = document.getElementById('test-list-container');
+
+const stats = {
+  total: document.getElementById('stat-total'),
+  pass: document.getElementById('stat-pass'),
+  fail: document.getElementById('stat-fail')
+};
+
+// Helper assertions
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message || "Assertion failed");
+  }
+}
+
+// App DOM context accessor
+function getApp() {
+  const win = iframe.contentWindow;
+  const doc = iframe.contentDocument || iframe.contentWindow.document;
+  return { win, doc };
+}
+
+// Remove everything the site keeps in browser storage (keys start "hai_")
+function clearSiteStorage() {
+  Object.keys(localStorage)
+    .filter(key => key.startsWith('hai_'))
+    .forEach(key => localStorage.removeItem(key));
+}
+
+// Add ?mode=demo&seed=0 so the app always runs in demo mode (browser
+// storage, never the real database) and starts with no sample bookings.
+function testUrl(url) {
+  const [path, query] = url.split('?');
+  const params = new URLSearchParams(query || '');
+  params.set('mode', 'demo');
+  params.set('seed', '0');
+  return `${path}?${params.toString()}`;
+}
+
+// Reload app to guarantee clean state.
+// url: page to open (default index.html). options.beforeLoad runs after the
+// storage is cleared and before the page loads (e.g. to remember a language).
+function reloadApp(url = 'index.html', options = {}) {
+  return new Promise((resolve) => {
+    // Clear local storage to prevent test contamination between runs
+    clearSiteStorage();
+    if (options.beforeLoad) options.beforeLoad();
+
+    iframe.onload = async () => {
+      const win = iframe.contentWindow;
+      if (win && win.appReady) {
+        try {
+          await win.appReady;
+        } catch (err) {
+          console.warn("appReady failed:", err);
+        }
+      }
+      // Brief timeout to let JS load and draw initial SVG layout
+      setTimeout(resolve, 200);
+    };
+    iframe.src = testUrl(url);
+  });
+}
+
+// Record every network request the app makes to the Supabase database
+function spyOnDatabaseCalls(win) {
+  const calls = [];
+  const originalFetch = win.fetch;
+  win.fetch = (url, options) => {
+    const urlStr = url ? url.toString() : '';
+    if (urlStr.includes('supabase')) calls.push(urlStr);
+    return originalFetch.call(win, url, options);
+  };
+  return calls;
+}
+
+// Wait until a condition becomes true (checked every 50 ms)
+async function waitFor(check, timeoutMs, message) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      if (check()) return;
+    } catch (err) {
+      // Page may be mid-navigation; keep waiting
+    }
+    await new Promise(r => setTimeout(r, 50));
+  }
+  throw new Error(message || "Timed out waiting for condition");
+}
+
+// Test definitions
+const testCases = [
+  {
+    id: "booth-db",
+    name: "Event settings: booths and booth types are valid",
+    fn: async () => {
+      const { win } = getApp();
+      const settings = win.SETTINGS;
+      assert(settings, "SETTINGS object is not available in app.js");
+      assert(win.CONFIG === undefined, "The old hardcoded CONFIG object should be gone (settings now come from event-settings.default.js)");
+      assert(settings.booths.length === 59, `Expected 59 booths in the settings, got ${settings.booths.length}`);
+
+      // Check for unique IDs
+      const ids = settings.booths.map(b => b.id);
+      const uniqueIds = new Set(ids);
+      assert(ids.length === uniqueIds.size, `Settings list the same booth id twice. Booths: ${ids.length}, unique ids: ${uniqueIds.size}`);
+
+      // Every booth must point at a booth type that exists
+      settings.booths.forEach(booth => {
+        assert(settings.boothTypes[booth.type], `Booth #${booth.id} uses booth type "${booth.type}", which is not in boothTypes`);
+      });
+
+      // Every booth type needs English and Hmong names and number prices
+      Object.entries(settings.boothTypes).forEach(([key, type]) => {
+        assert(type.name && type.name.en && type.name.hm, `Booth type "${key}" is missing its English or Hmong name`);
+        assert(type.shortName && type.shortName.en && type.shortName.hm, `Booth type "${key}" is missing its English or Hmong short name`);
+        assert(typeof type.depositPrice === 'number' && typeof type.fullPrice === 'number', `Prices for booth type "${key}" must be plain numbers`);
+      });
+
+      // Pre-reserved ids must be real booths
+      settings.prereservedIds.forEach(id => {
+        assert(ids.includes(id), `Pre-reserved booth "${id}" does not exist on the map`);
+      });
+    }
+  },
+  {
+    id: "pricing-rules",
+    name: "Booths pricing rules consistency",
+    fn: async () => {
+      const { win } = getApp();
+      const categories = win.SETTINGS.boothTypes;
+      
+      assert(categories.Food.depositPrice === 1000 && categories.Food.fullPrice === 1500, "Food pricing does not match specs ($1000 Dep / $1500 Full)");
+      assert(categories.Boba.depositPrice === 500 && categories.Boba.fullPrice === 750, "Boba pricing does not match specs ($500 Dep / $750 Full)");
+      assert(categories.General.depositPrice === 350 && categories.General.fullPrice === 350, "General pricing does not match specs ($350 Full)");
+      assert(categories.Fruits.depositPrice === 500 && categories.Fruits.fullPrice === 500, "Fruits pricing does not match specs ($500 Full)");
+    }
+  },
+  {
+    id: "legend-from-settings",
+    name: "Price legend is built from the settings (both languages)",
+    fn: async () => {
+      const { win, doc } = getApp();
+
+      // No prices may be hardcoded in the translations any more
+      ['legend_general', 'legend_food', 'legend_boba', 'legend_fruits', 'legend_info'].forEach(key => {
+        assert(win.TRANSLATIONS.en[key] === undefined && win.TRANSLATIONS.hm[key] === undefined,
+          `Translation "${key}" still exists; legend prices must come from the settings`);
+      });
+
+      const legendText = (typeKey) => {
+        const item = doc.querySelector(`[data-legend-type="${typeKey}"]`);
+        assert(item, `Legend entry for booth type "${typeKey}" is missing`);
+        return item.textContent.trim();
+      };
+      assert(legendText('General') === 'General ($350)', `General legend text wrong: "${legendText('General')}"`);
+      assert(legendText('Food') === 'Food ($1,000 / $1,500)', `Food legend text wrong: "${legendText('Food')}"`);
+      assert(legendText('Boba') === 'Boba ($500 / $750)', `Boba legend text wrong: "${legendText('Boba')}"`);
+      assert(legendText('Info') === 'Info (Org use)', `Info legend text wrong: "${legendText('Info')}"`);
+      assert(!doc.querySelector('[data-legend-type="Reserved"]'), "Booth types with no booths on the map should not appear in the legend");
+      assert(doc.getElementById('legend-status-reserved'), "The Reserved/Sold status entry should stay in the legend");
+
+      const foodTitle = doc.querySelector('[data-legend-type="Food"]').title;
+      assert(foodTitle.includes('$1,000 deposit / $1,500 full'), `Food legend tooltip should show deposit and full price, got "${foodTitle}"`);
+
+      // Changing a price in the settings changes the legend
+      win.SETTINGS.boothTypes.Food.depositPrice = 1200;
+      win.renderLegend();
+      assert(legendText('Food') === 'Food ($1,200 / $1,500)', `Legend did not follow the new Food price: "${legendText('Food')}"`);
+
+      // Switching to Hmong uses the Hmong short names
+      win.setLanguage('hm');
+      assert(legendText('General') === 'Khoom Muag ($350)', `Hmong General legend text wrong: "${legendText('General')}"`);
+      assert(legendText('Info') === 'Chaw Qhia Ntawv (Koom Txoos siv)', `Hmong Info legend text wrong: "${legendText('Info')}"`);
+      win.setLanguage('en');
+    }
+  },
+  {
+    id: "venue-from-settings",
+    name: "Venue address and optional event details come from the settings",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const address = win.SETTINGS.event.venue.address;
+      assert(doc.getElementById('venue-address').textContent === address, "Venue address on the page does not match the settings");
+      const encoded = encodeURIComponent(address).replace(/%20/g, '+');
+      assert(doc.getElementById('venue-map').getAttribute('src').includes(encoded), "Venue map does not use the address from the settings");
+      assert(doc.getElementById('btn-directions').href.includes(encoded), "Directions link does not use the address from the settings");
+
+      // Placeholders are empty, so the optional rows stay hidden
+      assert(doc.getElementById('event-dates-row').style.display === 'none', "Empty event dates should be hidden");
+      assert(doc.getElementById('event-contact-row').style.display === 'none', "Empty contact details should be hidden");
+
+      // Filling them in shows them, with any HTML shown as plain text
+      win.SETTINGS.event.venue.address = "1 Test Road, Springdale, AR";
+      win.SETTINGS.event.dates = { start: "2027-06-05", end: "2027-06-06" };
+      win.SETTINGS.event.contact = { name: "<b>Vendor Desk</b>", email: "vendors@example.org", phone: "(479) 555-0100" };
+      win.renderEventInfo();
+      assert(doc.getElementById('venue-address').textContent === "1 Test Road, Springdale, AR", "Changed address was not shown");
+      assert(doc.getElementById('event-dates-row').style.display !== 'none', "Filled-in dates should be shown");
+      assert(doc.getElementById('event-dates').textContent.includes('2027'), "Event dates text is wrong");
+      const contact = doc.getElementById('event-contact');
+      assert(contact.textContent.includes('<b>Vendor Desk</b>') && !contact.querySelector('b'), "Contact name must be shown as text, not HTML");
+      assert(contact.querySelector('a[href="mailto:vendors@example.org"]'), "Contact email link is missing");
+    }
+  },
+  {
+    id: "type-name-translation",
+    name: "Booth type names in lookups switch language by type key",
+    fn: async () => {
+      const { win, doc } = getApp();
+      win.displayLookupResults({
+        boothId: "14", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+        name: "Test", business: "Test Foods", email: "t@example.com", phone: "1",
+        pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "paypal:TEST"
+      });
+      const cat = doc.getElementById('lookup-res-category');
+      assert(cat.textContent === "Food Vendor", `Expected "Food Vendor", got "${cat.textContent}"`);
+      assert(doc.getElementById('lookup-balance-amount').textContent === "$500", "Balance due should be full price minus deposit ($500)");
+      win.setLanguage('hm');
+      assert(cat.textContent === "Muag Zaub Mov", `Expected Hmong "Muag Zaub Mov", got "${cat.textContent}"`);
+      assert(doc.getElementById('lookup-res-status').textContent === "Them Ceev Lawm", "Status badge did not switch to Hmong");
+      win.setLanguage('en');
+      assert(cat.textContent === "Food Vendor", "Booth type name did not switch back to English");
+    }
+  },
+  {
+    id: "store-mode",
+    name: "Store: demo mode by default, address can never switch to live",
+    fn: async () => {
+      const { win } = getApp();
+      const store = win.store;
+      assert(store && store.mode === 'demo', `Tests must run in demo mode, got '${store && store.mode}'`);
+      assert(store.resolveMode({ mode: 'live' }, '?mode=demo') === 'demo', "?mode=demo should force demo mode");
+      assert(store.resolveMode({ mode: 'demo' }, '?mode=live') === 'demo', "?mode=live in the address must NOT switch to live");
+      assert(store.resolveMode({ mode: 'live' }, '') === 'live', "mode: live in site-config.js should give live mode");
+      assert(store.resolveMode({ mode: 'Live ' }, '') === 'demo', "Anything other than exactly 'live' should mean demo");
+      assert(store.resolveMode({}, '') === 'demo', "No mode should mean demo");
+    }
+  },
+  {
+    id: "store-demo-crud",
+    name: "Store (demo): starts empty in tests; add, find, update and list bookings",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const store = win.store;
+      const databaseCalls = spyOnDatabaseCalls(win);
+
+      assert((await store.listBookings()).length === 0, "Tests should start with no bookings (no sample data)");
+      assert(!doc.querySelector('rect.svg-booth.disabled[data-booth-id="4"]'), "Booth 4 should be free at the start");
+
+      const booking = {
+        boothId: "4", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: "Pa Vang", email: "Pa.Vang@Example.com", phone: "479-555-0101", business: "Pa's Crafts",
+        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-TEST1234"
+      };
+      const saved = await store.addBooking(booking);
+      assert(saved.createdAt && saved.date, "addBooking should add createdAt and date");
+
+      // A booth cannot be booked twice
+      let doubleBookingError = null;
+      try { await store.addBooking(booking); } catch (err) { doubleBookingError = err; }
+      assert(doubleBookingError && doubleBookingError.code === 'booth_taken', "Booking the same booth twice should fail with code 'booth_taken'");
+
+      // Find by email + transaction id (case-insensitive), and by name + phone
+      const byTx = await store.findBooking({ email: "pa.vang@example.com", transactionId: "test1234" });
+      assert(byTx && byTx.boothId === "4", "findBooking by email and transaction id failed");
+      const byDetails = await store.findBooking({ email: "pa.vang@example.com", name: "pa", phone: "0101" });
+      assert(byDetails && byDetails.boothId === "4", "findBooking by email, name and phone failed");
+      const wrongEmail = await store.findBooking({ email: "someone@example.com", transactionId: "TEST1234" });
+      assert(wrongEmail === null, "findBooking must not return a booking for a different email");
+
+      const updated = await store.updateBooking("4", { pricePaid: "$999", notAllowed: "x" });
+      assert(updated.pricePaid === "$999", "updateBooking did not change the price paid");
+      assert(updated.notAllowed === undefined, "updateBooking should ignore unknown fields");
+
+      const all = await store.listBookings();
+      assert(all.length === 1 && all[0].pricePaid === "$999", "listBookings does not show the updated booking");
+
+      // The app picks up the new booking on its next refresh
+      await win.loadReservations();
+      assert(doc.querySelector('rect.svg-booth.disabled[data-booth-id="4"]'), "Booth 4 should show as taken after loading bookings");
+      assert(databaseCalls.length === 0, "Demo store must not call the database");
+    }
+  },
+  {
+    id: "store-demo-seed",
+    name: "Store (demo): about 20 realistic sample bookings over 6 weeks",
+    fn: async () => {
+      const { win } = getApp();
+      const settings = win.SETTINGS;
+      const now = new Date();
+      const seed = win.store.buildDemoSeed(settings, now);
+      assert(seed.length >= 18 && seed.length <= 22, `Expected about 20 sample bookings, got ${seed.length}`);
+
+      const ids = seed.map(b => b.boothId);
+      assert(new Set(ids).size === ids.length, "Sample bookings use the same booth twice");
+      seed.forEach(b => {
+        const booth = settings.booths.find(x => x.id === b.boothId);
+        assert(booth, `Sample booking uses unknown booth ${b.boothId}`);
+        assert(settings.boothTypes[booth.type].reservable, `Sample booking uses organizer-only booth ${b.boothId}`);
+        assert(!settings.prereservedIds.includes(b.boothId), `Sample booking uses pre-reserved booth ${b.boothId}`);
+        assert(/@example\.com$/.test(b.email), `Sample email must be on example.com: ${b.email}`);
+        assert(/^demo-(paypal|card):DEMO-/.test(b.transactionId), `Sample transaction id must look fake: ${b.transactionId}`);
+        const ageDays = (now - new Date(b.createdAt)) / 86400000;
+        assert(ageDays >= 0 && ageDays <= 43, `Sample booking date is outside the last 6 weeks: ${b.createdAt}`);
+      });
+
+      const types = new Set(seed.map(b => settings.booths.find(x => x.id === b.boothId).type));
+      assert(types.size >= 3, "Sample bookings should cover several booth types");
+      assert(seed.some(b => b.payMode === 'Deposit Payment Only') && seed.some(b => b.payMode === 'Full Registration Fee'),
+        "Sample bookings should mix deposits and full payments");
+      assert(seed.some(b => b.transactionId.startsWith('demo-paypal')) && seed.some(b => b.transactionId.startsWith('demo-card')),
+        "Sample bookings should mix PayPal and card");
+      const weeks = new Set(seed.map(b => Math.floor((now - new Date(b.createdAt)) / (7 * 86400000))));
+      assert(weeks.size >= 4, "Sample bookings should be spread over several weeks");
+    }
+  },
+  {
+    id: "booth-selection",
+    name: "Interactive booth selection click",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      // Simulate selecting booth 4 (General)
+      const rect = doc.querySelector('rect.svg-booth[x="566"]'); // Booth 4 config coordinates
+      assert(rect !== null, "Could not locate Booth 4 SVG rectangle in the DOM");
+      
+      rect.dispatchEvent(new MouseEvent('click'));
+      
+      assert(win.selectedBooth !== null, "App state selectedBooth remains null after click");
+      assert(win.selectedBooth.id === "4", `Expected booth ID 4, got ${win.selectedBooth.id}`);
+      
+      // Verify Checkout Panel State
+      assert(doc.getElementById('checkout-empty').style.display === "none", "Checkout empty state panel is still visible");
+      assert(doc.getElementById('checkout-active').style.display !== "none", "Checkout active form panel remains hidden");
+      
+      // General booth is fixed price, verify dual options block is hidden
+      assert(doc.getElementById('payment-options-block').style.display === "none", "General booth should not show payment deposit/full selectors");
+      assert(doc.getElementById('fixed-price-block').style.display !== "none", "General booth should display fixed-price-block");
+      assert(doc.getElementById('disp-fixed-price').textContent === "$350", "Fixed price text should equal $350");
+    }
+  },
+  {
+    id: "form-validation",
+    name: "Form invalid values validation",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      // Select a booth first to show panel
+      const rect = doc.querySelector('rect.svg-booth[x="566"]');
+      rect.dispatchEvent(new MouseEvent('click'));
+      
+      // Initial form is blank, validation should fail
+      const val1 = win.validateForm();
+      assert(val1.valid === false, "Form validation succeeded on blank fields");
+      assert(val1.errors.includes("Contact Full Name"), "Validation did not flag empty Contact Name");
+      assert(val1.errors.includes("Email Address"), "Validation did not flag empty Email Address");
+      
+      // Fill invalid email
+      win.elements.inputName.value = "John Doe";
+      win.elements.inputEmail.value = "invalid-email-string";
+      win.elements.inputPhone.value = "123-456-7890";
+      win.elements.inputBusiness.value = "Test Merchandise Co.";
+      
+      const val2 = win.validateForm();
+      assert(val2.valid === false, "Form validation succeeded on malformed email format");
+      assert(val2.errors.some(e => e.includes("valid email format")), "Validation did not flag email checkValidity format check");
+      
+      // Correct email
+      win.elements.inputEmail.value = "johndoe@example.com";
+      const val3 = win.validateForm();
+      assert(val3.valid === true, "Form validation failed on correct field values");
+    }
+  },
+  {
+    id: "mock-booking",
+    name: "End-to-end booking with the demo PayPal payment",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      const databaseCalls = spyOnDatabaseCalls(win);
+
+      // Select Booth 5 (General)
+      const rect = doc.querySelector('rect.svg-booth[x="596"]'); // Booth 5 config coordinates
+      assert(rect !== null, "Could not locate Booth 5 SVG rectangle");
+      rect.dispatchEvent(new MouseEvent('click'));
+      
+      // Populate form fields
+      win.elements.inputName.value = "Tester Bob";
+      win.elements.inputEmail.value = "bob@test.com";
+      win.elements.inputPhone.value = "555-555-5555";
+      win.elements.inputBusiness.value = "Bob's Crafts LLC";
+      
+      // Pay with the pretend PayPal button
+      const demoPayPal = doc.getElementById('btn-demo-pay-paypal');
+      assert(demoPayPal !== null, "Could not find the 'PayPal (demo)' button");
+      assert(demoPayPal.textContent.trim() === "PayPal (demo)", `Demo PayPal button text wrong: "${demoPayPal.textContent}"`);
+      demoPayPal.dispatchEvent(new MouseEvent('click'));
+
+      // Verify Receipt modal is active
+      const receiptModal = doc.getElementById('modal-receipt');
+      await waitFor(() => receiptModal.classList.contains('active'), 3000, "Receipt modal failed to open after booking completion");
+      
+      // Verify receipt contents
+      assert(doc.getElementById('rec-business').textContent === "Bob's Crafts LLC", "Receipt did not map business name correctly");
+      assert(doc.getElementById('rec-booth-id').textContent === "#5", "Receipt did not map booth number correctly");
+      assert(doc.getElementById('rec-total-paid').textContent === "$350", "Receipt did not map payment amount correctly");
+      assert(doc.getElementById('rec-payment-method').textContent === "PayPal (demo)", "Receipt should say the payment method was 'PayPal (demo)'");
+      assert(/^DEMO-[A-Z0-9]{8}$/.test(doc.getElementById('rec-transaction-id').textContent), "Receipt should show a clearly fake DEMO-XXXXXXXX transaction id");
+      
+      // Verify the demo store saved it in browser storage
+      const bookings = JSON.parse(win.localStorage.getItem('hai_demo_bookings'));
+      assert(bookings !== null, "Bookings failed to write to the demo store (hai_demo_bookings)");
+      assert(bookings["5"] !== undefined, "Booth #5 reservation was not saved in the demo store");
+      assert(bookings["5"].name === "Tester Bob", "Demo store booking data is corrupted");
+      assert(bookings["5"].createdAt, "Saved booking should have a createdAt date");
+      assert(/^demo-paypal:DEMO-/.test(bookings["5"].transactionId), `Saved transaction id should start with demo-paypal:, got ${bookings["5"].transactionId}`);
+
+      // The booth is now shown as taken and the database was never called
+      const bookedRect = doc.querySelector('rect.svg-booth[data-booth-id="5"]');
+      assert(bookedRect.classList.contains('disabled'), "Booked booth #5 should be shown as taken on the map");
+      assert(databaseCalls.length === 0, `Demo mode must not call the database, but it called: ${databaseCalls.join(', ')}`);
+    }
+  },
+  {
+    id: "zoom-clamps",
+    name: "Zoom constraints range clamping",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      // Initial zoom 100% (1.0)
+      assert(win.currentZoom === 1.0, "Initial zoom level should be 1.0");
+      
+      const btnIn = doc.getElementById('btn-zoom-in');
+      const btnOut = doc.getElementById('btn-zoom-out');
+      
+      // Zoom in repeatedly
+      for (let i = 0; i < 15; i++) {
+        btnIn.dispatchEvent(new MouseEvent('click'));
+      }
+      // Max zoom clamp is 2.5
+      assert(win.currentZoom === 2.5, `Zoom in failed to clamp at 2.5, went to ${win.currentZoom}`);
+      
+      // Zoom out repeatedly
+      for (let i = 0; i < 20; i++) {
+        btnOut.dispatchEvent(new MouseEvent('click'));
+      }
+      // Min zoom clamp is 0.5
+      assert(win.currentZoom === 0.5, `Zoom out failed to clamp at 0.5, went to ${win.currentZoom}`);
+    }
+  },
+  {
+    id: "desktop-layout-win-lin",
+    name: "Windows/Linux Desktop Layout compatibility (1280px)",
+    fn: async () => {
+      const { doc } = getApp();
+      
+      // Size iframe to standard desktop view
+      iframe.style.width = "1280px";
+      iframe.style.height = "800px";
+      iframe.style.maxWidth = "none";
+      iframe.style.maxHeight = "none";
+      
+      // Trigger layout resize event
+      iframe.contentWindow.dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 200)); // wait for layout repaint
+      
+      const map = doc.querySelector('.map-workspace').getBoundingClientRect();
+      const sidebar = doc.querySelector('.sidebar-checkout').getBoundingClientRect();
+      const location = doc.querySelector('.location-container').getBoundingClientRect();
+      
+      // Check side-by-side positioning
+      assert(map.right <= sidebar.left + 5, `Expected Map Workspace on left of Checkout Sidebar on Desktop. Map right: ${map.right}, Sidebar left: ${sidebar.left}`);
+      
+      // Check location map card is placed below the fold (below main viewport container)
+      const appContainer = doc.querySelector('.app-container').getBoundingClientRect();
+      assert(location.top >= appContainer.bottom - 5, `Expected Event Location Card to sit below the fold on desktop. Location top: ${location.top}, Main bottom: ${appContainer.bottom}`);
+    }
+  },
+  {
+    id: "mobile-layout-ios",
+    name: "iOS Mobile Safari Layout & gesture compatibility (375px)",
+    fn: async () => {
+      const { doc } = getApp();
+      
+      // Resize sandbox to standard iOS iPhone portrait width
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      iframe.style.maxWidth = "100%";
+      iframe.style.maxHeight = "100%";
+      
+      iframe.contentWindow.dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 200)); // wait for layout repaint
+      
+      const map = doc.querySelector('.map-workspace').getBoundingClientRect();
+      const sidebar = doc.querySelector('.sidebar-checkout').getBoundingClientRect();
+      const location = doc.querySelector('.location-container').getBoundingClientRect();
+      
+      // Check vertical stacking sequence: Map on top, Sidebar in middle, Location card at bottom
+      assert(map.bottom <= sidebar.top + 5, `Expected Map Workspace above Checkout Sidebar. Map bottom: ${map.bottom}, Sidebar top: ${sidebar.top}`);
+      assert(sidebar.bottom <= location.top + 5, `Expected Checkout Sidebar above Location Card. Sidebar bottom: ${sidebar.bottom}, Location top: ${location.top}`);
+      
+      // Verify viewport meta tag exists (critical for mobile Safari layout scaling)
+      const metaViewport = doc.querySelector('meta[name="viewport"]');
+      assert(metaViewport !== null, "Viewport meta tag is missing (required for iOS scaling compatibility)");
+      assert(metaViewport.getAttribute('content').includes('width=device-width'), "Viewport meta tag does not contain device-width initialization");
+      
+      // Verify SVG canvas contains pinch zoom listeners
+      const canvas = doc.getElementById('canvas-container');
+      assert(canvas !== null, "Interactive SVG canvas container was not found");
+      const wrapper = doc.querySelector('.map-canvas-wrapper');
+      assert(wrapper !== null, "Map wrapper (.map-canvas-wrapper) not found");
+      const rect = wrapper.getBoundingClientRect();
+      assert(rect.width > 10, "Map wrapper width collapsed to: " + rect.width);
+      assert(rect.height > 10, "Map wrapper height collapsed to: " + rect.height);
+    }
+  },
+  {
+    id: "mobile-layout-android",
+    name: "Android Mobile Chrome Layout & viewport compatibility (412px)",
+    fn: async () => {
+      const { doc } = getApp();
+      
+      // Resize sandbox to standard Android Galaxy portrait width
+      iframe.style.width = "412px";
+      iframe.style.height = "915px";
+      iframe.style.maxWidth = "100%";
+      iframe.style.maxHeight = "100%";
+      
+      iframe.contentWindow.dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 200)); // wait for layout repaint
+      
+      const map = doc.querySelector('.map-workspace').getBoundingClientRect();
+      const sidebar = doc.querySelector('.sidebar-checkout').getBoundingClientRect();
+      const location = doc.querySelector('.location-container').getBoundingClientRect();
+      
+      // Check vertical stacking sequence on Android
+      assert(map.bottom <= sidebar.top + 5, `Expected Map Workspace above Checkout Sidebar on Android. Map bottom: ${map.bottom}, Sidebar top: ${sidebar.top}`);
+      assert(sidebar.bottom <= location.top + 5, `Expected Checkout Sidebar above Location Card on Android. Sidebar bottom: ${sidebar.bottom}, Location top: ${location.top}`);
+
+      const wrapper = doc.querySelector('.map-canvas-wrapper');
+      assert(wrapper !== null, "Map wrapper (.map-canvas-wrapper) not found on Android");
+      const rect = wrapper.getBoundingClientRect();
+      assert(rect.width > 10, "Map wrapper width collapsed on Android to: " + rect.width);
+      assert(rect.height > 10, "Map wrapper height collapsed on Android to: " + rect.height);
+    }
+  },
+  {
+    id: "bilingual-translation",
+    name: "Hmong/English bilingual language toggling",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      // Default language should be English
+      assert(win.currentLang === 'en', "Initial language should be English ('en')");
+      const brandTitle = doc.getElementById('brand-title');
+      assert(brandTitle.textContent.trim() === "Hmong Association, Inc", `Expected English title 'Hmong Association, Inc', got '${brandTitle.textContent}'`);
+      
+      // Find and click language switcher button
+      const btnLang = doc.getElementById('btn-language-toggle');
+      assert(btnLang !== null, "Language toggle button not found");
+      
+      btnLang.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100)); // wait for translation redraw
+      
+      // Check that language changed to Hmong
+      assert(win.currentLang === 'hm', "Language should switch to Hmong ('hm')");
+      assert(brandTitle.textContent.trim() === "Koom Txoos Hmoob, Inc", `Expected Hmong title 'Koom Txoos Hmoob, Inc', got '${brandTitle.textContent}'`);
+      
+      // Click again to toggle back to English
+      btnLang.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100));
+      
+      assert(win.currentLang === 'en', "Language should toggle back to English ('en')");
+      assert(brandTitle.textContent.trim() === "Hmong Association, Inc", "Title did not toggle back to English correctly");
+    }
+  },
+  {
+    id: "lang-from-address",
+    name: "?lang=hm in the address opens the page in Hmong",
+    fn: async () => {
+      await reloadApp('index.html?lang=hm');
+      const { win, doc } = getApp();
+      assert(win.currentLang === 'hm', `Expected Hmong ('hm') from ?lang=hm, got '${win.currentLang}'`);
+      assert(doc.getElementById('brand-title').textContent.trim() === "Koom Txoos Hmoob, Inc", "Title is not in Hmong");
+      assert(doc.documentElement.lang === 'hmn', `Page language attribute should be 'hmn', got '${doc.documentElement.lang}'`);
+
+      // The toggle keeps the address in step so a reload keeps the choice
+      doc.getElementById('btn-language-toggle').dispatchEvent(new MouseEvent('click'));
+      assert(win.currentLang === 'en', "Toggle should switch to English");
+      assert(win.location.search.includes('lang=en'), `Address should now say lang=en, got '${win.location.search}'`);
+    }
+  },
+  {
+    id: "lang-remembered",
+    name: "Remembered language choice is used when the address has no ?lang=",
+    fn: async () => {
+      await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_language_pref', 'hm') });
+      const { win } = getApp();
+      assert(win.currentLang === 'hm', `Expected the remembered Hmong choice, got '${win.currentLang}'`);
+    }
+  },
+  {
+    id: "hmong-redirect",
+    name: "hmong.html redirects to index.html?lang=hm",
+    fn: async () => {
+      const html = await (await fetch('hmong.html')).text();
+      assert(html.includes('url=index.html?lang=hm'), "hmong.html is missing the meta refresh to index.html?lang=hm");
+      assert(html.includes('href="index.html?lang=hm"'), "hmong.html is missing the fallback link");
+      assert(!html.includes('app.js'), "hmong.html should be a small redirect page, not a copy of the site");
+
+      iframe.src = 'hmong.html';
+      await waitFor(() => iframe.contentWindow.location.href.includes('index.html?lang=hm') &&
+                          iframe.contentWindow.currentLang === 'hm', 5000,
+                    "hmong.html did not end up on index.html?lang=hm in Hmong");
+    }
+  },
+  {
+    id: "lookup-modal-tabs",
+    name: "Dual lookup strategy (tabs, field visibility, validations)",
+    fn: async () => {
+      const { win, doc } = getApp();
+      
+      const linkLookup = doc.getElementById('link-lookup-booking');
+      assert(linkLookup !== null, "Lookup footer link not found");
+      
+      const modalLookupEl = doc.getElementById('modal-lookup');
+      assert(modalLookupEl !== null && !modalLookupEl.classList.contains('active'), "Lookup modal should not be active initially");
+      
+      linkLookup.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100));
+      
+      assert(modalLookupEl.classList.contains('active'), "Lookup modal should be active after clicking footer link");
+      assert(win.activeLookupTab === 'txid', "Default lookup tab should be 'txid'");
+      
+      const groupTxid = doc.getElementById('group-lookup-txid');
+      const groupDetails = doc.getElementById('group-lookup-details');
+      assert(groupTxid.style.display !== 'none', "Transaction ID group should be visible in txid tab");
+      assert(groupDetails.style.display === 'none', "Personal info group should be hidden in txid tab");
+      
+      const inputTxid = doc.getElementById('input-lookup-txid');
+      const inputName = doc.getElementById('input-lookup-name');
+      const docInputPhone = doc.getElementById('input-lookup-phone');
+      
+      assert(inputTxid.required === true, "Transaction ID should be required in txid tab");
+      assert(inputName.required === false, "Contact Name should not be required in txid tab");
+      assert(docInputPhone.required === false, "Phone Number should not be required in txid tab");
+      
+      const btnTabDetails = doc.getElementById('btn-tab-details');
+      assert(btnTabDetails !== null, "Details tab button not found");
+      btnTabDetails.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100));
+      
+      assert(win.activeLookupTab === 'details', "Lookup tab should switch to 'details'");
+      assert(groupTxid.style.display === 'none', "Transaction ID group should be hidden in details tab");
+      assert(groupDetails.style.display !== 'none', "Personal info group should be visible in details tab");
+      
+      assert(inputTxid.required === false, "Transaction ID should not be required in details tab");
+      assert(inputName.required === true, "Contact Name should be required in details tab");
+      assert(docInputPhone.required === true, "Phone Number should be required in details tab");
+      
+      const btnTabTxid = doc.getElementById('btn-tab-txid');
+      assert(btnTabTxid !== null, "TxID tab button not found");
+      btnTabTxid.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100));
+      
+      assert(win.activeLookupTab === 'txid', "Lookup tab should switch back to 'txid'");
+      assert(groupTxid.style.display !== 'none', "Transaction ID group should be visible again");
+      assert(groupDetails.style.display === 'none', "Personal info group should be hidden again");
+      
+      const btnClose = doc.getElementById('btn-lookup-close-x');
+      assert(btnClose !== null, "Close button not found");
+      btnClose.dispatchEvent(new MouseEvent('click'));
+      await new Promise(r => setTimeout(r, 100));
+      assert(!modalLookupEl.classList.contains('active'), "Lookup modal should not be active after closing");
+    }
+  },
+  {
+    id: "demo-card-payment",
+    name: "Demo card payment, Hmong receipt and admin logbook rendering",
+    fn: async () => {
+      const { win, doc } = getApp();
+
+      // Select a Food booth (deposit option) and choose the deposit
+      const rect = doc.querySelector('rect.svg-booth[data-booth-id="14"]');
+      assert(rect !== null, "Could not locate Booth 14 SVG rectangle");
+      rect.dispatchEvent(new MouseEvent('click'));
+      assert(win.selectedPaymentMode === 'deposit', "Food booth should start on the deposit option");
+
+      win.elements.inputName.value = "Card Tester";
+      win.elements.inputEmail.value = "card@example.com";
+      win.elements.inputPhone.value = "123-456-7890";
+      win.elements.inputBusiness.value = "Card Shop";
+
+      const demoCard = doc.getElementById('btn-demo-pay-card');
+      assert(demoCard !== null, "Could not find the 'Card (demo)' button");
+      demoCard.dispatchEvent(new MouseEvent('click'));
+      assert(demoCard.disabled, "Demo button should be disabled while the pretend payment is processing");
+
+      const receiptModal = doc.getElementById('modal-receipt');
+      await waitFor(() => receiptModal.classList.contains('active'), 3000, "Receipt modal failed to open after the demo card payment");
+      assert(doc.getElementById('rec-business').textContent === "Card Shop", "Receipt did not map business name correctly");
+      assert(doc.getElementById('rec-booth-id').textContent === "#14", "Receipt did not map booth number correctly");
+      assert(doc.getElementById('rec-total-paid').textContent === "$1000", "Receipt should show the $1000 deposit");
+      assert(doc.getElementById('rec-payment-method').textContent === "Card (demo)", "Receipt did not display 'Card (demo)' as payment method");
+      assert(!doc.getElementById('rec-transaction-id').textContent.includes("demo-card:"), "Receipt transaction id should not show the demo-card: prefix");
+
+      // The receipt follows the language toggle
+      win.setLanguage('hm');
+      assert(doc.getElementById('rec-payment-method').textContent === "Npav (demo)", "Receipt payment method did not switch to Hmong");
+      assert(doc.getElementById('rec-booth-category').textContent === "Muag Zaub Mov", "Receipt booth type did not switch to Hmong");
+      assert(doc.getElementById('rec-pay-mode').textContent === "Them Ceev Lawm", "Receipt payment mode did not switch to Hmong");
+      win.setLanguage('en');
+
+      // Open admin logbook (shown in demo mode) and check the row
+      const btnAdmin = doc.getElementById('btn-admin-dashboard');
+      if (btnAdmin && btnAdmin.style.display !== 'none') {
+        btnAdmin.dispatchEvent(new MouseEvent('click'));
+        await new Promise(r => setTimeout(r, 100));
+        const rows = Array.from(doc.querySelectorAll('#admin-table-body tr'));
+        const row = rows.find(r => r.textContent.includes("Card Shop"));
+        assert(row, "Admin logbook did not list the new booking");
+        assert(row.textContent.includes("Card (demo)"), "Admin logbook did not show 'Card (demo)' as payment method");
+      }
+    }
+  },
+  {
+    id: "no-card-fields",
+    name: "Security: no card number/expiry/CVC fields and no 'Skip Payment' buttons",
+    fn: async () => {
+      const { win, doc } = getApp();
+
+      // Show both payment areas: select a booth and open a balance payment
+      doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new MouseEvent('click'));
+      win.displayLookupResults({
+        boothId: "15", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+        name: "T", business: "T", email: "t@example.com", phone: "1",
+        pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "paypal:OLD"
+      });
+
+      const html = doc.documentElement.outerHTML.toLowerCase();
+      const inputs = Array.from(doc.querySelectorAll('input'));
+      inputs.forEach(input => {
+        const text = `${input.id} ${input.name} ${input.placeholder} ${input.getAttribute('autocomplete') || ''}`.toLowerCase();
+        assert(!/card|cvc|cvv|expir|cc-/.test(text), `Found an input that looks like a card field: #${input.id} (${input.placeholder})`);
+      });
+      assert(!html.includes('skip payment'), "A 'Skip Payment' test button is still on the page");
+      assert(!doc.getElementById('btn-test-bypass') && !doc.getElementById('btn-bypass-balance'), "Skip Payment buttons must be removed");
+      assert(typeof win.validateStripeCard === 'undefined', "The old card validation function should be removed");
+      assert(!doc.querySelector('script[src*="paypal.com"]'), "In demo mode the PayPal script must not be loaded");
+      assert(win.payments.provider === 'demo', "Demo mode should use the demo payment provider");
+      assert(doc.getElementById('btn-demo-pay-paypal') && doc.getElementById('btn-demo-pay-card'), "Checkout should offer 'PayPal (demo)' and 'Card (demo)'");
+      assert(doc.getElementById('btn-demo-pay-card-balance'), "Balance payment should offer 'Card (demo)'");
+    }
+  },
+  {
+    id: "payment-method-labels",
+    name: "Payment method names for new demo ids and older PayPal/Stripe ids",
+    fn: async () => {
+      const { win } = getApp();
+      const label = (id) => win.getPaymentMethodFromTxId(id, 'en');
+      assert(label('demo-paypal:DEMO-ABCD2345') === 'PayPal (demo)', "demo-paypal id should read 'PayPal (demo)'");
+      assert(label('demo-card:DEMO-ABCD2345') === 'Card (demo)', "demo-card id should read 'Card (demo)'");
+      assert(label('paypal:8XY12345') === 'PayPal', "Older paypal: ids should read 'PayPal'");
+      assert(label('stripe:ch_123') === 'Stripe', "Older stripe: ids should read 'Stripe'");
+      assert(label('MOCK-PAY-123') === 'PayPal', "Older ids with no prefix should read 'PayPal'");
+      assert(label('paypal:A / stripe:ch_B') === 'PayPal + Stripe', "Deposit + balance with two methods should list both");
+      assert(label('demo-card:DEMO-A / demo-paypal:DEMO-B') === 'Card (demo) + PayPal (demo)', "Two demo methods should list both");
+      assert(win.getPaymentMethodFromTxId('demo-card:DEMO-A', 'hm') === 'Npav (demo)', "Hmong card label should be 'Npav (demo)'");
+      assert(win.payments.displayTxId('demo-paypal:DEMO-A / stripe:ch_B') === 'DEMO-A / ch_B', "displayTxId should strip method prefixes");
+      assert(/^demo-card:DEMO-[A-Z0-9]{8}$/.test(win.payments.makeDemoTxId('card')), "Demo ids should look like demo-card:DEMO-XXXXXXXX");
+    }
+  },
+  {
+    id: "balance-payment-demo",
+    name: "Look up a deposit booking and pay the balance with a demo payment",
+    fn: async () => {
+      const { win, doc } = getApp();
+      await win.store.addBooking({
+        boothId: "16", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+        name: "Neng Her", email: "neng@example.com", phone: "479-555-0199", business: "Her Kitchen",
+        pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "demo-paypal:DEMO-BALTEST1"
+      });
+
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('input-lookup-email').value = "NENG@example.com";
+      doc.getElementById('input-lookup-txid').value = "baltest1";
+      doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+
+      await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
+      assert(doc.getElementById('lookup-balance-amount').textContent === "$500", "Balance due should be $500");
+
+      doc.getElementById('btn-demo-pay-paypal-balance').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('lookup-success').style.display === 'block', 3000, "Balance payment did not finish");
+
+      const saved = (await win.store.listBookings()).find(b => b.boothId === "16");
+      assert(saved.payMode === "Full Registration Fee", "Booking should now be fully paid");
+      assert(saved.pricePaid === "$1500", `Price paid should be $1500, got ${saved.pricePaid}`);
+      assert(/^demo-paypal:DEMO-BALTEST1 \/ demo-paypal:DEMO-/.test(saved.transactionId), `Balance id should be added after ' / ', got ${saved.transactionId}`);
+    }
+  },
+  {
+    id: "demo-banner",
+    name: "DEMO banner is shown in both languages and cannot be closed",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const banner = doc.getElementById('demo-banner');
+      assert(banner && !banner.hidden && banner.offsetHeight > 0, "DEMO banner should be visible in demo mode");
+      assert(banner.textContent.includes('DEMO'), "Banner should say DEMO");
+      assert(banner.textContent.includes(win.TRANSLATIONS.en.demo_banner), "Banner should include the English text");
+      assert(banner.textContent.includes(win.TRANSLATIONS.hm.demo_banner), "Banner should include the Hmong text");
+      assert(!banner.querySelector('button'), "Banner must not have a close button");
+
+      // Still there in Hmong and above an open pop-up window
+      win.setLanguage('hm');
+      assert(banner.textContent.includes(win.TRANSLATIONS.en.demo_banner), "Banner should keep both languages after switching to Hmong");
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      const bannerZ = parseInt(win.getComputedStyle(banner).zIndex, 10);
+      const modalZ = parseInt(win.getComputedStyle(doc.getElementById('modal-lookup')).zIndex, 10);
+      assert(bannerZ > modalZ, `Banner (z-index ${bannerZ}) should stay above pop-up windows (z-index ${modalZ})`);
+    }
+  },
+  {
+    id: "admin-button-demo",
+    name: "Admin button is always shown in demo mode and labelled as demo",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const btnAdmin = doc.getElementById('btn-admin-dashboard');
+      assert(btnAdmin.style.display !== 'none', "Admin button should be visible in demo mode without a passcode");
+      assert(btnAdmin.textContent.includes('(demo)'), `Admin button should be labelled as demo, got "${btnAdmin.textContent}"`);
+      btnAdmin.dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('modal-admin-logbook').classList.contains('active'), "Admin logbook should open");
+      assert(doc.getElementById('admin-stat-db').textContent === win.TRANSLATIONS.en.admin_db_demo, "Admin logbook should say the data is demo data");
+      win.setLanguage('hm');
+      assert(btnAdmin.textContent.includes('(demo)'), "Admin button should stay labelled as demo in Hmong");
+    }
+  },
+  {
+    id: "security-headers",
+    name: "Security: _headers sets CSP, framing, nosniff and referrer rules",
+    fn: async () => {
+      const response = await fetch('_headers');
+      assert(response.ok, "_headers file is missing");
+      const lines = (await response.text()).split('\n').filter(l => !l.trim().startsWith('#'));
+      const header = (name) => {
+        const line = lines.find(l => l.trim().toLowerCase().startsWith(name.toLowerCase() + ':'));
+        return line ? line.split(':').slice(1).join(':').trim() : null;
+      };
+      assert(lines.some(l => l.trim() === '/*'), "_headers should apply to every page (/*)");
+
+      const csp = header('Content-Security-Policy');
+      assert(csp, "Content-Security-Policy header is missing");
+      const directive = (name) => (csp.split(';').map(d => d.trim()).find(d => d.startsWith(name + ' ')) || '');
+      assert(directive('default-src').includes("'self'"), "CSP default-src should be 'self'");
+      assert(!directive('script-src').includes("'unsafe-inline'") && !directive('script-src').includes("'unsafe-eval'"),
+        "CSP script-src must not allow inline scripts or eval");
+      assert(directive('script-src').includes('https://www.paypal.com'), "CSP should allow the PayPal checkout script");
+      assert(directive('font-src').includes('https://fonts.gstatic.com'), "CSP should allow Google Fonts");
+      const supabaseHost = new URL(getApp().win.HAI_SITE.supabaseUrl).origin;
+      assert(directive('connect-src').includes(supabaseHost), `CSP connect-src should allow the Supabase address in site-config.js (${supabaseHost})`);
+      assert(directive('frame-ancestors') === "frame-ancestors 'self'", "CSP should only allow this site to frame itself");
+      assert(directive('object-src') === "object-src 'none'", "CSP should block plugins (object-src 'none')");
+
+      assert(header('X-Frame-Options') === 'SAMEORIGIN', "X-Frame-Options should be SAMEORIGIN");
+      assert(header('X-Content-Type-Options') === 'nosniff', "X-Content-Type-Options should be nosniff");
+      assert(header('Referrer-Policy') === 'strict-origin-when-cross-origin', "Referrer-Policy should be strict-origin-when-cross-origin");
+    }
+  },
+  {
+    id: "no-inline-scripts",
+    name: "Security: pages have no inline scripts or inline event handlers (needed for the CSP)",
+    fn: async () => {
+      for (const page of ['index.html', 'hmong.html', 'tests.html']) {
+        const html = await (await fetch(page)).text();
+        const parsed = new DOMParser().parseFromString(html, 'text/html');
+        parsed.querySelectorAll('script').forEach(script => {
+          assert(script.getAttribute('src'), `${page} has an inline <script>; move it into a .js file`);
+          const src = script.getAttribute('src');
+          assert(!/^https?:/i.test(src), `${page} loads a script from another website (${src}); vendor it or load it from payments.js`);
+        });
+        parsed.querySelectorAll('*').forEach(el => {
+          Array.from(el.attributes).forEach(attr => {
+            assert(!/^on/i.test(attr.name), `${page} has an inline event handler ${attr.name} on <${el.tagName.toLowerCase()}>`);
+            assert(!/^\s*javascript:/i.test(attr.value), `${page} has a javascript: link`);
+          });
+        });
+      }
+    }
+  }
+];
+
+// Initialize list of test cases in UI
+function initUI() {
+  listContainer.innerHTML = '';
+  stats.total.textContent = testCases.length;
+  stats.pass.textContent = 0;
+  stats.fail.textContent = 0;
+
+  testCases.forEach(tc => {
+    const card = document.createElement('div');
+    card.className = 'test-card';
+    card.id = `tc-${tc.id}`;
+    card.innerHTML = `
+      <div class="test-header">
+        <span class="test-name">${tc.name}</span>
+        <span class="test-badge badge-pending" id="badge-${tc.id}">Pending</span>
+      </div>
+      <div class="test-error" id="err-${tc.id}"></div>
+      <span class="test-time" id="time-${tc.id}">-- ms</span>
+    `;
+    listContainer.appendChild(card);
+  });
+}
+
+// Run tests
+async function runDiagnostics() {
+  runBtn.disabled = true;
+  runBtn.textContent = 'Testing...';
+  initUI();
+
+  let passedCount = 0;
+  let failedCount = 0;
+  const results = [];
+
+  for (const tc of testCases) {
+    const badge = document.getElementById(`badge-${tc.id}`);
+    const errBlock = document.getElementById(`err-${tc.id}`);
+    const timeBlock = document.getElementById(`time-${tc.id}`);
+
+    badge.textContent = 'Running';
+    badge.className = 'test-badge badge-running';
+
+    // Reset app state
+    await reloadApp();
+
+    const start = performance.now();
+    let passed = false;
+    let errMsg = null;
+    let errStack = null;
+    try {
+      await tc.fn();
+      const duration = Math.round(performance.now() - start);
+      
+      badge.textContent = 'Pass';
+      badge.className = 'test-badge badge-pass';
+      timeBlock.textContent = `${duration} ms`;
+      passedCount++;
+      stats.pass.textContent = passedCount;
+      passed = true;
+      results.push({ id: tc.id, name: tc.name, passed: true, duration });
+    } catch (err) {
+      const duration = Math.round(performance.now() - start);
+      console.error(err);
+      
+      badge.textContent = 'Fail';
+      badge.className = 'test-badge badge-fail';
+      errBlock.textContent = err.message + "\n\nStack:\n" + err.stack;
+      errBlock.style.display = 'block';
+      timeBlock.textContent = `${duration} ms`;
+      failedCount++;
+      stats.fail.textContent = failedCount;
+      passed = false;
+      errMsg = err.message;
+      errStack = err.stack;
+      results.push({ id: tc.id, name: tc.name, passed: false, error: errMsg, stack: errStack, duration });
+    }
+  }
+
+  // Reset sandbox size at the end of all tests
+  iframe.style.width = "100%";
+  iframe.style.height = "100%";
+  iframe.style.maxWidth = "100%";
+  iframe.style.maxHeight = "100%";
+  if (iframe.contentWindow) {
+    iframe.contentWindow.dispatchEvent(new Event('resize'));
+  }
+
+  runBtn.disabled = false;
+  runBtn.textContent = 'Run Diagnostics';
+
+  // Auto-submit if auto query param is active
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('auto') === 'true') {
+    try {
+      await fetch('/submit-results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ results, passed: failedCount === 0 })
+      });
+    } catch (e) {
+      console.error("Failed to submit results", e);
+    }
+  }
+}
+
+// Event listener
+runBtn.addEventListener('click', runDiagnostics);
+
+// Initial setup on page load
+window.addEventListener('load', () => {
+  initUI();
+  if (window.location.protocol === 'file:') {
+    document.getElementById('protocol-warning').style.display = 'block';
+    // Disable Run button to prevent confusing failures
+    runBtn.disabled = true;
+    runBtn.style.opacity = '0.5';
+    runBtn.style.cursor = 'not-allowed';
+    runBtn.title = 'Please use the local server http://localhost:8080/tests.html to run tests.';
+  } else {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('auto') === 'true') {
+      // Auto run
+      runDiagnostics();
+    }
+  }
+});

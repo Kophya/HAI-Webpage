@@ -67,6 +67,41 @@ body {
   overflow-x: hidden;
 }
 
+/* DEMO banner: always visible in demo mode, cannot be closed */
+.demo-banner {
+  background: #b91c1c;
+  color: #ffffff;
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  position: sticky;
+  top: 0;
+  z-index: 1100; /* stays above the header and pop-up windows */
+}
+
+.demo-banner[hidden] {
+  display: none;
+}
+
+.demo-banner-tag {
+  background: #ffffff;
+  color: #b91c1c;
+  border-radius: 4px;
+  padding: 0 6px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.demo-banner-hm {
+  opacity: 0.9;
+}
+
 header {
   background: rgba(255, 255, 255, 0.95);
   padding: 20px 40px;

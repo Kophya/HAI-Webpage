@@ -43,6 +43,9 @@ const TRANSLATIONS = {
     brand_subtitle: "Arkansas Merchandise/Vendors Layout & Reservations",
     scale_note: "(Note: Dimensions and layout are not to scale)",
     btn_admin_dashboard: "🔑 Admin Dashboard",
+    btn_admin_dashboard_demo: "🔑 Admin Dashboard (demo)",
+    demo_banner: "This is a practice (demo) website. Bookings and payments here are pretend: no real money is charged and no booth is really reserved.",
+    confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.",
     btn_reset_cache: "Reset Map",
     
     // Legend (booth type names and prices come from the event settings)
@@ -127,6 +130,7 @@ const TRANSLATIONS = {
     admin_label_revenue: "Total Revenue Collected",
     admin_label_db: "Database Status",
     admin_db_connected: "Connected",
+    admin_db_demo: "Demo (this browser only)",
     admin_placeholder_search: "Search by Business, Contact Name, Booth ID, or Transaction ID...",
     admin_th_booth: "Booth #",
     admin_th_business: "Business / Vendor",
@@ -201,6 +205,10 @@ const TRANSLATIONS = {
     brand_subtitle: "Arkansas Kev Sau Npe & Ceev Cov Chaw Muag Khoom",
     scale_note: "(Faj seeb: Cov chaw ntsuas tsis yog raws nraim li qhov tseeb)",
     btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
+    btn_admin_dashboard_demo: "🔑 Tswj Xyuas Chaw (demo)",
+    // TODO(hmong): best-effort translation of demo_banner, please have a Hmong speaker check it
+    demo_banner: "Qhov no yog lub vev xaib sim (demo) xwb. Kev ceev chaw thiab kev them nyiaj ntawm no tsis yog tiag: tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
+    confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.", // TODO(hmong): needs translation
     btn_reset_cache: "Rov Pib Map Tshiab",
     
     // Legend (booth type names and prices come from the event settings)
@@ -285,6 +293,7 @@ const TRANSLATIONS = {
     admin_label_revenue: "Tag Nrho Nyiaj Sau Tau",
     admin_label_db: "Chaw Khaws Nyiaj Txuas",
     admin_db_connected: "Txuas Lawm",
+    admin_db_demo: "Demo (this browser only)", // TODO(hmong): needs translation
     admin_placeholder_search: "Nrhiav raws li Lub Npe, Tus Hais, Tus Booth, lossis Tus ID...",
     admin_th_booth: "Booth #",
     admin_th_business: "Lag Luam / Tus Muag",
@@ -763,14 +772,7 @@ async function startApp() {
   // remembered choice, then English.
   setLanguage(detectStartLanguage());
 
-  // Check URL query parameters to reveal Admin Dashboard button (Option A)
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('view') === ADMIN_PASSCODE) {
-    const btnAdmin = document.getElementById('btn-admin-dashboard');
-    if (btnAdmin) {
-      btnAdmin.style.display = 'block';
-    }
-  }
+  showModeFeatures();
 
   await loadReservations();
 
@@ -778,6 +780,42 @@ async function startApp() {
   setInterval(() => {
     loadReservations().catch(err => console.error("Silent refresh failed:", err));
   }, 15000);
+}
+
+// --- DEMO / LIVE MODE FEATURES ---
+// Demo mode: show the DEMO banner (cannot be closed), always show the admin
+// button (labelled as demo) and the "Reset Map" button.
+// Live mode: no banner, no reset button, and the admin button only appears
+// with the URL passcode.
+function showModeFeatures() {
+  const isDemo = store.mode === 'demo';
+  const btnAdmin = document.getElementById('btn-admin-dashboard');
+  const btnReset = document.getElementById('btn-reset-cache');
+  const banner = document.getElementById('demo-banner');
+
+  if (banner) {
+    banner.hidden = !isDemo;
+    // The banner always shows both languages, whatever language is selected
+    document.getElementById('demo-banner-en').textContent = TRANSLATIONS.en.demo_banner;
+    document.getElementById('demo-banner-hm').textContent = TRANSLATIONS.hm.demo_banner;
+  }
+  if (btnReset) btnReset.style.display = isDemo ? '' : 'none';
+
+  if (isDemo) {
+    if (btnAdmin) {
+      setTranslatedText(btnAdmin, 'btn_admin_dashboard_demo');
+      btnAdmin.style.display = 'block';
+    }
+    setTranslatedText(document.getElementById('admin-stat-db'), 'admin_db_demo');
+    return;
+  }
+
+  // TODO(milestone-2): replace the URL passcode with a real admin login
+  // (Supabase Auth) on a separate admin page, and remove ADMIN_PASSCODE.
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('view') === ADMIN_PASSCODE && btnAdmin) {
+    btnAdmin.style.display = 'block';
+  }
 }
 
 // --- BOOKINGS ---
@@ -814,7 +852,7 @@ async function loadReservations() {
 // Reset button: forget bookings kept in this browser (demo bookings, or the
 // live-mode offline copy) and reload them
 elements.btnResetCache.addEventListener('click', async () => {
-  if (confirm("Are you sure you want to reset all booking testing mock status? This clears all simulated bookings.")) {
+  if (confirm(t('confirm_reset_demo'))) {
     await store.resetLocalBookings();
     selectedBooth = null;
     updateCheckoutPanel();
@@ -1231,6 +1269,10 @@ function updatePaymentOptionsUI() {
 
 // --- EVENT HANDLERS ---
 function setupEventListeners() {
+  // The booking form is never sent anywhere directly (payment buttons save it),
+  // so pressing Enter must not reload the page.
+  elements.formBooking.addEventListener('submit', (e) => e.preventDefault());
+
   // Language Switcher Toggle Click Event
   const btnLang = document.getElementById('btn-language-toggle');
   if (btnLang) {

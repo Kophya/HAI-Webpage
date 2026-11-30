@@ -21,7 +21,8 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 - `store.js`: data layer. All bookings and settings go through `store` (demo: browser storage with `hai_demo_` keys and sample bookings; live: Supabase)
 - `payments.js`: payment layer. Demo mode shows pretend "PayPal (demo)" / "Card (demo)" buttons; live mode loads the PayPal SDK only when needed. No card fields ever
 - `hmong.html` + `lang-redirect.js`: old Hmong address, now redirects to `index.html?lang=hm` (the language comes from `?lang=hm`, the toggle, or the remembered choice)
-- `tests.html`: in-browser test suite; `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
+- `tests.html` + `tests.js`: in-browser test suite (always runs the app in demo mode with no sample bookings); `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
+- `_headers`: security headers for Netlify / Cloudflare Pages (Content-Security-Policy, framing, nosniff, referrer). Pages may not contain inline scripts or `on...=` handlers; put code in `.js` files
 - `docs/`: volunteer and security documentation
 - `.claude/agents/`: the development agent team
 
