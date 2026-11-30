@@ -283,9 +283,9 @@ const testCases = [
       assert(doubleBookingError && doubleBookingError.code === 'booth_taken', "Booking the same booth twice should fail with code 'booth_taken'");
 
       // Find by email + transaction id (case-insensitive), and by name + phone
-      const byTx = await store.findBooking({ email: "pa.vang@example.com", transactionId: "test1234" });
+      const byTx = await store.findBooking({ email: "pa.vang@example.com", transactionId: "demo-test1234" });
       assert(byTx && byTx.boothId === "4", "findBooking by email and transaction id failed");
-      const byDetails = await store.findBooking({ email: "pa.vang@example.com", name: "pa", phone: "0101" });
+      const byDetails = await store.findBooking({ email: "pa.vang@example.com", name: "pa", phone: "(479) 555 0101" });
       assert(byDetails && byDetails.boothId === "4", "findBooking by email, name and phone failed");
       const wrongEmail = await store.findBooking({ email: "someone@example.com", transactionId: "TEST1234" });
       assert(wrongEmail === null, "findBooking must not return a booking for a different email");
@@ -805,7 +805,7 @@ const testCases = [
 
       doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
       doc.getElementById('input-lookup-email').value = "NENG@example.com";
-      doc.getElementById('input-lookup-txid').value = "baltest1";
+      doc.getElementById('input-lookup-txid').value = "demo-baltest1";
       doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
 
       await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
@@ -879,6 +879,72 @@ const testCases = [
     }
   },
   {
+    id: "lookup-exact-match",
+    name: "Lookup needs the full transaction id and ignores phone punctuation",
+    fn: async () => {
+      const { win } = getApp();
+      const match = win.store.matchesQuery;
+      const booking = { email: "Mai@Example.com", name: "Mai Vang", phone: "(479) 555-0101",
+                        transactionId: "demo-paypal:DEMO-ABCD2345 / demo-card:DEMO-WXYZ6789" };
+      assert(match(booking, { email: "mai@example.com", transactionId: "DEMO-ABCD2345" }), "Full id without prefix should match");
+      assert(match(booking, { email: "mai@example.com", transactionId: "demo-wxyz6789" }), "Second (balance) id should match, any case");
+      assert(match(booking, { email: "mai@example.com", transactionId: "demo-card:DEMO-WXYZ6789" }), "Full id with prefix should match");
+      assert(!match(booking, { email: "mai@example.com", transactionId: "ABCD" }), "Part of an id must NOT match");
+      assert(!match(booking, { email: "mai@example.com", transactionId: "DEMO" }), "A common fragment must NOT match");
+      assert(!match(booking, { email: "other@example.com", transactionId: "DEMO-ABCD2345" }), "Wrong email must not match");
+      assert(match(booking, { email: "mai@example.com", name: "mai", phone: "479 555 0101" }), "Phone with spaces should match");
+      assert(match(booking, { email: "mai@example.com", name: "Vang", phone: "479.555.0101" }), "Phone with dots should match");
+      assert(!match(booking, { email: "mai@example.com", name: "mai", phone: "0101" }), "Part of a phone number must NOT match");
+      assert(!match(booking, { email: "mai@example.com", name: "", phone: "" }), "Empty name and phone must not match");
+    }
+  },
+  {
+    id: "csv-formula-injection",
+    name: "Security: CSV export neutralises spreadsheet formulas",
+    fn: async () => {
+      const { win } = getApp();
+      assert(win.csvCell('=1+1') === `"'=1+1"`, `=1+1 should export as '=1+1, got ${win.csvCell('=1+1')}`);
+      ['+1', '-1', '@SUM(A1)', '\tx', '\rx'].forEach(v => {
+        assert(win.csvCell(v).startsWith(`"'`), `Cell starting with ${JSON.stringify(v[0])} should get a leading '`);
+      });
+      assert(win.csvCell('Say "hi"') === '"Say ""hi"""', "Quotes should be doubled");
+      assert(win.csvCell(null) === '""' && win.csvCell(350) === '"350"', "Empty and number cells should export cleanly");
+
+      await win.store.addBooking({
+        boothId: "7", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: "=HYPERLINK(\"http://evil\")", email: "x@example.com", phone: "+1 479", business: "@evil",
+        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-CSV00001"
+      });
+      await win.loadReservations();
+      const csv = win.buildCSV();
+      const line = csv.split('\n').find(l => l.includes('evil'));
+      assert(line.includes(`"'=HYPERLINK(""http://evil"")"`), `Formula in the name was not neutralised: ${line}`);
+      assert(line.includes(`"'@evil"`) && line.includes(`"'+1 479"`), `@ and + cells were not neutralised: ${line}`);
+    }
+  },
+  {
+    id: "input-limits",
+    name: "Security: text inputs have length limits, enforced by the store too",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const limits = { 'input-name': 100, 'input-business': 100, 'input-email': 254, 'input-phone': 30 };
+      Object.entries(limits).forEach(([id, limit]) => {
+        assert(doc.getElementById(id).maxLength === limit, `#${id} should have maxlength ${limit}`);
+      });
+      let error = null;
+      try {
+        await win.store.addBooking({ boothId: "8", name: "x".repeat(101), email: "a@example.com", phone: "1", business: "b",
+                                     pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-LIMIT001" });
+      } catch (err) { error = err; }
+      assert(error && error.code === 'invalid_field', "store.addBooking should refuse a 101-character name");
+      error = null;
+      try { await win.store.updateBooking("8", { phone: "1".repeat(31) }); } catch (err) { error = err; }
+      assert(error && error.code === 'invalid_field', "store.updateBooking should refuse a 31-character phone");
+      assert((await win.store.listBookings()).length === 0, "Refused bookings must not be saved");
+      assert(win.escapeHtml(0) === '0' && win.escapeHtml(undefined) === '' && win.escapeHtml('<b>') === '&lt;b&gt;', "escapeHtml should handle numbers, empty values and tags");
+    }
+  },
+  {
     id: "demo-banner",
     name: "DEMO banner is shown in both languages and cannot be closed",
     fn: async () => {
@@ -938,6 +1004,7 @@ const testCases = [
         "CSP script-src must not allow inline scripts or eval");
       assert(allows('script-src', 'https://www.paypal.com'), "CSP should allow the PayPal checkout script");
       assert(allows('font-src', 'https://fonts.gstatic.com'), "CSP should allow Google Fonts");
+      assert(allows('frame-src', "'self'"), "CSP frame-src must include 'self' so tests.html can show index.html");
       const supabaseHost = new URL(getApp().win.HAI_SITE.supabaseUrl).origin;
       assert(allows('connect-src', supabaseHost), `CSP connect-src should allow the Supabase address in site-config.js (${supabaseHost})`);
       assert(directive('frame-ancestors') === "frame-ancestors 'self'", "CSP should only allow this site to frame itself");

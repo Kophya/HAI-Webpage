@@ -173,19 +173,19 @@
         <form class="booking-form" id="form-booking">
           <div class="form-group">
             <label for="input-name" data-i18n="label_contact_name">Contact Full Name *</label>
-            <input type="text" id="input-name" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name" required>
+            <input type="text" id="input-name" maxlength="100" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name" required>
           </div>
           <div class="form-group">
             <label for="input-email" data-i18n="label_email">Email Address *</label>
-            <input type="email" id="input-email" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
+            <input type="email" id="input-email" maxlength="254" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
           </div>
           <div class="form-group">
             <label for="input-phone" data-i18n="label_phone">Phone Number *</label>
-            <input type="tel" id="input-phone" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone" required>
+            <input type="tel" id="input-phone" maxlength="30" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone" required>
           </div>
           <div class="form-group">
             <label for="input-business" data-i18n="label_business">Business / Vendor Name *</label>
-            <input type="text" id="input-business" class="form-control" placeholder="ABC Merchandise Co." data-i18n-placeholder="placeholder_business" required>
+            <input type="text" id="input-business" maxlength="100" class="form-control" placeholder="ABC Merchandise Co." data-i18n-placeholder="placeholder_business" required>
           </div>
 
           <!-- Payment buttons are drawn here by payments.js (demo buttons, or PayPal in live mode).
@@ -462,22 +462,22 @@
         <form id="form-lookup" style="display: flex; flex-direction: column; gap: 14px;">
           <div class="form-group">
             <label for="input-lookup-email" data-i18n="lookup_label_email">Registered Email Address *</label>
-            <input type="email" id="input-lookup-email" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
+            <input type="email" id="input-lookup-email" maxlength="254" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
           </div>
           
           <div class="form-group" id="group-lookup-txid">
             <label for="input-lookup-txid" data-i18n="lookup_label_txid">Original Transaction ID *</label>
-            <input type="text" id="input-lookup-txid" class="form-control" placeholder="DEMO-XXXXXXXX or PAYID-XXXXXX"data-i18n-placeholder="lookup_placeholder_txid" required>
+            <input type="text" id="input-lookup-txid" maxlength="100" class="form-control" placeholder="DEMO-XXXXXXXX or PAYID-XXXXXX"data-i18n-placeholder="lookup_placeholder_txid" required>
           </div>
 
           <div id="group-lookup-details" style="display: none; flex-direction: column; gap: 14px;">
             <div class="form-group">
               <label for="input-lookup-name" data-i18n="label_contact_name">Contact Full Name *</label>
-              <input type="text" id="input-lookup-name" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name">
+              <input type="text" id="input-lookup-name" maxlength="100" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name">
             </div>
             <div class="form-group">
               <label for="input-lookup-phone" data-i18n="label_phone">Phone Number *</label>
-              <input type="tel" id="input-lookup-phone" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone">
+              <input type="tel" id="input-lookup-phone" maxlength="30" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone">
             </div>
           </div>
 

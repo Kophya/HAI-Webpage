@@ -19,6 +19,38 @@ from http.server import SimpleHTTPRequestHandler, HTTPServer
 DEFAULT_PORT = 8081
 test_results = None
 server_should_stop = False
+csp_violations = []  # Content-Security-Policy violations reported by the browser
+
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_site_headers():
+    """Read the headers for every page ("/*" block) from the _headers file,
+    so the tests run with the same security headers as the real website."""
+    headers = {}
+    path = os.path.join(ROOT_DIR, '_headers')
+    if not os.path.exists(path):
+        return headers
+    in_all_pages_block = False
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            if not line[0].isspace():
+                # A new path line starts a new block
+                in_all_pages_block = (stripped == '/*')
+                continue
+            if in_all_pages_block and ':' in stripped:
+                name, value = stripped.split(':', 1)
+                headers[name.strip()] = value.strip()
+    # Ask the browser to report any policy violation back to this test server
+    if 'Content-Security-Policy' in headers:
+        headers['Content-Security-Policy'] += '; report-uri /csp-report'
+    return headers
+
+
+SITE_HEADERS = load_site_headers()
 
 # Common browser installations on Windows
 CHROME_PATHS = [
@@ -69,9 +101,25 @@ class TestResultsHandler(SimpleHTTPRequestHandler):
         # Suppress HTTP request logs to keep terminal output clean
         pass
 
+    def end_headers(self):
+        # Send the security headers from _headers with every response
+        for name, value in SITE_HEADERS.items():
+            self.send_header(name, value)
+        super().end_headers()
+
     def do_POST(self):
-        global test_results, server_should_stop
-        if self.path == '/submit-results':
+        global test_results
+        if self.path == '/csp-report':
+            content_length = int(self.headers.get('Content-Length') or 0)
+            body = self.rfile.read(content_length).decode('utf-8', 'replace')
+            try:
+                report = json.loads(body).get('csp-report', {})
+            except ValueError:
+                report = {'raw': body}
+            csp_violations.append(report)
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == '/submit-results':
             content_length = int(self.headers['Content-Length'])
             post_data = self.rfile.read(content_length)
             test_results = json.loads(post_data.decode('utf-8'))
@@ -82,9 +130,6 @@ class TestResultsHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(b'{"status":"ok"}')
-            
-            # Signal server to terminate
-            server_should_stop = True
         else:
             self.send_response(404)
             self.end_headers()
@@ -99,6 +144,7 @@ class TestResultsHandler(SimpleHTTPRequestHandler):
 def run_server(port):
     server_address = ('', port)
     httpd = HTTPServer(server_address, TestResultsHandler)
+    httpd.timeout = 0.5  # wake up regularly to check whether to stop
     while not server_should_stop:
         httpd.handle_request()
     httpd.server_close()
@@ -141,7 +187,7 @@ def main():
     
     browser_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    print("[*] Running 9 test modules (resizing viewports, calculating pricing rules, DOM selection).")
+    print("[*] Running the browser test suite (tests.html) with the security headers from _headers.")
     print("[*] Waiting for results...")
 
     # Wait for results
@@ -151,6 +197,11 @@ def main():
             print("\n[TIMEOUT] Testing exceeded limit of 30 seconds.")
             break
         time.sleep(0.5)
+
+    # Give the browser a moment to send any late security-policy reports
+    global server_should_stop
+    time.sleep(1.0)
+    server_should_stop = True
 
     # Clean up browser process
     try:
@@ -183,7 +234,18 @@ def main():
         print("="*60)
         print(f"Summary: {passed_count} / {len(results)} passed.")
         print("="*60)
-        
+
+        # Any Content-Security-Policy violation means the site broke its own
+        # security rules (e.g. an inline script) and would break when hosted.
+        if csp_violations:
+            print(f"[FAIL] | {len(csp_violations)} Content-Security-Policy violation(s) reported by the browser:")
+            for v in csp_violations[:20]:
+                print(f"         {v.get('violated-directive') or v.get('effective-directive')} blocked "
+                      f"'{v.get('blocked-uri')}' on {v.get('document-uri')}")
+            passed_all = False
+        else:
+            print("No Content-Security-Policy violations.")
+
         if passed_all:
             print("Success: All diagnostics passed!")
             sys.exit(0)

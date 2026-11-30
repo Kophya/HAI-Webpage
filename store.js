@@ -97,16 +97,44 @@
     }
   }
 
+  // Only the digits of a phone number: "(479) 555-0101" -> "4795550101"
+  function phoneDigits(value) {
+    return (value || '').toString().replace(/\D/g, '');
+  }
+
   // Does a booking match a lookup query?
   //   { email, transactionId }  or  { email, name, phone }
+  // The transaction id must be complete (one of the ids on the booking, with
+  // or without its "demo-card:"-style prefix), ignoring upper/lower case.
+  // Phone numbers are compared by their digits only.
   function matchesQuery(booking, query) {
-    const lower = (value) => (value || '').toString().toLowerCase();
-    if (lower(booking.email) !== lower(query.email)) return false;
+    const lower = (value) => (value || '').toString().trim().toLowerCase();
+    if (!lower(query.email) || lower(booking.email) !== lower(query.email)) return false;
     if (query.transactionId) {
-      return lower(booking.transactionId).includes(lower(query.transactionId));
+      const wanted = lower(query.transactionId);
+      return lower(booking.transactionId).split('/').some(part => {
+        const id = part.trim();
+        return id === wanted || id.replace(/^[a-z-]+:/, '') === wanted;
+      });
     }
-    return lower(booking.name).includes(lower(query.name)) &&
-           lower(booking.phone).includes(lower(query.phone));
+    const digits = phoneDigits(query.phone);
+    return lower(query.name) !== '' && lower(booking.name).includes(lower(query.name)) &&
+           digits !== '' && phoneDigits(booking.phone) === digits;
+  }
+
+  // --- INPUT LIMITS ---
+  // The same limits as the form fields (maxlength) in index.html.
+  const FIELD_LIMITS = { name: 100, business: 100, email: 254, phone: 30 };
+
+  // Throw an error if a text field is too long (code "invalid_field")
+  function checkFieldLimits(fields) {
+    Object.keys(FIELD_LIMITS).forEach(field => {
+      if (fields[field] !== undefined && String(fields[field] ?? '').length > FIELD_LIMITS[field]) {
+        const error = new Error(`${field} is longer than ${FIELD_LIMITS[field]} characters.`);
+        error.code = 'invalid_field';
+        throw error;
+      }
+    });
   }
 
   // --- DATABASE ROW <-> BOOKING ---
@@ -396,6 +424,10 @@
     },
 
     async findBooking(query) {
+      // TODO(milestone-4): this lets the public key search bookings with
+      // wildcard (substring) matches. It must become an exact-match,
+      // server-side lookup (a Supabase RPC) that only returns the caller's
+      // own booking, with exact transaction id and normalised phone digits.
       let queryUrl = `${SITE.supabaseUrl}/rest/v1/bookings?email=ilike.${encodeURIComponent(query.email)}`;
       if (query.transactionId) {
         queryUrl += `&transaction_id=ilike.*${encodeURIComponent(query.transactionId)}*`;
@@ -466,13 +498,21 @@
     getSettings: () => backend.getSettings(),
     saveSettings: (settings) => backend.saveSettings(settings),
     listBookings: () => backend.listBookings(),
-    addBooking: (booking) => backend.addBooking(booking),
+    addBooking: async (booking) => {
+      checkFieldLimits(booking);
+      return backend.addBooking(booking);
+    },
     findBooking: (query) => backend.findBooking(query),
-    updateBooking: (boothId, changes) => backend.updateBooking(boothId, changes),
+    updateBooking: async (boothId, changes) => {
+      checkFieldLimits(changes);
+      return backend.updateBooking(boothId, changes);
+    },
     resetLocalBookings: () => backend.resetLocalBookings(),
 
     // Exposed for tests and the admin pages
     resolveMode: resolveMode,
-    buildDemoSeed: buildDemoSeed
+    buildDemoSeed: buildDemoSeed,
+    matchesQuery: matchesQuery,
+    fieldLimits: FIELD_LIMITS
   };
 })();

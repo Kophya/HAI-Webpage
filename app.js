@@ -1849,10 +1849,19 @@ function renderAdminTable(searchQuery = '') {
   }
 }
 
+// One spreadsheet cell for the CSV file. Text starting with = + - @ (or a tab
+// or line break) could run as a formula in Excel, so it gets a leading ' to
+// make Excel treat it as plain text. Quotes are doubled and the cell quoted.
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 // Generate CSV string and trigger browser file download (Excel spreadsheet format)
-function exportCSV() {
+function buildCSV() {
   const headers = ["Booth #", "Business / Vendor", "Contact Name", "Email", "Phone", "Price Paid", "Payment Mode", "Payment Method", "Date", "Transaction ID"];
-  const csvRows = [headers.join(",")];
+  const csvRows = [headers.map(csvCell).join(",")];
   
   // Sort by booth ID numerically before exporting
   const sortedBookings = Object.values(localReservations).sort((a, b) => {
@@ -1867,22 +1876,15 @@ function exportCSV() {
     const payMethodVal = getPaymentMethodFromTxId(b.transactionId, 'en');
     const cleanTxId = payments.displayTxId(b.transactionId);
 
-    const row = [
-      `"${dispId.replace(/"/g, '""')}"`,
-      `"${(b.business || '').replace(/"/g, '""')}"`,
-      `"${(b.name || '').replace(/"/g, '""')}"`,
-      `"${(b.email || '').replace(/"/g, '""')}"`,
-      `"${(b.phone || '').replace(/"/g, '""')}"`,
-      `"${(b.pricePaid || '').replace(/"/g, '""')}"`,
-      `"${(b.payMode || '').replace(/"/g, '""')}"`,
-      `"${payMethodVal}"`,
-      `"${(b.date || '').replace(/"/g, '""')}"`,
-      `"${cleanTxId.replace(/"/g, '""')}"`
-    ];
-    csvRows.push(row.join(","));
+    const row = [dispId, b.business, b.name, b.email, b.phone, b.pricePaid, b.payMode, payMethodVal, b.date, cleanTxId];
+    csvRows.push(row.map(csvCell).join(","));
   });
-  
-  const csvContent = csvRows.join("\n");
+
+  return csvRows.join("\n");
+}
+
+function exportCSV() {
+  const csvContent = buildCSV();
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   
@@ -2044,8 +2046,7 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
 
 // Standard security helper to escape HTML inputs and protect against XSS injection
 function escapeHtml(str) {
-  if (!str) return '';
-  return str
+  return String(str ?? '')
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -2065,6 +2066,9 @@ window.renderLegend = renderLegend;
 window.renderEventInfo = renderEventInfo;
 window.setLanguage = setLanguage;
 window.displayLookupResults = displayLookupResults;
+window.csvCell = csvCell;
+window.buildCSV = buildCSV;
+window.escapeHtml = escapeHtml;
 Object.defineProperty(window, 'checkoutInProgress', {
   get: () => checkoutInProgress,
   configurable: true,
