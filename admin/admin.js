@@ -1,0 +1,286 @@
+/*
+   ADMIN PAGE - sign-in, top bar, tabs and language
+   ================================================
+   This file runs admin.html. It:
+   - shows the sign-in view until someone signs in (admin/auth.js),
+   - shows the top bar (who is signed in, role, Sign out, language),
+   - switches between the tabs (Bookings, Charts, Map, Event, Admins),
+   - gives the other admin files a few shared tools through `adminApp`.
+
+   Other admin files (bookings.js, admins.js, export.js) register themselves:
+     adminApp.onReady(fn)            fn(user) runs once someone is signed in
+     adminApp.onLanguage(fn)         fn(lang) runs when the language changes
+     adminApp.onSection(name, fn)    fn() runs each time that tab is opened
+*/
+(function () {
+  'use strict';
+
+  const TEXT = window.ADMIN_TEXT;
+  const SECTIONS = ['bookings', 'charts', 'map', 'event', 'admins'];
+  const OWNER_ONLY_SECTIONS = ['admins'];
+
+  // --- PAGE STATE ---
+  let lang = 'en';          // 'en' or 'hm'
+  let user = null;          // the signed-in admin { email, name, role }
+  let settings = null;      // event settings (booth types, booths, event)
+  let currentSection = null;
+  const readyListeners = [];
+  const languageListeners = [];
+  const sectionListeners = {};
+
+  // --- TEXTS ---
+  // A text in the active language, with {placeholders} filled in
+  function t(key, values) {
+    const text = (TEXT[lang] && TEXT[lang][key]) || TEXT.en[key] || key;
+    return values ? fillText(text, values) : text;
+  }
+
+  // Set an element's text from a text name and remember it, so it is
+  // re-translated when the language changes
+  function setText(el, key, values) {
+    if (!el) return;
+    el.setAttribute('data-text-key', key);
+    if (values) el.setAttribute('data-text-values', JSON.stringify(values));
+    else el.removeAttribute('data-text-values');
+    el.textContent = t(key, values);
+  }
+
+  // Re-translate everything set with setText()
+  function retranslateDynamicTexts() {
+    document.querySelectorAll('[data-text-key]').forEach(el => {
+      const raw = el.getAttribute('data-text-values');
+      el.textContent = t(el.getAttribute('data-text-key'), raw ? JSON.parse(raw) : null);
+    });
+  }
+
+  // Switch the admin page to English ('en') or Hmong ('hm')
+  function setLanguage(newLang) {
+    lang = newLang === 'hm' ? 'hm' : 'en';
+    saveLanguagePref(lang);
+    setDocumentLanguage(lang);
+    applyTranslations(TEXT[lang]);
+    retranslateDynamicTexts();
+    const toggle = document.getElementById('btn-language-toggle');
+    if (toggle) toggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
+    document.title = `${t('admin_page_title')} – HAI`;
+    languageListeners.forEach(fn => fn(lang));
+  }
+
+  // --- FORM MESSAGES ---
+  // Show a message next to a form field: the element "<inputId>-error".
+  // The text is re-translated when the language changes.
+  function showFieldError(inputId, key, values) {
+    const input = document.getElementById(inputId);
+    const box = document.getElementById(`${inputId}-error`);
+    if (!box) return;
+    setText(box, key, values);
+    box.hidden = false;
+    if (input) {
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', box.id);
+    }
+  }
+
+  // Hide all field messages inside a form (or other container)
+  function clearFieldErrors(container) {
+    container.querySelectorAll('.field-error').forEach(box => {
+      box.hidden = true;
+      box.textContent = '';
+      box.removeAttribute('data-text-key');
+    });
+    container.querySelectorAll('[aria-invalid]').forEach(input => input.removeAttribute('aria-invalid'));
+  }
+
+  // Show a message box (role="alert"); kind is "error" or "success"
+  function showMessage(boxId, key, values, kind) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    setText(box, key, values);
+    box.className = `form-message form-message-${kind || 'error'}`;
+    box.hidden = false;
+  }
+
+  function hideMessage(boxId) {
+    const box = document.getElementById(boxId);
+    if (box) box.hidden = true;
+  }
+
+  // Text name for an error from auth.js or store.js (falls back to a general message)
+  function errorKey(err, prefix) {
+    const key = `${prefix || 'auth_error_'}${err && err.code}`;
+    return TEXT.en[key] ? key : 'error_unexpected';
+  }
+
+  // --- DEMO BANNER ---
+  // Shown in demo mode in both languages; it cannot be closed
+  function showDemoBanner() {
+    const banner = document.getElementById('demo-banner');
+    if (!banner) return;
+    banner.hidden = store.mode !== 'demo';
+    document.getElementById('demo-banner-en').textContent = TEXT.en.demo_banner_short;
+    document.getElementById('demo-banner-hm').textContent = TEXT.hm.demo_banner_short;
+    document.getElementById('demo-banner-long-en').textContent = TEXT.en.demo_banner;
+    document.getElementById('demo-banner-long-hm').textContent = TEXT.hm.demo_banner;
+  }
+
+  // ===========================================================================
+  // SIGN-IN VIEW
+  // ===========================================================================
+  function showSignIn() {
+    document.getElementById('view-app').hidden = true;
+    document.getElementById('view-signin').hidden = false;
+    document.getElementById('topbar-user').hidden = true;
+    document.getElementById('btn-sign-out').hidden = true;
+    document.getElementById('signin-demo').hidden = auth.mode !== 'demo';
+    document.getElementById('btn-magic-link').hidden = auth.mode === 'demo';
+  }
+
+  // Read and check the sign-in form; returns { email, password } or null
+  function readSignInForm(needPassword) {
+    const form = document.getElementById('form-signin');
+    clearFieldErrors(form);
+    hideMessage('signin-message');
+    const email = document.getElementById('signin-email').value.trim();
+    const password = document.getElementById('signin-password').value;
+    let ok = true;
+    if (!email) { showFieldError('signin-email', 'error_required_email'); ok = false; }
+    if (needPassword && !password) { showFieldError('signin-password', 'error_required_password'); ok = false; }
+    return ok ? { email, password } : null;
+  }
+
+  // Run a sign-in attempt and open the admin pages if it works
+  async function attemptSignIn(signInCall) {
+    try {
+      const signedIn = await signInCall();
+      document.getElementById('signin-password').value = '';
+      await showApp(signedIn);
+    } catch (err) {
+      console.warn('Sign-in failed:', err);
+      showMessage('signin-message', errorKey(err));
+    }
+  }
+
+  function setupSignInEvents() {
+    document.getElementById('form-signin').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const values = readSignInForm(true);
+      if (values) attemptSignIn(() => auth.signIn(values.email, values.password));
+    });
+    document.getElementById('btn-demo-owner').addEventListener('click', () => attemptSignIn(() => auth.signInDemo('owner')));
+    document.getElementById('btn-demo-staff').addEventListener('click', () => attemptSignIn(() => auth.signInDemo('staff')));
+    document.getElementById('btn-magic-link').addEventListener('click', async () => {
+      const values = readSignInForm(false);
+      if (!values) return;
+      try {
+        await auth.sendMagicLink(values.email);
+        showMessage('signin-message', 'magic_link_sent', null, 'success');
+      } catch (err) {
+        showMessage('signin-message', errorKey(err));
+      }
+    });
+  }
+
+  // ===========================================================================
+  // SIGNED-IN VIEW: top bar and tabs
+  // ===========================================================================
+  async function showApp(signedInUser) {
+    user = signedInUser;
+    if (store.setActor) store.setActor(user);
+    document.getElementById('view-signin').hidden = true;
+    document.getElementById('view-app').hidden = false;
+    document.getElementById('btn-sign-out').hidden = false;
+    document.getElementById('topbar-user').hidden = false;
+    setText(document.getElementById('topbar-user-name'), 'signed_in_as', { name: user.name || user.email });
+    setText(document.getElementById('topbar-user-role'), `role_${user.role}`);
+    document.getElementById('tab-admins').hidden = user.role !== 'owner';
+
+    for (const fn of readyListeners) await fn(user);
+    const fromAddress = window.location.hash.replace('#', '');
+    showSection(SECTIONS.includes(fromAddress) ? fromAddress : 'bookings');
+  }
+
+  // Open one tab and hide the others. Owner-only tabs fall back to Bookings.
+  function showSection(name) {
+    if (!SECTIONS.includes(name)) name = 'bookings';
+    if (OWNER_ONLY_SECTIONS.includes(name) && (!user || user.role !== 'owner')) name = 'bookings';
+    currentSection = name;
+    SECTIONS.forEach(section => {
+      const tab = document.getElementById(`tab-${section}`);
+      const panel = document.getElementById(`section-${section}`);
+      tab.setAttribute('aria-selected', section === name ? 'true' : 'false');
+      tab.classList.toggle('active', section === name);
+      panel.hidden = section !== name;
+    });
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${name}`);
+    }
+    (sectionListeners[name] || []).forEach(fn => fn());
+  }
+
+  // Sign out and reload, so no personal data stays on the screen
+  async function signOut() {
+    await auth.signOut();
+    if (store.setActor) store.setActor(null);
+    window.location.replace(`${window.location.pathname}${window.location.search}`);
+  }
+
+  function setupAppEvents() {
+    SECTIONS.forEach(section => {
+      document.getElementById(`tab-${section}`).addEventListener('click', () => showSection(section));
+    });
+    document.getElementById('btn-sign-out').addEventListener('click', signOut);
+    document.getElementById('btn-language-toggle').addEventListener('click', () => {
+      setLanguage(lang === 'en' ? 'hm' : 'en');
+    });
+  }
+
+  // ===========================================================================
+  // START
+  // ===========================================================================
+  async function start() {
+    setupSignInEvents();
+    setupAppEvents();
+    setLanguage(detectStartLanguage());
+    showDemoBanner();
+    try {
+      settings = await store.getSettings();
+    } catch (err) {
+      console.error('Could not load the event settings; using the built-in template.', err);
+      settings = JSON.parse(JSON.stringify(window.HAI_DEFAULT_SETTINGS));
+    }
+
+    let signedIn = null;
+    try {
+      signedIn = await auth.currentUser();
+    } catch (err) {
+      console.warn('Could not check who is signed in:', err);
+    }
+    if (signedIn) await showApp(signedIn);
+    else showSignIn();
+  }
+
+  // --- TOOLS FOR THE OTHER ADMIN FILES ---
+  window.adminApp = {
+    t: t,
+    setText: setText,
+    showFieldError: showFieldError,
+    clearFieldErrors: clearFieldErrors,
+    showMessage: showMessage,
+    hideMessage: hideMessage,
+    errorKey: errorKey,
+    showSection: showSection,
+    setLanguage: setLanguage,
+    onReady: (fn) => readyListeners.push(fn),
+    onLanguage: (fn) => languageListeners.push(fn),
+    onSection: (name, fn) => { (sectionListeners[name] = sectionListeners[name] || []).push(fn); },
+    get lang() { return lang; },
+    get user() { return user; },
+    get settings() { return settings; },
+    set settings(value) { settings = value; },
+    get currentSection() { return currentSection; }
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    window.appReady = start();
+  });
+})();

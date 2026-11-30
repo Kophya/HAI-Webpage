@@ -1,0 +1,156 @@
+/*
+   SHARED HELPERS - small tools used by every page
+   ===============================================
+   The public page (app.js), the admin pages (admin/*.js) and the receipt page
+   all load this file first. Keep only general helpers here (safe text, money,
+   dates, languages, spreadsheet cells), never event data.
+*/
+
+// --- SAFE TEXT ---
+// Escape text before it is put into HTML, so names like "<b>Shop</b>" are
+// shown as typed and can never run as code. Prefer textContent where possible.
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+// Create an element with a class and text in one step (text is never HTML)
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined && text !== null) el.textContent = String(text);
+  return el;
+}
+
+// --- MONEY ---
+// Round to whole cents, so 0.1 + 0.2 gives 0.3 and not 0.30000000000000004
+function roundMoney(amount) {
+  return Math.round((Number(amount) || 0) * 100) / 100;
+}
+
+// Dollar amount as text: 1500 -> "$1,500", 12.5 -> "$12.50"
+function formatMoney(amount) {
+  const value = roundMoney(amount);
+  const cents = Number.isInteger(value) ? 0 : 2;
+  return '$' + value.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: 2 });
+}
+
+// Number from a saved amount text, e.g. "$1,500" or "$1500" -> 1500
+function parseMoney(text) {
+  return parseFloat(String(text ?? '').replace(/[^0-9.]/g, '')) || 0;
+}
+
+// Amount for a spreadsheet: a plain number with two decimals, e.g. "1000.00"
+function plainAmount(amount) {
+  return roundMoney(amount).toFixed(2);
+}
+
+// --- DATES ---
+// Date part of a date as YYYY-MM-DD in the visitor's own time zone
+function isoDay(value) {
+  const date = value ? new Date(value) : new Date();
+  if (isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Readable date, e.g. "Nov 30, 2026"
+function displayDay(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// --- SPREADSHEET (CSV) CELLS ---
+// One spreadsheet cell for the CSV file. Text starting with = + - @ (or a tab
+// or line break) could run as a formula in Excel, so it gets a leading ' to
+// make Excel treat it as plain text. Quotes are doubled and the cell quoted.
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+// --- LANGUAGES ---
+// Turn a language name from the address bar into 'en' or 'hm' (or null).
+// Accepts "hm", "hmn" (official code for Hmong), "hmong" and "en"/"english".
+function normalizeLanguage(value) {
+  const lang = (value || '').toLowerCase();
+  if (lang === 'hm' || lang === 'hmn' || lang === 'hmong') return 'hm';
+  if (lang === 'en' || lang === 'english') return 'en';
+  return null;
+}
+
+// Remember the chosen language in this browser (shared by all pages)
+function saveLanguagePref(lang) {
+  try {
+    localStorage.setItem('hai_language_pref', lang);
+  } catch (err) {
+    // Private browsing can block storage; the page still works without it.
+  }
+}
+
+// Language to start with: ?lang=hm in the address wins, then the choice the
+// visitor made last time (remembered in this browser), then English.
+function detectStartLanguage() {
+  const fromAddress = normalizeLanguage(new URLSearchParams(window.location.search).get('lang'));
+  if (fromAddress) return fromAddress;
+  let saved = null;
+  try {
+    saved = localStorage.getItem('hai_language_pref');
+  } catch (err) {
+    saved = null;
+  }
+  return normalizeLanguage(saved) || 'en';
+}
+
+// Pick a language from a settings text like { en: "...", hm: "..." }
+function pickLanguage(text, lang) {
+  if (!text) return '';
+  if (typeof text === 'string') return text;
+  return text[lang] || text.en || '';
+}
+
+// Translate every marked element on the page from a table of texts:
+//   data-i18n="key"              -> the element's text
+//   data-i18n-placeholder="key"  -> the placeholder of an input
+//   data-i18n-title="key"        -> the tooltip
+//   data-i18n-aria-label="key"   -> the screen-reader label
+// Texts may contain {amount}, filled from the element's data-i18n-amount.
+function applyTranslations(table, root) {
+  const scope = root || document;
+  scope.querySelectorAll('[data-i18n]').forEach(el => {
+    const text = table[el.getAttribute('data-i18n')];
+    if (!text) return;
+    const amount = el.getAttribute('data-i18n-amount');
+    el.textContent = amount ? text.replace('{amount}', amount) : text;
+  });
+  scope.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const text = table[el.getAttribute('data-i18n-placeholder')];
+    if (text) el.placeholder = text;
+  });
+  scope.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const text = table[el.getAttribute('data-i18n-title')];
+    if (text) el.title = text;
+  });
+  scope.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+    const text = table[el.getAttribute('data-i18n-aria-label')];
+    if (text) el.setAttribute('aria-label', text);
+  });
+}
+
+// Set the page language code ("hmn" is the official code for Hmong)
+function setDocumentLanguage(lang) {
+  document.documentElement.lang = lang === 'hm' ? 'hmn' : 'en';
+}
+
+// Fill in {name} style placeholders: fillText("Booth {booth}", { booth: 5 })
+function fillText(text, values) {
+  return Object.keys(values || {}).reduce(
+    (result, key) => result.split(`{${key}}`).join(String(values[key] ?? '')),
+    String(text ?? ''));
+}

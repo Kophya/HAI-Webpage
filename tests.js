@@ -1,7 +1,8 @@
 /*
    HAI RESERVATION SITE - BROWSER TEST SUITE
-   Loaded by tests.html. Each test opens index.html in the iframe (always in
-   demo mode with no sample bookings) and checks one feature. run_tests.py
+   Loaded by tests.html. Each test opens index.html (or an admin page such as
+   admin.html) in the iframe, always in demo mode with no sample bookings,
+   and checks one feature. run_tests.py
    opens tests.html?auto=true in a headless browser and prints the results.
    Kept in its own file because the site's security policy (_headers) does
    not allow scripts written inside HTML pages.
@@ -30,21 +31,25 @@ function getApp() {
   return { win, doc };
 }
 
-// Remove everything the site keeps in browser storage (keys start "hai_")
+// Remove everything the site keeps in browser storage (keys start "hai_"),
+// including the admin sign-in kept in sessionStorage
 function clearSiteStorage() {
-  Object.keys(localStorage)
-    .filter(key => key.startsWith('hai_'))
-    .forEach(key => localStorage.removeItem(key));
+  [localStorage, sessionStorage].forEach(storage => {
+    Object.keys(storage)
+      .filter(key => key.startsWith('hai_'))
+      .forEach(key => storage.removeItem(key));
+  });
 }
 
 // Add ?mode=demo&seed=0 so the app always runs in demo mode (browser
 // storage, never the real database) and starts with no sample bookings.
 function testUrl(url) {
-  const [path, query] = url.split('?');
+  const [withoutHash, hash] = url.split('#');
+  const [path, query] = withoutHash.split('?');
   const params = new URLSearchParams(query || '');
   params.set('mode', 'demo');
   params.set('seed', '0');
-  return `${path}?${params.toString()}`;
+  return `${path}?${params.toString()}${hash ? '#' + hash : ''}`;
 }
 
 // Reload app to guarantee clean state.
@@ -70,6 +75,34 @@ function reloadApp(url = 'index.html', options = {}) {
     };
     iframe.src = testUrl(url);
   });
+}
+
+// Open an admin page already signed in as a demo admin ('owner' or 'staff').
+// role null opens it signed out. options.beforeLoad can add bookings etc.
+function openAdmin(role, url = 'admin.html', options = {}) {
+  return reloadApp(url, {
+    beforeLoad: () => {
+      if (role) sessionStorage.setItem('hai_demo_session', JSON.stringify({ email: `${role}@example.com` }));
+      if (options.beforeLoad) options.beforeLoad();
+    }
+  });
+}
+
+// Wait for the iframe to load a new page (e.g. after Sign out reloads it)
+function waitForReload(trigger) {
+  return new Promise((resolve) => {
+    iframe.onload = async () => {
+      const win = iframe.contentWindow;
+      if (win && win.appReady) { try { await win.appReady; } catch (err) { /* checked by the test */ } }
+      setTimeout(resolve, 100);
+    };
+    trigger();
+  });
+}
+
+// Is an element shown on screen (not hidden and has a size)?
+function isShown(el) {
+  return !!el && !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0;
 }
 
 // Select a booth and fill in the booking form with valid details
@@ -698,7 +731,7 @@ const testCases = [
   },
   {
     id: "demo-card-payment",
-    name: "Demo card payment, Hmong receipt and admin logbook rendering",
+    name: "Demo card payment and Hmong receipt",
     fn: async () => {
       const { win, doc } = getApp();
 
@@ -733,17 +766,6 @@ const testCases = [
       assert(doc.getElementById('rec-booth-category').textContent === "Muag Zaub Mov", "Receipt booth type did not switch to Hmong");
       assert(doc.getElementById('rec-pay-mode').textContent === "Them Ceev Lawm", "Receipt payment mode did not switch to Hmong");
       win.setLanguage('en');
-
-      // Open admin logbook (shown in demo mode) and check the row
-      const btnAdmin = doc.getElementById('btn-admin-dashboard');
-      if (btnAdmin && btnAdmin.style.display !== 'none') {
-        btnAdmin.dispatchEvent(new MouseEvent('click'));
-        await new Promise(r => setTimeout(r, 100));
-        const rows = Array.from(doc.querySelectorAll('#admin-table-body tr'));
-        const row = rows.find(r => r.textContent.includes("Card Shop"));
-        assert(row, "Admin logbook did not list the new booking");
-        assert(row.textContent.includes("Card (demo)"), "Admin logbook did not show 'Card (demo)' as payment method");
-      }
     }
   },
   {
@@ -917,16 +939,6 @@ const testCases = [
       assert(win.csvCell('Say "hi"') === '"Say ""hi"""', "Quotes should be doubled");
       assert(win.csvCell(null) === '""' && win.csvCell(350) === '"350"', "Empty and number cells should export cleanly");
 
-      await win.store.addBooking({
-        boothId: "7", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
-        name: "=HYPERLINK(\"http://evil\")", email: "x@example.com", phone: "+1 479", business: "@evil",
-        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-CSV00001"
-      });
-      await win.loadReservations();
-      const csv = win.buildCSV();
-      const line = csv.split('\n').find(l => l.includes('evil'));
-      assert(line.includes(`"'=HYPERLINK(""http://evil"")"`), `Formula in the name was not neutralised: ${line}`);
-      assert(line.includes(`"'@evil"`) && line.includes(`"'+1 479"`), `@ and + cells were not neutralised: ${line}`);
     }
   },
   {
@@ -986,8 +998,7 @@ const testCases = [
       // Scroll down a little (a sticky banner would stay on top) and open each pop-up
       win.scrollTo(0, 300);
       const checks = [
-        ['modal-lookup', () => doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click')), '#btn-lookup-close-x'],
-        ['modal-admin-logbook', () => doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click')), '#btn-admin-close-x']
+        ['modal-lookup', () => doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click')), '#btn-lookup-close-x']
       ];
       for (const [modalId, open, closeSelector] of checks) {
         open();
@@ -1124,48 +1135,13 @@ const testCases = [
   },
   {
     id: "escape-closes-modals",
-    name: "Accessibility: Escape closes pop-up windows; admin search finds phone numbers",
+    name: "Accessibility: Escape closes pop-up windows",
     fn: async () => {
       const { win, doc } = getApp();
       const pressEscape = () => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
       pressEscape();
       assert(!doc.getElementById('modal-lookup').classList.contains('active'), "Escape should close the lookup window");
-
-      await win.store.addBooking({
-        boothId: "9", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
-        name: "Phone Search", email: "p@example.com", phone: "(479) 555-0177", business: "Phone Shop",
-        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-PHONE001"
-      });
-      await win.loadReservations();
-      doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click'));
-      const search = doc.getElementById('admin-search-input');
-      search.value = '479-555-0177';
-      search.dispatchEvent(new Event('input'));
-      const rows = doc.querySelectorAll('#admin-table-body tr');
-      assert(rows.length === 1 && rows[0].textContent.includes('Phone Shop'), "Admin search should find a booking by phone number");
-      pressEscape();
-      assert(!doc.getElementById('modal-admin-logbook').classList.contains('active'), "Escape should close the admin window");
-    }
-  },
-  {
-    id: "admin-revenue",
-    name: "Admin logbook: revenue equals the sum of the amounts paid",
-    fn: async () => {
-      const { win, doc } = getApp();
-      const add = (boothId, pricePaid) => win.store.addBooking({
-        boothId, boothCategory: "Food Vendor", boothDimensions: "20' x 30'", name: "R", email: `r${boothId}@example.com`,
-        phone: "1", business: `Revenue ${boothId}`, pricePaid, payMode: "Full Registration Fee", transactionId: `demo-card:DEMO-REV${boothId}`
-      });
-      await add("14", "$1000");
-      await add("15", "$1,500");
-      await add("17", "$750");
-      await win.loadReservations();
-      doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click'));
-      assert(doc.getElementById('admin-stat-count').textContent === "3", "Admin should count 3 bookings");
-      assert(doc.getElementById('admin-stat-revenue').textContent === "$3,250", `Revenue should be $3,250, got ${doc.getElementById('admin-stat-revenue').textContent}`);
-      const prices = Array.from(doc.querySelectorAll('#admin-table-body tr')).map(r => r.children[5].textContent);
-      assert(prices.join(' ') === "$1,000 $1,500 $750", `Prices should all be formatted like $1,000, got ${prices.join(' ')}`);
     }
   },
   {
@@ -1175,7 +1151,7 @@ const testCases = [
       const { win } = getApp();
       const { en, hm } = win.TRANSLATIONS;
       // Texts that are meant to be the same in both languages (names, codes)
-      const SAME_ON_PURPOSE = ['tip_booth', 'admin_th_booth', 'booth_aria', 'pay_demo_paypal', 'method_paypal',
+      const SAME_ON_PURPOSE = ['tip_booth', 'booth_aria', 'pay_demo_paypal', 'method_paypal',
                                'method_stripe', 'method_paypal_demo', 'receipt_label_email'];
       // Still waiting for a Hmong translation (marked TODO(hmong) in app.js)
       const NOT_YET_TRANSLATED = ['confirm_reset_demo', 'payment_sdk_failed'];
@@ -1190,21 +1166,6 @@ const testCases = [
       // Texts that start with English words in the Hmong table
       const englishStart = Object.keys(hm).filter(key => !NOT_YET_TRANSLATED.includes(key) && /^(Email Address|Please|Sorry|Demo payment)/.test(hm[key]));
       assert(englishStart.length === 0, `These Hmong texts start in English: ${englishStart.join(', ')}`);
-    }
-  },
-  {
-    id: "admin-button-demo",
-    name: "Admin button is always shown in demo mode and labelled as demo",
-    fn: async () => {
-      const { win, doc } = getApp();
-      const btnAdmin = doc.getElementById('btn-admin-dashboard');
-      assert(btnAdmin.style.display !== 'none', "Admin button should be visible in demo mode without a passcode");
-      assert(btnAdmin.textContent.includes('(demo)'), `Admin button should be labelled as demo, got "${btnAdmin.textContent}"`);
-      btnAdmin.dispatchEvent(new MouseEvent('click'));
-      assert(doc.getElementById('modal-admin-logbook').classList.contains('active'), "Admin logbook should open");
-      assert(doc.getElementById('admin-stat-db').textContent === win.TRANSLATIONS.en.admin_db_demo, "Admin logbook should say the data is demo data");
-      win.setLanguage('hm');
-      assert(btnAdmin.textContent.includes('(demo)'), "Admin button should stay labelled as demo in Hmong");
     }
   },
   {
@@ -1246,7 +1207,7 @@ const testCases = [
     id: "no-inline-scripts",
     name: "Security: pages have no inline scripts or inline event handlers (needed for the CSP)",
     fn: async () => {
-      for (const page of ['index.html', 'hmong.html', 'tests.html']) {
+      for (const page of ['index.html', 'hmong.html', 'tests.html', 'admin.html']) {
         const html = await (await fetch(page)).text();
         const parsed = new DOMParser().parseFromString(html, 'text/html');
         parsed.querySelectorAll('script').forEach(script => {
@@ -1261,6 +1222,172 @@ const testCases = [
           });
         });
       }
+    }
+  },
+  // ===========================================================================
+  // ADMIN PAGES (admin.html): sign-in, roles, admins list
+  // ===========================================================================
+  {
+    id: "public-no-admin-modal",
+    name: "Public page: old admin pop-up and passcode are gone; footer links to the admin sign-in",
+    fn: async () => {
+      const { win, doc } = getApp();
+      assert(!doc.getElementById('modal-admin-logbook'), "The old admin pop-up should be removed from index.html");
+      assert(!doc.getElementById('btn-admin-dashboard'), "The old admin button should be removed from index.html");
+      const appJs = await (await fetch('app.js')).text();
+      assert(!appJs.includes('ADMIN_PASSCODE') && !appJs.includes('hai-bookkeeper'), "app.js must not contain an admin passcode");
+      const link = doc.getElementById('link-admin-signin');
+      assert(link && link.getAttribute('href') === 'admin.html', "Footer should link to admin.html");
+      assert(link.textContent === 'Admin sign-in (demo)', `Footer link should be labelled as demo, got "${link.textContent}"`);
+      win.setLanguage('hm');
+      assert(link.textContent === win.TRANSLATIONS.hm.link_admin_signin_demo, "Footer link should be translated to Hmong");
+    }
+  },
+  {
+    id: "admin-signed-out",
+    name: "Admin: signed out shows only the sign-in view, with the demo accounts explained",
+    fn: async () => {
+      await openAdmin(null);
+      const { doc } = getApp();
+      assert(isShown(doc.getElementById('view-signin')), "Sign-in view should be shown when nobody is signed in");
+      assert(!isShown(doc.getElementById('view-app')), "Admin tabs must be hidden when nobody is signed in");
+      assert(!isShown(doc.getElementById('btn-sign-out')), "Sign out button must be hidden when nobody is signed in");
+      assert(isShown(doc.getElementById('btn-demo-owner')) && isShown(doc.getElementById('btn-demo-staff')), "Demo mode should offer one-click demo sign-in buttons");
+      const note = doc.getElementById('signin-demo-note') || doc.querySelector('.signin-demo-note');
+      assert(note.textContent.includes('owner@example.com') && note.textContent.includes('demo'), "The demo accounts and password should be stated on the page");
+      assert(!isShown(doc.getElementById('btn-magic-link')), "Sign-in links are not offered in demo mode");
+      assert(isShown(doc.getElementById('demo-banner')), "Admin pages show the DEMO banner in demo mode");
+    }
+  },
+  {
+    id: "admin-demo-owner-signin",
+    name: "Admin: one-click demo owner sign-in shows the user, role and all tabs; Sign out returns to sign-in",
+    fn: async () => {
+      await openAdmin(null);
+      let { win, doc } = getApp();
+      doc.getElementById('btn-demo-owner').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('view-app')), 3000, "Admin tabs did not open after demo owner sign-in");
+      assert(doc.getElementById('topbar-user-name').textContent.includes('Demo Owner'), "Top bar should show who is signed in");
+      assert(doc.getElementById('topbar-user-role').textContent === 'Owner', "Top bar should show the role");
+      ['bookings', 'charts', 'map', 'event', 'admins'].forEach(name => {
+        assert(isShown(doc.getElementById(`tab-${name}`)), `Owner should see the ${name} tab`);
+      });
+      assert(isShown(doc.getElementById('section-bookings')), "Bookings tab should open first");
+      doc.getElementById('tab-charts').dispatchEvent(new MouseEvent('click'));
+      assert(isShown(doc.getElementById('section-charts')) && !isShown(doc.getElementById('section-bookings')), "Clicking a tab should show only that section");
+      assert(doc.getElementById('tab-charts').getAttribute('aria-selected') === 'true', "Active tab should be marked aria-selected");
+
+      await waitForReload(() => doc.getElementById('btn-sign-out').dispatchEvent(new MouseEvent('click')));
+      ({ win, doc } = getApp());
+      assert(isShown(doc.getElementById('view-signin')), "Sign out should go back to the sign-in view");
+      assert(await win.auth.currentUser() === null, "Nobody should be signed in after Sign out");
+    }
+  },
+  {
+    id: "admin-password-signin",
+    name: "Admin: email/password sign-in, inline bilingual errors, staff has no Admins tab",
+    fn: async () => {
+      await openAdmin(null);
+      const { win, doc } = getApp();
+      const form = doc.getElementById('form-signin');
+      const submit = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+
+      submit();
+      assert(isShown(doc.getElementById('signin-email-error')), "Empty email should show a message next to the email field");
+      assert(isShown(doc.getElementById('signin-password-error')), "Empty password should show a message next to the password field");
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('signin-email-error').textContent === win.ADMIN_TEXT.hm.error_required_email, "Field message should switch to Hmong");
+      win.adminApp.setLanguage('en');
+
+      doc.getElementById('signin-email').value = 'staff@example.com';
+      doc.getElementById('signin-password').value = 'wrong';
+      submit();
+      await waitFor(() => isShown(doc.getElementById('signin-message')), 2000, "Wrong password should show a message");
+      assert(doc.getElementById('signin-message').textContent === win.ADMIN_TEXT.en.auth_error_bad_login, "Wrong password message is unexpected");
+      assert(!isShown(doc.getElementById('view-app')), "Wrong password must not sign in");
+
+      doc.getElementById('signin-password').value = 'demo';
+      submit();
+      await waitFor(() => isShown(doc.getElementById('view-app')), 3000, "Staff sign-in with the demo password failed");
+      assert(doc.getElementById('topbar-user-role').textContent === 'Staff', "Top bar should show the Staff role");
+      assert(!isShown(doc.getElementById('tab-admins')), "Staff must not see the Admins tab");
+      win.adminApp.showSection('admins');
+      assert(!isShown(doc.getElementById('section-admins')), "Staff must not be able to open the Admins section");
+      assert(doc.getElementById('signin-password').value === '', "The password should be cleared after signing in");
+    }
+  },
+  {
+    id: "admin-manage-admins",
+    name: "Admin: owners add and remove admins; nobody removes themselves; staff cannot change the list",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#admins');
+      const { win, doc } = getApp();
+      assert(isShown(doc.getElementById('section-admins')), "#admins in the address should open the Admins tab for an owner");
+      await waitFor(() => doc.querySelectorAll('#admins-table-body tr').length === 2, 2000, "The two demo admins should be listed");
+
+      // Inline error for a bad email
+      doc.getElementById('new-admin-email').value = 'not-an-email';
+      doc.getElementById('form-add-admin').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => isShown(doc.getElementById('new-admin-email-error')), 2000, "A bad email should show a message next to the field");
+
+      // Add a new staff member through the form
+      doc.getElementById('new-admin-email').value = 'New.Helper@Example.com';
+      doc.getElementById('new-admin-name').value = '<b>Helper</b>';
+      doc.getElementById('new-admin-role').value = 'staff';
+      doc.getElementById('form-add-admin').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => doc.querySelectorAll('#admins-table-body tr').length === 3, 2000, "The new admin should be listed");
+      assert(doc.getElementById('admins-table-body').textContent.includes('<b>Helper</b>'), "Admin names must be shown as plain text");
+      assert(!doc.querySelector('#admins-table-body b'), "Admin names must never become HTML");
+
+      // Rules: cannot remove yourself, duplicates refused
+      let error = null;
+      try { await win.auth.removeAdmin('owner@example.com'); } catch (err) { error = err; }
+      assert(error && error.code === 'remove_self', "An owner must not be able to remove themselves");
+      error = null;
+      try { await win.auth.addAdmin({ email: 'new.helper@example.com', name: '', role: 'staff' }); } catch (err) { error = err; }
+      assert(error && error.code === 'duplicate_admin', "The same email cannot be added twice");
+
+      // Remove the new admin with the button (confirm dialog answered yes)
+      win.confirm = () => true;
+      doc.querySelector('[data-remove-admin="new.helper@example.com"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.querySelectorAll('#admins-table-body tr').length === 2, 2000, "Removed admin should disappear from the list");
+
+      // The new admin could sign in with the demo password while listed; staff cannot change the list
+      await win.auth.signOut();
+      await win.auth.signIn('staff@example.com', 'demo');
+      error = null;
+      try { await win.auth.addAdmin({ email: 'x@example.com', name: 'X', role: 'owner' }); } catch (err) { error = err; }
+      assert(error && error.code === 'owner_only', "Staff must not be able to add admins");
+      error = null;
+      try { await win.auth.removeAdmin('owner@example.com'); } catch (err) { error = err; }
+      assert(error && error.code === 'owner_only', "Staff must not be able to remove admins");
+    }
+  },
+  {
+    id: "admin-hmong-complete",
+    name: "Admin: every admin text exists in English and Hmong, and the page switches language",
+    fn: async () => {
+      await openAdmin('owner');
+      const { win, doc } = getApp();
+      const { en, hm } = win.ADMIN_TEXT;
+      const missing = Object.keys(en).filter(key => !(key in hm));
+      assert(missing.length === 0, `Missing from the Hmong admin table: ${missing.join(', ')}`);
+      const extra = Object.keys(hm).filter(key => !(key in en));
+      assert(extra.length === 0, `Only in the Hmong admin table: ${extra.join(', ')}`);
+      // Texts that are meant to be the same in both languages (names, codes)
+      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email'];
+      const same = Object.keys(en).filter(key => en[key] === hm[key] && !SAME_ON_PURPOSE.includes(key));
+      assert(same.length === 0, `These Hmong admin texts are still English: ${same.join(', ')}`);
+
+      // Every data-i18n name used on the page exists in the table
+      const unknown = Array.from(doc.querySelectorAll('[data-i18n]')).map(el => el.getAttribute('data-i18n')).filter(key => !(key in en));
+      assert(unknown.length === 0, `admin.html uses unknown text names: ${unknown.join(', ')}`);
+
+      doc.getElementById('btn-language-toggle').dispatchEvent(new MouseEvent('click'));
+      assert(doc.documentElement.lang === 'hmn', "Page language should be Hmong after the toggle");
+      assert(doc.getElementById('tab-bookings').textContent === hm.tab_bookings, "Tabs should switch to Hmong");
+      assert(doc.getElementById('topbar-user-role').textContent === hm.role_owner, "Role should switch to Hmong");
+      assert(localStorage.getItem('hai_language_pref') === 'hm', "Admin language choice is remembered like on the public page");
     }
   }
 ];

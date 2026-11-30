@@ -357,10 +357,15 @@
   // LIVE BACKEND - Supabase database (REST API), with a browser copy (cache)
   // so the map still shows bookings if the connection drops.
   // ===========================================================================
+  // A signed-in admin's login token (set by admin/auth.js). Requests then run
+  // with the admin's rights instead of the public key's.
+  // TODO(milestone-4): row-level security must decide what each token may do.
+  let accessToken = null;
+
   function supabaseHeaders(extra) {
     return Object.assign({
       'apikey': SITE.supabaseKey,
-      'Authorization': `Bearer ${SITE.supabaseKey}`
+      'Authorization': `Bearer ${accessToken || SITE.supabaseKey}`
     }, extra || {});
   }
 
@@ -508,6 +513,7 @@
       return backend.updateBooking(boothId, changes);
     },
     resetLocalBookings: () => backend.resetLocalBookings(),
+    setAccessToken: (token) => { accessToken = token || null; },
 
     // Exposed for tests and the admin pages
     resolveMode: resolveMode,

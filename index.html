@@ -53,11 +53,6 @@
       <button class="btn-secondary" id="btn-language-toggle" title="Switch Language / Hloov Lus">
         🌐 English
       </button>
-      <!-- Admin Panel Button: always shown in demo mode; in live mode only with the
-           URL passcode for now (a real admin login comes in Milestone 2) -->
-      <button class="btn-secondary btn-admin" id="btn-admin-dashboard" style="display: none;" title="Open the bookkeeping logbook" data-i18n-title="title_admin" data-i18n="btn_admin_dashboard">
-        🔑 Admin Dashboard
-      </button>
       <!-- Admin / Reset local bookings cache (useful for testing) -->
       <button class="btn-secondary" id="btn-reset-cache" title="Reset the demo bookings" data-i18n-title="title_reset" data-i18n="btn_reset_cache">
         Reset Map
@@ -371,81 +366,6 @@
     </div>
   </div>
 
-  <!-- ADMIN LOGBOOK MODAL OVERLAY -->
-  <div class="modal-overlay" id="modal-admin-logbook">
-    <div class="admin-modal">
-      <div class="admin-header">
-        <div class="admin-header-title">
-          <span class="admin-icon">📊</span>
-          <div>
-            <h3 data-i18n="admin_title">Bookkeeping Reservation Logbook</h3>
-            <p data-i18n="admin_subtitle">View, print, and export all active booth reservations logged in Supabase</p>
-          </div>
-        </div>
-        <button class="admin-btn-close-x" id="btn-admin-close-x" type="button" aria-label="Close" data-i18n-aria-label="btn_close">&times;</button>
-      </div>
-
-      <div class="admin-content">
-        <!-- Stats Summary Section -->
-        <div class="admin-stats-grid">
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_total">Total Reservations</span>
-            <span class="admin-stat-value" id="admin-stat-count">0</span>
-          </div>
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_revenue">Total Revenue Collected</span>
-            <span class="admin-stat-value" id="admin-stat-revenue">$0.00</span>
-          </div>
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_db">Database Status</span>
-            <span class="admin-stat-value" id="admin-stat-db" style="color: var(--color-success); font-size: 1.1rem;" data-i18n="admin_db_connected">Connected</span>
-          </div>
-        </div>
-
-        <!-- Filters Section -->
-        <div class="admin-filters-bar">
-          <div class="search-input-wrapper">
-            <span class="search-icon">🔍</span>
-            <input type="text" id="admin-search-input" placeholder="Search by Business, Contact Name, Booth ID, or Transaction ID..." data-i18n-placeholder="admin_placeholder_search" />
-          </div>
-        </div>
-
-        <!-- Table Container -->
-        <div class="admin-table-wrapper">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th style="width: 80px;" data-i18n="admin_th_booth">Booth #</th>
-                <th data-i18n="admin_th_business">Business / Vendor</th>
-                <th data-i18n="admin_th_contact">Contact Name</th>
-                <th data-i18n="admin_th_email">Email Address</th>
-                <th data-i18n="admin_th_phone">Phone Number</th>
-                <th style="width: 110px;" data-i18n="admin_th_price">Price Paid</th>
-                <th data-i18n="admin_th_mode">Payment Mode</th>
-                <th data-i18n="admin_th_paymethod">Payment Method</th>
-                <th data-i18n="admin_th_date">Date & Time</th>
-                <th data-i18n="admin_th_txid">Transaction ID</th>
-              </tr>
-            </thead>
-            <tbody id="admin-table-body">
-              <!-- Dynamically populated rows -->
-            </tbody>
-          </table>
-          <div class="admin-table-empty" id="admin-table-empty-state" style="display: none;">
-            <p data-i18n="admin_empty">No bookings matching your search query were found.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Footer Actions -->
-      <div class="admin-footer">
-        <button class="admin-btn-export" id="btn-admin-export" data-i18n="btn_admin_export">📥 Export to Excel (CSV)</button>
-        <button class="admin-btn-print" id="btn-admin-print" data-i18n="btn_admin_print">🖨 Print Logbook</button>
-        <button class="admin-btn-close" id="btn-admin-close" data-i18n="btn_admin_close">Close</button>
-      </div>
-    </div>
-  </div>
-
   <!-- LOOKUP RESERVATION MODAL OVERLAY -->
   <div class="modal-overlay" id="modal-lookup">
     <div class="lookup-modal">
@@ -574,6 +494,13 @@
   </div>
 
   
+  <!-- PAGE FOOTER: link to the admin pages (admin.html has its own sign-in) -->
+  <footer class="site-footer">
+    <a href="admin.html" id="link-admin-signin" class="site-footer-link" data-i18n="link_admin_signin">Admin sign-in</a>
+  </footer>
+
+  <!-- Shared helpers (safe text, money, languages) used by every page -->
+  <script src="shared.js"></script>
   <!-- Deployment settings (demo/live mode, database address, payment IDs) -->
   <script src="site-config.js"></script>
   <!-- Event settings template: booth types, prices, booths, venue -->

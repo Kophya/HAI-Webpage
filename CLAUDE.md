@@ -15,7 +15,14 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 8. **`security-guard` reviews every PR** against `docs/SECURITY_CHECKLIST.md` before it is merged.
 
 ## Layout
-- `index.html`, `app.js`, `styles.css`: public reservation site
+- `index.html`, `app.js`, `styles.css`: public reservation site (its footer links to the admin sign-in)
+- `shared.js`: small helpers used by every page (`escapeHtml`, `makeEl`, `formatMoney`, `csvCell`, dates, language switching)
+- `admin.html` + `admin/`: admin pages, separate from the public site
+  - `admin/i18n.js`: every admin text in English and Hmong
+  - `admin/auth.js`: sign-in and admin accounts (demo: pretend accounts in the browser; live: Supabase Auth + `admins` table). Roles `owner` (can add/remove admins) and `staff`
+  - `admin/admin.js`: sign-in view, top bar, tabs, language; shared tools for the other admin files (`adminApp`)
+  - `admin/admins.js`: Admins tab (owners only)
+  - `admin/admin.css`: admin page styles
 - `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
 - `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
 - `store.js`: data layer. All bookings and settings go through `store` (demo: browser storage with `hai_demo_` keys and sample bookings; live: Supabase)

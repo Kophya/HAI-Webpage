@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Admin pages are private: ask search engines not to list them -->
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin – HAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin/admin.css">
+</head>
+<body class="admin-page">
+
+  <!-- DEMO BANNER: shown in demo mode, in both languages, cannot be closed -->
+  <div class="demo-banner" id="demo-banner" role="status" hidden>
+    <p class="demo-banner-line">
+      <strong class="demo-banner-tag">DEMO</strong>
+      <span id="demo-banner-en"></span>
+      <span class="demo-banner-sep" aria-hidden="true">·</span>
+      <span id="demo-banner-hm" lang="hmn"></span>
+    </p>
+    <details class="demo-banner-details">
+      <summary>More / Paub ntxiv</summary>
+      <p id="demo-banner-long-en"></p>
+      <p id="demo-banner-long-hm" lang="hmn"></p>
+    </details>
+  </div>
+
+  <!-- TOP BAR: who is signed in, language, sign out -->
+  <header class="admin-topbar">
+    <div class="brand">
+      <div class="logo-placeholder">HAI</div>
+      <div class="brand-text">
+        <h1 data-i18n="admin_page_title">Admin</h1>
+        <p data-i18n="admin_brand_subtitle">Booth reservations – admin pages</p>
+      </div>
+    </div>
+    <div class="admin-topbar-actions">
+      <p class="topbar-user" id="topbar-user" hidden>
+        <span id="topbar-user-name"></span>
+        <span class="role-badge" id="topbar-user-role"></span>
+      </p>
+      <button class="btn-secondary" id="btn-language-toggle" type="button" title="Switch Language / Hloov Lus">🌐 English</button>
+      <button class="btn-secondary" id="btn-sign-out" type="button" data-i18n="btn_sign_out" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <!-- SIGN-IN VIEW: shown until someone signs in -->
+  <main class="signin-view" id="view-signin" hidden>
+    <div class="admin-card signin-card">
+      <h2 data-i18n="signin_title">Admin sign-in</h2>
+      <p class="muted" data-i18n="signin_intro">Only people on the admin list can sign in.</p>
+
+      <!-- Demo mode only: one-click demo accounts -->
+      <div class="signin-demo" id="signin-demo" hidden>
+        <p class="signin-demo-note" data-i18n="signin_demo_note">Demo accounts: owner@example.com or staff@example.com, password: demo</p>
+        <div class="button-row">
+          <button class="btn-primary-admin" id="btn-demo-owner" type="button" data-i18n="btn_demo_owner">Sign in as demo owner</button>
+          <button class="btn-primary-admin" id="btn-demo-staff" type="button" data-i18n="btn_demo_staff">Sign in as demo staff</button>
+        </div>
+        <p class="muted signin-or" data-i18n="signin_or">or sign in with email and password</p>
+      </div>
+
+      <form id="form-signin" class="admin-form" novalidate>
+        <div class="field">
+          <label for="signin-email" data-i18n="label_email">Email</label>
+          <input id="signin-email" type="email" maxlength="254" autocomplete="username">
+          <p class="field-error" id="signin-email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="signin-password" data-i18n="label_password">Password</label>
+          <input id="signin-password" type="password" maxlength="200" autocomplete="current-password">
+          <p class="field-error" id="signin-password-error" hidden></p>
+        </div>
+        <p class="form-message" id="signin-message" role="alert" hidden></p>
+        <div class="button-row">
+          <button class="btn-primary-admin" id="btn-signin" type="submit" data-i18n="btn_sign_in">Sign in</button>
+          <button class="btn-secondary" id="btn-magic-link" type="button" data-i18n="btn_magic_link" hidden>Email me a sign-in link</button>
+        </div>
+      </form>
+      <p><a class="back-link" href="index.html" data-i18n="link_back_public">← Back to the booth map</a></p>
+    </div>
+  </main>
+
+  <!-- SIGNED-IN VIEW: tabs and their sections -->
+  <div class="admin-app" id="view-app" hidden>
+    <nav class="admin-tabs" role="tablist" aria-label="Admin sections" data-i18n-aria-label="aria_tabs">
+      <button class="admin-tab" id="tab-bookings" type="button" role="tab" aria-controls="section-bookings" data-i18n="tab_bookings">Bookings</button>
+      <button class="admin-tab" id="tab-charts" type="button" role="tab" aria-controls="section-charts" data-i18n="tab_charts">Charts</button>
+      <button class="admin-tab" id="tab-map" type="button" role="tab" aria-controls="section-map" data-i18n="tab_map">Map &amp; booth types</button>
+      <button class="admin-tab" id="tab-event" type="button" role="tab" aria-controls="section-event" data-i18n="tab_event">Event details</button>
+      <button class="admin-tab" id="tab-admins" type="button" role="tab" aria-controls="section-admins" data-i18n="tab_admins" hidden>Admins</button>
+    </nav>
+
+    <main class="admin-main">
+      <!-- BOOKINGS (admin/bookings.js) -->
+      <section class="admin-section" id="section-bookings" role="tabpanel" aria-labelledby="tab-bookings" hidden>
+        <p class="muted" data-i18n="coming_soon">Coming soon.</p>
+      </section>
+
+      <!-- CHARTS (Milestone 2 part B) -->
+      <section class="admin-section" id="section-charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
+        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+      </section>
+
+      <!-- MAP & BOOTH TYPES (Milestone 2 part B) -->
+      <section class="admin-section" id="section-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+      </section>
+
+      <!-- EVENT DETAILS (Milestone 2 part B) -->
+      <section class="admin-section" id="section-event" role="tabpanel" aria-labelledby="tab-event" hidden>
+        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+      </section>
+
+      <!-- ADMINS (owners only, admin/admins.js) -->
+      <section class="admin-section" id="section-admins" role="tabpanel" aria-labelledby="tab-admins" hidden>
+        <div class="admin-card">
+          <h2 data-i18n="tab_admins">Admins</h2>
+          <p class="muted" data-i18n="admins_intro">People who can sign in to these admin pages.</p>
+          <p class="muted" id="admins-demo-note" data-i18n="admins_demo_note" hidden>Demo: new admins sign in with the password demo.</p>
+          <p class="form-message" id="admins-message" role="alert" hidden></p>
+          <div class="table-scroll">
+            <table class="data-table admins-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="admins_th_email">Email</th>
+                  <th scope="col" data-i18n="admins_th_name">Name</th>
+                  <th scope="col" data-i18n="admins_th_role">Role</th>
+                  <th scope="col" data-i18n="admins_th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admins-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="admin-card">
+          <h3 data-i18n="admins_add_title">Add an admin</h3>
+          <form id="form-add-admin" class="admin-form" novalidate>
+            <div class="field">
+              <label for="new-admin-email" data-i18n="label_email">Email</label>
+              <input id="new-admin-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="new-admin-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="new-admin-name" data-i18n="label_name">Name</label>
+              <input id="new-admin-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="new-admin-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="new-admin-role" data-i18n="label_role">Role</label>
+              <select id="new-admin-role">
+                <option value="staff" data-i18n="role_staff">Staff</option>
+                <option value="owner" data-i18n="role_owner">Owner</option>
+              </select>
+              <p class="field-error" id="new-admin-role-error" hidden></p>
+            </div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-add-admin" type="submit" data-i18n="btn_add_admin">Add admin</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Shared helpers, settings and data layer (same files as the public page) -->
+  <script src="shared.js"></script>
+  <script src="site-config.js"></script>
+  <script src="event-settings.default.js"></script>
+  <script src="store.js"></script>
+  <!-- Admin texts (English + Hmong), sign-in, then the admin tabs -->
+  <script src="admin/i18n.js"></script>
+  <script src="admin/auth.js"></script>
+  <script src="admin/admin.js"></script>
+  <script src="admin/admins.js"></script>
+</body>
+</html>

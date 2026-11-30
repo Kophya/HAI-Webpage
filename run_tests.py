@@ -153,7 +153,7 @@ def main():
     parser = argparse.ArgumentParser(description="Automated Headless Test Runner for HAI Webpage")
     parser.add_argument("--browser", choices=["chrome", "edge", "auto"], default="auto", help="Select browser to run tests in (default: auto)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port to run the test server on (default: {DEFAULT_PORT})")
-    parser.add_argument("--timeout", type=int, default=30, help="Maximum seconds to wait for test completion (default: 30)")
+    parser.add_argument("--timeout", type=int, default=120, help="Maximum seconds to wait for test completion (default: 120)")
     args = parser.parse_args()
 
     # Find the browser
@@ -194,7 +194,7 @@ def main():
     start_time = time.time()
     while test_results is None:
         if time.time() - start_time > args.timeout:
-            print("\n[TIMEOUT] Testing exceeded limit of 30 seconds.")
+            print(f"\n[TIMEOUT] Testing exceeded limit of {args.timeout} seconds.")
             break
         time.sleep(0.5)
 

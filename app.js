@@ -11,9 +11,6 @@
 // prices, booth numbers or venue details. Bookings are also read and saved
 // only through the store.
 
-// TODO(milestone-2): replace this URL passcode with a real admin login.
-const ADMIN_PASSCODE = "hai-bookkeeper-2026"; // Query param value: ?view=hai-bookkeeper-2026
-
 let SETTINGS = deepCopy(window.HAI_DEFAULT_SETTINGS);
 
 // Make an independent copy of plain data (so edits never change the template)
@@ -44,12 +41,12 @@ const TRANSLATIONS = {
     brand_title: "Hmong Association, Inc",
     brand_subtitle: "Arkansas Merchandise/Vendors Layout & Reservations",
     scale_note: "(Note: Dimensions and layout are not to scale)",
-    btn_admin_dashboard: "🔑 Admin Dashboard",
-    btn_admin_dashboard_demo: "🔑 Admin Dashboard (demo)",
     demo_banner_short: "Practice site: nothing here is real.",
     demo_banner: "This is a practice (demo) website. Bookings and payments here are pretend: no real money is charged and no booth is really reserved.",
     confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.",
     btn_reset_cache: "Reset Map",
+    link_admin_signin: "Admin sign-in",
+    link_admin_signin_demo: "Admin sign-in (demo)",
     
     // Legend (booth type names and prices come from the event settings)
     legend_org_use: "Org use",
@@ -61,7 +58,6 @@ const TRANSLATIONS = {
     zoom_out: "Zoom out",
     zoom_reset: "Reset zoom",
     aria_map: "Interactive booth map",
-    title_admin: "Open the bookkeeping logbook",
     title_reset: "Reset the demo bookings",
     title_venue_map: "Venue map",
     legend_reserved: "Reserved/Sold",
@@ -144,30 +140,6 @@ const TRANSLATIONS = {
     btn_print_receipt: "🖨 Print / Save PDF",
     btn_close: "Close",
     
-    // Bookkeeping/Admin Logbook
-    admin_title: "Bookkeeping Reservation Logbook",
-    admin_subtitle: "View, print, and export all active booth reservations logged in Supabase",
-    admin_label_total: "Total Reservations",
-    admin_label_revenue: "Total Revenue Collected",
-    admin_label_db: "Database Status",
-    admin_db_connected: "Connected",
-    admin_db_demo: "Demo (this browser only)",
-    admin_placeholder_search: "Search by Business, Contact Name, Booth ID, or Transaction ID...",
-    admin_th_booth: "Booth #",
-    admin_th_business: "Business / Vendor",
-    admin_th_contact: "Contact Name",
-    admin_th_email: "Email Address",
-    admin_th_phone: "Phone Number",
-    admin_th_price: "Price Paid",
-    admin_th_mode: "Payment Mode",
-    admin_th_paymethod: "Payment Method",
-    admin_th_date: "Date & Time",
-    admin_th_txid: "Transaction ID",
-    admin_empty: "No bookings matching your search query were found.",
-    btn_admin_export: "📥 Export to Excel (CSV)",
-    btn_admin_print: "🖨 Print Logbook",
-    btn_admin_close: "Close",
-    
     // Lookup Modal
     lookup_title: "Look Up Reservation",
     lookup_subtitle: "Search by transaction ID or contact details with registered email to pay remaining balance",
@@ -225,13 +197,13 @@ const TRANSLATIONS = {
     brand_title: "Koom Txoos Hmoob, Inc",
     brand_subtitle: "Arkansas Kev Sau Npe & Ceev Cov Chaw Muag Khoom",
     scale_note: "(Faj seeb: Cov chaw ntsuas tsis yog raws nraim li qhov tseeb)",
-    btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
-    btn_admin_dashboard_demo: "🔑 Tswj Xyuas Chaw (demo)",
     // TODO(hmong): best-effort translation of demo_banner_short and demo_banner, please have a Hmong speaker check them
     demo_banner_short: "Lub vev xaib sim xwb: tsis muaj dab tsi yog tiag.",
     demo_banner: "Qhov no yog lub vev xaib sim (demo) xwb. Kev ceev chaw thiab kev them nyiaj ntawm no tsis yog tiag: tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
     confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.", // TODO(hmong): needs translation
     btn_reset_cache: "Rov Pib Map Tshiab",
+    link_admin_signin: "Nkag mus rau chaw tswj xyuas",
+    link_admin_signin_demo: "Nkag mus rau chaw tswj xyuas (demo)",
     
     // Legend (booth type names and prices come from the event settings)
     legend_org_use: "Koom Txoos siv",
@@ -243,7 +215,6 @@ const TRANSLATIONS = {
     zoom_out: "Ua kom me",
     zoom_reset: "Rov qab li qub",
     aria_map: "Daim duab chaw muag khoom",
-    title_admin: "Qhib daim ntawv tswj xyuas",
     title_reset: "Rov pib dua cov kev ceev chaw demo",
     title_venue_map: "Daim duab qhov chaw",
     legend_reserved: "Ceev Lawm / Muag Lawm",
@@ -326,30 +297,6 @@ const TRANSLATIONS = {
     btn_print_receipt: "🖨 Luam Ntawv / Khaws PDF",
     btn_close: "Kaw",
     
-    // Bookkeeping/Admin Logbook
-    admin_title: "Daim Ntawv Tswj Xyuas Cov Chaw Ceev",
-    admin_subtitle: "Saib, luam ntawv, thiab rub tawm cov chaw ceev hauv Supabase",
-    admin_label_total: "Tag Nrho Chaw Ceev",
-    admin_label_revenue: "Tag Nrho Nyiaj Sau Tau",
-    admin_label_db: "Chaw Khaws Nyiaj Txuas",
-    admin_db_connected: "Txuas Lawm",
-    admin_db_demo: "Demo (tsuas yog hauv lub browser no xwb)",
-    admin_placeholder_search: "Nrhiav raws li Lub Npe, Tus Hais, Tus Booth, lossis Tus ID...",
-    admin_th_booth: "Booth #",
-    admin_th_business: "Lag Luam / Tus Muag",
-    admin_th_contact: "Neeg Hais",
-    admin_th_email: "Email",
-    admin_th_phone: "Xov Tooj",
-    admin_th_price: "Nqi Them",
-    admin_th_mode: "Thev Naus Them",
-    admin_th_paymethod: "Thev Naus Them Nyiaj",
-    admin_th_date: "Hnub & Sij Hawm",
-    admin_th_txid: "Tus ID Them Nyiaj",
-    admin_empty: "Tsis pom kev ceev chaw twg raws li koj nrhiav.",
-    btn_admin_export: "📥 Rub tawm Excel (CSV)",
-    btn_admin_print: "🖨 Luam Ntawv Tswj Xyuas",
-    btn_admin_close: "Kaw",
-    
     // Lookup Modal
     lookup_title: "Nrhiav Kev Ceev Chaw",
     lookup_subtitle: "Nrhiav raws li tus ID them nyiaj lossis neeg cov ntaub ntawv nrog email sau npe txhawm rau them nqe tshuav",
@@ -421,49 +368,16 @@ function localized(text) {
 // Switch the whole page to English ('en') or Hmong ('hm')
 function setLanguage(lang) {
   currentLang = lang;
-  try {
-    localStorage.setItem('hai_language_pref', lang);
-  } catch (err) {
-    // Private browsing can block storage; the page still works without it.
-  }
+  saveLanguagePref(lang);
 
   const btnToggle = document.getElementById('btn-language-toggle');
   if (btnToggle) {
     btnToggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
   }
 
-  // "hmn" is the official language code for Hmong
-  document.documentElement.lang = lang === 'hm' ? 'hmn' : 'en';
-
-  const elementsToTranslate = document.querySelectorAll('[data-i18n]');
-  elementsToTranslate.forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const translation = TRANSLATIONS[lang][key];
-    if (translation) {
-      // Some texts include an amount, e.g. "Pay {amount} – PayPal (demo)"
-      const amount = el.getAttribute('data-i18n-amount');
-      el.textContent = amount ? translation.replace('{amount}', amount) : translation;
-    }
-  });
-
-  const elementsWithPlaceholders = document.querySelectorAll('[data-i18n-placeholder]');
-  elementsWithPlaceholders.forEach(el => {
-    const key = el.getAttribute('data-i18n-placeholder');
-    const translation = TRANSLATIONS[lang][key];
-    if (translation) {
-      el.placeholder = translation;
-    }
-  });
-
-  // Tooltips (title) and screen-reader labels (aria-label)
-  document.querySelectorAll('[data-i18n-title]').forEach(el => {
-    const translation = TRANSLATIONS[lang][el.getAttribute('data-i18n-title')];
-    if (translation) el.title = translation;
-  });
-  document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
-    const translation = TRANSLATIONS[lang][el.getAttribute('data-i18n-aria-label')];
-    if (translation) el.setAttribute('aria-label', translation);
-  });
+  // Translate every marked element (see applyTranslations in shared.js)
+  setDocumentLanguage(lang);
+  applyTranslations(TRANSLATIONS[lang]);
 
   // Payment method names shown on the receipt
   document.querySelectorAll('[data-txid-method]').forEach(el => {
@@ -482,12 +396,6 @@ function setLanguage(lang) {
   renderLegend();
   renderEventInfo();
   renderMap();
-
-  const adminModal = document.getElementById('modal-admin-logbook');
-  if (adminModal && adminModal.classList.contains('active')) {
-    const adminSearch = document.getElementById('admin-search-input');
-    renderAdminTable(adminSearch ? adminSearch.value : '');
-  }
 }
 
 function switchLookupTab(tab) {
@@ -523,28 +431,7 @@ function switchLookupTab(tab) {
 }
 
 // --- STARTING LANGUAGE ---
-// Turn a language name from the address bar into 'en' or 'hm' (or null).
-// Accepts "hm", "hmn" (official code for Hmong), "hmong" and "en"/"english".
-function normalizeLanguage(value) {
-  const lang = (value || '').toLowerCase();
-  if (lang === 'hm' || lang === 'hmn' || lang === 'hmong') return 'hm';
-  if (lang === 'en' || lang === 'english') return 'en';
-  return null;
-}
-
-// Language to start with: ?lang=hm in the address wins, then the choice the
-// visitor made last time (remembered in this browser), then English.
-function detectStartLanguage() {
-  const fromAddress = normalizeLanguage(new URLSearchParams(window.location.search).get('lang'));
-  if (fromAddress) return fromAddress;
-  let saved = null;
-  try {
-    saved = localStorage.getItem('hai_language_pref');
-  } catch (err) {
-    saved = null;
-  }
-  return normalizeLanguage(saved) || 'en';
-}
+// normalizeLanguage() and detectStartLanguage() are in shared.js.
 
 // If the address has ?lang=..., keep it in step with the toggle so that
 // reloading or sharing the page keeps the chosen language.
@@ -606,15 +493,7 @@ function typeKeyForBooking(boothId, categoryName) {
   return null;
 }
 
-// Dollar amount as text, e.g. 1500 -> "$1,500"
-function formatMoney(amount) {
-  return '$' + (Number(amount) || 0).toLocaleString('en-US');
-}
-
-// Number from a saved amount text, e.g. "$1,500" or "$1500" -> 1500
-function parseMoney(text) {
-  return parseFloat(String(text ?? '').replace(/[^0-9.]/g, '')) || 0;
-}
+// formatMoney() and parseMoney() are in shared.js
 
 // Short price text for the legend: "$350", "$1,000 / $1,500" or "Org use"
 function formatTypePrice(type) {
@@ -840,13 +719,11 @@ async function startApp() {
 }
 
 // --- DEMO / LIVE MODE FEATURES ---
-// Demo mode: show the DEMO banner (cannot be closed), always show the admin
-// button (labelled as demo) and the "Reset Map" button.
-// Live mode: no banner, no reset button, and the admin button only appears
-// with the URL passcode.
+// Demo mode: show the DEMO banner (cannot be closed), the "Reset Map" button,
+// and label the "Admin sign-in" link in the footer as demo.
+// Live mode: no banner and no reset button. Admins sign in on admin.html.
 function showModeFeatures() {
   const isDemo = store.mode === 'demo';
-  const btnAdmin = document.getElementById('btn-admin-dashboard');
   const btnReset = document.getElementById('btn-reset-cache');
   const banner = document.getElementById('demo-banner');
 
@@ -859,34 +736,21 @@ function showModeFeatures() {
     document.getElementById('demo-banner-long-hm').textContent = TRANSLATIONS.hm.demo_banner;
   }
   if (btnReset) btnReset.style.display = isDemo ? '' : 'none';
+  if (!isDemo) return;
 
-  if (isDemo) {
-    if (btnAdmin) {
-      setTranslatedText(btnAdmin, 'btn_admin_dashboard_demo');
-      btnAdmin.style.display = 'block';
-    }
-    setTranslatedText(document.getElementById('admin-stat-db'), 'admin_db_demo');
+  setTranslatedText(document.getElementById('link-admin-signin'), 'link_admin_signin_demo');
 
-    // Receipts, success messages and payment labels say clearly that this is a demo
-    const demoKeys = {
-      receipt_title: 'receipt_title_demo',
-      receipt_subtitle: 'receipt_subtitle_demo',
-      lookup_success_title: 'lookup_success_title_demo',
-      label_payment_method: 'label_payment_method_demo',
-      lookup_label_payment_method: 'lookup_label_payment_method_demo'
-    };
-    Object.keys(demoKeys).forEach(key => {
-      document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el => setTranslatedText(el, demoKeys[key]));
-    });
-    return;
-  }
-
-  // TODO(milestone-2): replace the URL passcode with a real admin login
-  // (Supabase Auth) on a separate admin page, and remove ADMIN_PASSCODE.
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('view') === ADMIN_PASSCODE && btnAdmin) {
-    btnAdmin.style.display = 'block';
-  }
+  // Receipts, success messages and payment labels say clearly that this is a demo
+  const demoKeys = {
+    receipt_title: 'receipt_title_demo',
+    receipt_subtitle: 'receipt_subtitle_demo',
+    lookup_success_title: 'lookup_success_title_demo',
+    label_payment_method: 'label_payment_method_demo',
+    lookup_label_payment_method: 'lookup_label_payment_method_demo'
+  };
+  Object.keys(demoKeys).forEach(key => {
+    document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el => setTranslatedText(el, demoKeys[key]));
+  });
 }
 
 // --- BOOKINGS ---
@@ -909,13 +773,6 @@ async function loadReservations() {
   if (selectedBooth && localReservations[selectedBooth.id] && !checkoutInProgress) {
     selectedBooth = null;
     updateCheckoutPanel();
-  }
-
-  // If admin panel modal is active, update the dashboard table too
-  const adminModal = document.getElementById('modal-admin-logbook');
-  if (adminModal && adminModal.classList.contains('active')) {
-    const adminSearch = document.getElementById('admin-search-input');
-    renderAdminTable(adminSearch ? adminSearch.value : '');
   }
 
   renderMap();
@@ -1397,7 +1254,6 @@ function setupEventListeners() {
     if (e.key !== 'Escape') return;
     const closeButtons = {
       'modal-receipt': 'btn-close-receipt',
-      'modal-admin-logbook': 'btn-admin-close',
       'modal-lookup': 'btn-lookup-close'
     };
     Object.keys(closeButtons).forEach(modalId => {
@@ -1545,50 +1401,6 @@ function setupEventListeners() {
       const walkY = (y - startY) * 1.5;
       elements.canvasViewport.scrollLeft = scrollLeft - walkX;
       elements.canvasViewport.scrollTop = scrollTop - walkY;
-    });
-  }
-
-  // --- ADMIN LOGBOOK EVENTS ---
-  const btnAdminOpen = document.getElementById('btn-admin-dashboard');
-  const btnAdminClose = document.getElementById('btn-admin-close');
-  const btnAdminCloseX = document.getElementById('btn-admin-close-x');
-  const modalAdmin = document.getElementById('modal-admin-logbook');
-  const adminSearch = document.getElementById('admin-search-input');
-  const btnAdminExport = document.getElementById('btn-admin-export');
-  const btnAdminPrint = document.getElementById('btn-admin-print');
-
-  if (btnAdminOpen) {
-    btnAdminOpen.addEventListener('click', () => {
-      // Re-load reservations to get fresh database changes from Supabase
-      loadReservations();
-      renderAdminTable();
-      if (modalAdmin) modalAdmin.classList.add('active');
-    });
-  }
-
-  const closeAdmin = () => {
-    if (modalAdmin) modalAdmin.classList.remove('active');
-    if (adminSearch) adminSearch.value = '';
-  };
-
-  if (btnAdminClose) btnAdminClose.addEventListener('click', closeAdmin);
-  if (btnAdminCloseX) btnAdminCloseX.addEventListener('click', closeAdmin);
-
-  if (adminSearch) {
-    adminSearch.addEventListener('input', (e) => {
-      renderAdminTable(e.target.value);
-    });
-  }
-
-  if (btnAdminExport) {
-    btnAdminExport.addEventListener('click', () => {
-      exportCSV();
-    });
-  }
-
-  if (btnAdminPrint) {
-    btnAdminPrint.addEventListener('click', () => {
-      window.print();
     });
   }
 
@@ -1900,132 +1712,6 @@ async function completeBooking(transactionId, checkout) {
   elements.modalReceipt.classList.add('active');
 }
 
-// --- ADMIN LOGBOOK RENDERER & BOOKKEEPING HELPERS (Option A) ---
-// TODO/Reminder: Migrate this to Supabase Auth (Option B) for production and remove query param key!
-function renderAdminTable(searchQuery = '') {
-  const tbody = document.getElementById('admin-table-body');
-  const emptyState = document.getElementById('admin-table-empty-state');
-  const countEl = document.getElementById('admin-stat-count');
-  const revenueEl = document.getElementById('admin-stat-revenue');
-  
-  if (!tbody) return;
-
-  const query = searchQuery.toLowerCase().trim();
-  const queryDigits = query.replace(/\D/g, '');
-  
-  // Filter active reservations matching search term
-  const bookings = Object.values(localReservations).filter(b => {
-    if (!query) return true;
-    return (
-      (b.boothId && b.boothId.toLowerCase().includes(query)) ||
-      (b.business && b.business.toLowerCase().includes(query)) ||
-      (b.name && b.name.toLowerCase().includes(query)) ||
-      (b.email && b.email.toLowerCase().includes(query)) ||
-      (b.phone && b.phone.toLowerCase().includes(query)) ||
-      (queryDigits.length >= 3 && b.phone && b.phone.replace(/\D/g, '').includes(queryDigits)) ||
-      (b.transactionId && b.transactionId.toLowerCase().includes(query))
-    );
-  });
-
-  // Sort reservations by booth ID (numerical priority)
-  bookings.sort((a, b) => {
-    const aNum = parseInt(a.boothId.replace(/[^0-9]/g, '')) || 999;
-    const bNum = parseInt(b.boothId.replace(/[^0-9]/g, '')) || 999;
-    return aNum - bNum;
-  });
-
-  // Calculate statistics
-  let totalRevenue = 0;
-  bookings.forEach(b => {
-    totalRevenue += parseMoney(b.pricePaid);
-  });
-
-  // Update Stats UI elements
-  if (countEl) countEl.textContent = bookings.length;
-  if (revenueEl) {
-    revenueEl.textContent = formatMoney(totalRevenue);
-  }
-
-  // Populate Table Body Rows
-  tbody.innerHTML = '';
-  if (bookings.length === 0) {
-    if (emptyState) emptyState.style.display = 'block';
-  } else {
-    if (emptyState) emptyState.style.display = 'none';
-    bookings.forEach(b => {
-      const tr = document.createElement('tr');
-      const dispId = boothLabel(b.boothId);
-      const modeKey = payModeKey(b.payMode);
-      const payModeTranslated = modeKey ? t(modeKey) : (b.payMode || '');
-
-      const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
-      const cleanTxId = payments.displayTxId(b.transactionId);
-
-      tr.innerHTML = `
-        <td style="font-weight: 700; color: var(--color-booth-selected);">#${escapeHtml(dispId)}</td>
-        <td style="font-weight: 600; color: var(--text-primary);">${escapeHtml(b.business)}</td>
-        <td>${escapeHtml(b.name)}</td>
-        <td><a href="mailto:${escapeHtml(b.email)}" style="color: #1d4ed8; text-decoration: none;">${escapeHtml(b.email)}</a></td>
-        <td><a href="tel:${escapeHtml(b.phone)}" style="color: var(--text-secondary); text-decoration: none;">${escapeHtml(b.phone)}</a></td>
-        <td style="font-weight: 700; color: #047857;">${escapeHtml(formatMoney(parseMoney(b.pricePaid)))}</td>
-        <td style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(payModeTranslated)}</td>
-        <td style="font-size: 0.8rem; font-weight: 600; color: #1d4ed8;">${escapeHtml(payMethodVal)}</td>
-        <td style="font-size: 0.8rem;">${escapeHtml(b.date)}</td>
-        <td style="font-family: monospace; font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(cleanTxId)}</td>
-      `;
-      tbody.appendChild(tr);
-    });
-  }
-}
-
-// One spreadsheet cell for the CSV file. Text starting with = + - @ (or a tab
-// or line break) could run as a formula in Excel, so it gets a leading ' to
-// make Excel treat it as plain text. Quotes are doubled and the cell quoted.
-function csvCell(value) {
-  let text = String(value ?? '');
-  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
-// Generate CSV string and trigger browser file download (Excel spreadsheet format)
-function buildCSV() {
-  const headers = ["Booth #", "Business / Vendor", "Contact Name", "Email", "Phone", "Price Paid", "Payment Mode", "Payment Method", "Date", "Transaction ID"];
-  const csvRows = [headers.map(csvCell).join(",")];
-  
-  // Sort by booth ID numerically before exporting
-  const sortedBookings = Object.values(localReservations).sort((a, b) => {
-    const aNum = parseInt(a.boothId.replace(/[^0-9]/g, '')) || 999;
-    const bNum = parseInt(b.boothId.replace(/[^0-9]/g, '')) || 999;
-    return aNum - bNum;
-  });
-
-  sortedBookings.forEach(b => {
-    const dispId = boothLabel(b.boothId);
-
-    const payMethodVal = getPaymentMethodFromTxId(b.transactionId, 'en');
-    const cleanTxId = payments.displayTxId(b.transactionId);
-
-    const row = [dispId, b.business, b.name, b.email, b.phone, b.pricePaid, b.payMode, payMethodVal, b.date, cleanTxId];
-    csvRows.push(row.map(csvCell).join(","));
-  });
-
-  return csvRows.join("\n");
-}
-
-function exportCSV() {
-  const csvContent = buildCSV();
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", `hai_vendor_reservations_${new Date().toISOString().slice(0, 10)}.csv`);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
-
 // --- RESERVATION LOOKUP & BALANCE PAYMENT FLOW ---
 async function performLookup(email, transactionId, name, phone) {
   if (balanceInProgress) return; // wait for the running balance payment
@@ -2173,16 +1859,6 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
   loadReservations();
 }
 
-// Standard security helper to escape HTML inputs and protect against XSS injection
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
 // --- EXPOSE GLOBALS FOR AUTOMATED TESTING ---
 Object.defineProperty(window, 'SETTINGS', {
   get: () => SETTINGS,
@@ -2195,10 +1871,6 @@ window.renderLegend = renderLegend;
 window.renderEventInfo = renderEventInfo;
 window.setLanguage = setLanguage;
 window.displayLookupResults = displayLookupResults;
-window.csvCell = csvCell;
-window.formatMoney = formatMoney;
-window.buildCSV = buildCSV;
-window.escapeHtml = escapeHtml;
 Object.defineProperty(window, 'checkoutInProgress', {
   get: () => checkoutInProgress,
   configurable: true,
