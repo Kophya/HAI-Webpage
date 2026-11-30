@@ -4631,7 +4631,7 @@ window.addEventListener('load', () => {
     runBtn.disabled = true;
     runBtn.style.opacity = '0.5';
     runBtn.style.cursor = 'not-allowed';
-    runBtn.title = 'Please use the local server http://localhost:8080/tests.html to run tests.';
+    runBtn.title = 'Double-click run-tests.bat (Windows) or run-tests.command (Mac) to run the tests.';
   } else {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('auto') === 'true') {

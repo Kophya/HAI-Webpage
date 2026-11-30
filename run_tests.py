@@ -191,7 +191,8 @@ def open_server(port):
     run) may already be using the port, so try up to 20 ports after it."""
     for candidate in range(port, port + 20):
         try:
-            return HTTPServer(('', candidate), TestResultsHandler), candidate
+            # 127.0.0.1 = only this computer can reach the test server (not the Wi-Fi)
+            return HTTPServer(('127.0.0.1', candidate), TestResultsHandler), candidate
         except OSError:
             continue
     print(f"[ERROR] Could not start the test server: ports {port} to {port + 19} are all in use.")
@@ -247,42 +248,47 @@ def main():
     # A fresh, empty browser profile for this run, so the tests never open in
     # (or get mixed up with) a Chrome or Edge window the volunteer already has open
     profile_dir = tempfile.mkdtemp(prefix="hai-tests-")
-    cmd = [
-        browser_path,
-        "--headless",
-        f"--user-data-dir={profile_dir}",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-gpu",
-        "--no-sandbox",
-        f"http://localhost:{args.port}/tests.html?auto=true" + (f"&only={args.only}" if args.only else "")
-    ]
-    
-    browser_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    print("[*] Running the browser test suite (tests.html) with the security headers from _headers.")
-    print("[*] Waiting for results...")
-
-    # Wait for results
-    start_time = time.time()
-    while test_results is None:
-        if time.time() - start_time > args.timeout:
-            print(f"\n[TIMEOUT] Testing exceeded limit of {args.timeout} seconds.")
-            break
-        time.sleep(0.5)
-
-    # Give the browser a moment to send any late security-policy reports
-    global server_should_stop
-    time.sleep(1.0)
-    server_should_stop = True
-
-    # Clean up browser process
+    browser_proc = None
     try:
-        browser_proc.terminate()
-        browser_proc.wait(timeout=2)
-    except Exception:
-        pass
-    shutil.rmtree(profile_dir, ignore_errors=True)  # remove the temporary browser profile
+        cmd = [
+            browser_path,
+            "--headless",
+            f"--user-data-dir={profile_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"http://127.0.0.1:{args.port}/tests.html?auto=true" + (f"&only={args.only}" if args.only else "")
+        ]
+    
+        browser_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        print("[*] Running the browser test suite (tests.html) with the security headers from _headers.")
+        print("[*] Waiting for results...")
+
+        # Wait for results
+        start_time = time.time()
+        while test_results is None:
+            if time.time() - start_time > args.timeout:
+                print(f"\n[TIMEOUT] Testing exceeded limit of {args.timeout} seconds.")
+                break
+            time.sleep(0.5)
+
+        # Give the browser a moment to send any late security-policy reports
+        global server_should_stop
+        time.sleep(1.0)
+        server_should_stop = True
+
+    finally:
+        # Close the browser and remove its temporary profile, even if the run
+        # was interrupted (Ctrl+C) or the browser could not start
+        if browser_proc is not None:
+            try:
+                browser_proc.terminate()
+                browser_proc.wait(timeout=2)
+            except Exception:
+                pass
+        shutil.rmtree(profile_dir, ignore_errors=True)
 
     # Print results
     if test_results:
