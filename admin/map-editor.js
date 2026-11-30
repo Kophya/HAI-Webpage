@@ -662,6 +662,7 @@
     box.appendChild(svg);
     box.scrollLeft = scroll.left;
     box.scrollTop = scroll.top;
+    mapDraw.fitTexts(svg);
     const booth = selectedId && findBooth(selectedId);
     if (editable && booth) resizeHandle(svg, booth);
     document.getElementById('map-zoom-level').textContent = `${Math.round(zoom * 100)}%`;
@@ -790,6 +791,7 @@
     svg.style.height = 'auto';
     canvas.appendChild(svg);
     document.getElementById('map-preview').hidden = false;
+    mapDraw.fitTexts(svg);
     document.getElementById('btn-preview-close').focus();
   }
 

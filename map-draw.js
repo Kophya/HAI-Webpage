@@ -13,6 +13,9 @@
      settings.landmarks  tents, buildings, arrows and text labels (see
                          event-settings.default.js for the kinds)
    Texts are only ever set with textContent (never as HTML).
+   Labels inside tents and dumpsters shrink (down to 7px) or go onto two
+   lines so they fit their box: call mapDraw.fitTexts(svg) after the map
+   is on the page (the size of text can only be measured there).
 */
 (function () {
   'use strict';
@@ -21,6 +24,9 @@
   const DARK_TEXT = '#0f172a';
   const LIGHT_TEXT = '#ffffff';
   const FALLBACK_COLOR = '#cbd5e1';
+  const DUMPSTER_FILL = '#c2410c';  // dark orange: white text on it is 5.2:1
+  const MIN_FONT = 7;               // labels never shrink below this size
+  const TEXT_PADDING = 8;           // space left and right of a label in its box
 
   // ===========================================================================
   // COLOURS - booth colours and readable text on top of them
@@ -83,16 +89,16 @@
     // A grey box with a label in the middle (tent, building, office, ...)
     box(g, mark, text) {
       g.appendChild(svgEl('rect', { x: mark.x, y: mark.y, width: mark.w, height: mark.h, rx: 6, class: 'svg-landmark' }));
-      g.appendChild(svgText(mark.x + mark.w / 2, mark.y + mark.h / 2 + 5, text, 'svg-landmark-text'));
+      g.appendChild(fitInBox(svgText(mark.x + mark.w / 2, mark.y + mark.h / 2 + 5, text, 'svg-landmark-text'), mark));
     },
-    // An orange box with white text
+    // A dark orange box with white text
     dumpster(g, mark, text) {
       const rect = svgEl('rect', { x: mark.x, y: mark.y, width: mark.w, height: mark.h, rx: 4 });
-      rect.style.fill = '#ea580c';
-      rect.style.stroke = '#9a3412';
+      rect.style.fill = DUMPSTER_FILL;
+      rect.style.stroke = '#7c2d12';
       rect.style.strokeWidth = '2px';
       g.appendChild(rect);
-      const label = svgText(mark.x + mark.w / 2, mark.y + mark.h / 2 + 4, text);
+      const label = fitInBox(svgText(mark.x + mark.w / 2, mark.y + mark.h / 2 + 4, text), mark);
       label.style.fill = '#ffffff';
       label.style.fontSize = '10px';
       label.style.fontWeight = '800';
@@ -125,6 +131,81 @@
       g.appendChild(label);
     }
   };
+
+  // Remember the box a label must fit in (fitTexts does the fitting)
+  function fitInBox(label, mark) {
+    label.setAttribute('data-fit-width', Math.max(1, mark.w - TEXT_PADDING));
+    label.setAttribute('data-fit-height', Math.max(1, mark.h - 4));
+    return label;
+  }
+
+  // ===========================================================================
+  // FITTING LABELS IN THEIR BOX
+  // A label that is too wide gets a smaller font, or goes onto two lines
+  // (split at the space nearest the middle), whichever lets the text stay
+  // bigger. Never smaller than MIN_FONT. Needs the map to be on the page;
+  // runs again once the web font has loaded.
+  // ===========================================================================
+  function fitTexts(svg) {
+    svg.querySelectorAll('text[data-fit-width]').forEach(fitText);
+    if (document.fonts && document.fonts.status !== 'loaded' && !svg.hasAttribute('data-fit-waiting')) {
+      svg.setAttribute('data-fit-waiting', '');
+      document.fonts.ready.then(() => {
+        svg.removeAttribute('data-fit-waiting');
+        if (svg.isConnected) svg.querySelectorAll('text[data-fit-width]').forEach(fitText);
+      });
+    }
+  }
+
+  function fitText(label) {
+    const maxWidth = Number(label.getAttribute('data-fit-width'));
+    const maxHeight = Number(label.getAttribute('data-fit-height'));
+    if (!label.hasAttribute('data-text')) label.setAttribute('data-text', label.textContent);
+    const text = label.getAttribute('data-text');
+    label.textContent = text;
+    label.style.fontSize = '';
+    const width = label.getComputedTextLength();
+    if (!width || width <= maxWidth) return;  // fits (or the map is not shown yet)
+    const size = parseFloat(window.getComputedStyle(label).fontSize) || 12;
+    const oneLine = size * maxWidth / width;
+    const halves = splitAtMiddle(text);
+    let twoLines = 0;
+    if (halves) {
+      putOnTwoLines(label, halves, size);
+      const widest = Math.max.apply(null, Array.from(label.childNodes).map(t => t.getComputedTextLength()));
+      twoLines = Math.min(size, size * maxWidth / widest, maxHeight / 2.3);
+    }
+    const best = Math.max(MIN_FONT, Math.floor(Math.max(oneLine, twoLines) * 10) / 10);
+    if (twoLines > oneLine) {
+      putOnTwoLines(label, halves, best);
+    } else {
+      label.textContent = text;
+    }
+    label.style.fontSize = `${best}px`;
+  }
+
+  // "Central Tent (50' x 100')" -> ["Central Tent", "(50' x 100')"], or
+  // null for a single word
+  function splitAtMiddle(text) {
+    let cut = -1;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === ' ' && (cut < 0 || Math.abs(i - text.length / 2) < Math.abs(cut - text.length / 2))) cut = i;
+    }
+    return cut < 0 ? null : [text.slice(0, cut), text.slice(cut + 1)];
+  }
+
+  // Two lines, centred around the label's place, for a font of `size`
+  function putOnTwoLines(label, halves, size) {
+    const x = label.getAttribute('x');
+    const middle = Number(label.getAttribute('y')) - size * 0.35;
+    label.textContent = '';
+    halves.forEach((part, line) => {
+      const tspan = svgEl('tspan', { x: x, y: middle + (line === 0 ? -size * 0.2 : size * 0.95) });
+      tspan.textContent = part;
+      label.appendChild(tspan);
+    });
+    label.style.fontSize = `${size}px`;
+  }
 
   function drawLandmarks(svg, landmarks, lang) {
     (landmarks || []).forEach((mark, index) => {
@@ -275,6 +356,9 @@
   window.mapDraw = {
     SVG_NS: SVG_NS,
     createMapSvg: createMapSvg,
+    fitTexts: fitTexts,
+    DUMPSTER_FILL: DUMPSTER_FILL,
+    MIN_FONT: MIN_FONT,
     drawLandmarks: drawLandmarks,
     legendItems: legendItems,
     typeColor: typeColor,

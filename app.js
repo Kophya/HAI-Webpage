@@ -784,6 +784,7 @@ function renderMap() {
   elements.canvasContainer.innerHTML = '';
   elements.canvasContainer.appendChild(svg);
   applyZoom();
+  mapDraw.fitTexts(svg); // tent and dumpster labels fit their boxes
 }
 
 // Click, keyboard and tooltip for a booth that can be booked

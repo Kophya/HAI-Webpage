@@ -3372,6 +3372,48 @@ const testCases = [
     }
   },
   {
+    id: "landmark-labels-fit",
+    name: "Map: tent and dumpster labels fit their boxes (smaller font, at least 7px, or two lines) on the public map and in the editor; dumpster labels have 4.5:1 contrast",
+    fn: async () => {
+      const s = JSON.parse(JSON.stringify(getApp().win.HAI_DEFAULT_SETTINGS));
+      s.landmarks.push({ kind: 'box', x: 300, y: 950, w: 60, h: 40, text: { en: 'Information and First Aid Station', hm: 'Chaw Qhia Xov thiab Pab Thawj Zaug' } });
+      s.landmarks.push({ kind: 'dumpster', x: 400, y: 950, w: 40, h: 30, text: { en: 'Recycling Dumpster', hm: 'Thawv Khib Nyiab Rov Siv' } });
+      const settingsText = JSON.stringify(s);
+      const check = (doc, where) => {
+        // Every tent (box) and dumpster: its label is no wider than the box
+        const boxes = Array.from(doc.querySelectorAll('.map-landmark')).filter(g => g.querySelector('rect') && g.querySelector('text'));
+        assert(boxes.length >= 4, `[${where}] tents and dumpsters were found: ${boxes.length}`);
+        const labels = boxes.map(g => g.querySelector('text'));
+        boxes.forEach(g => {
+          const label = g.querySelector('text');
+          const lines = label.querySelectorAll('tspan').length ? Array.from(label.querySelectorAll('tspan')) : [label];
+          const widest = Math.max.apply(null, lines.map(l => l.getComputedTextLength()));
+          const size = parseFloat(doc.defaultView.getComputedStyle(label).fontSize);
+          const boxWidth = Number(g.querySelector('rect').getAttribute('width'));
+          assert(size >= 7, `[${where}] "${label.textContent}" is at least 7px (${size})`);
+          assert(widest <= boxWidth - 4 || size === 7, `[${where}] "${label.textContent}" fits its box: ${widest.toFixed(1)} wide in a box of ${boxWidth}`);
+        });
+        assert(labels.some(l => l.querySelectorAll('tspan').length === 2), `[${where}] a long label wraps onto two lines`);
+        doc.querySelectorAll('.map-landmark rect').forEach(rect => {
+          if (rect.style.fill !== 'rgb(194, 65, 12)') return;
+          assert(doc.defaultView.colorContrast('#c2410c', '#ffffff') >= 4.5, "White dumpster text has 4.5:1 contrast");
+        });
+        assert(Array.from(doc.querySelectorAll('.map-landmark rect')).some(r => r.style.fill === 'rgb(194, 65, 12)'), `[${where}] dumpsters use the darker orange`);
+      };
+      await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', settingsText) });
+      check(getApp().doc, 'public map');
+      iframe.style.width = '1200px';
+      try {
+        await openAdmin('owner', 'admin.html#map', { beforeLoad: () => localStorage.setItem('hai_demo_settings', settingsText) });
+        const { doc } = getApp();
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The editor is drawn");
+        check(doc, 'map editor');
+      } finally {
+        iframe.style.width = '100%';
+      }
+    }
+  },
+  {
     id: "settings-odd-but-valid",
     name: "Public and admin pages work with unusual but valid settings (missing optional texts, labels, no short names)",
     fn: async () => {
