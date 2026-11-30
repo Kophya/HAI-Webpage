@@ -235,11 +235,12 @@
 }
 
 /* --- TABS --- */
+/* Tabs wrap onto a second row on narrow screens, so none is hidden */
 .admin-tabs {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 4px;
   padding: 8px 16px 0;
-  overflow-x: auto;
   border-bottom: 2px solid var(--border-color);
   background: rgba(255, 255, 255, 0.9);
 }
@@ -336,13 +337,12 @@
   height: 22px;
 }
 
-.num {
-  text-align: right;
-  white-space: nowrap;
-}
-
+/* Money columns are right-aligned, so the amounts line up */
+.num,
+.data-table td.num,
 .data-table th.num {
   text-align: right;
+  white-space: nowrap;
 }
 
 .cell-strong {
@@ -370,7 +370,7 @@
   border-top: 2px solid var(--border-color);
 }
 
-/* Column headings are buttons that sort the table */
+/* Column headings are buttons that sort the table (44px tall to tap) */
 .sort-btn {
   font: inherit;
   font-weight: 700;
@@ -379,7 +379,7 @@
   color: inherit;
   cursor: pointer;
   padding: 4px 0;
-  min-height: 32px;
+  min-height: 44px;
   text-align: inherit;
 }
 
@@ -406,9 +406,11 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
 .status-unpaid { background: #fee2e2; color: #991b1b; }
 .status-cancelled { background: #e2e8f0; color: #334155; text-decoration: line-through; }
 
-/* Phones: each booking becomes a card with "label: value" lines */
+/* Phones: each booking (and each admin) becomes a card with
+   "label: value" lines */
 @media (max-width: 699px) {
-  .bookings-table thead {
+  .bookings-table thead,
+  .admins-table thead {
     display: none;
   }
 
@@ -416,12 +418,17 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
   .bookings-table tbody,
   .bookings-table tfoot,
   .bookings-table tr,
-  .bookings-table td {
+  .bookings-table td,
+  .admins-table,
+  .admins-table tbody,
+  .admins-table tr,
+  .admins-table td {
     display: block;
     width: 100%;
   }
 
-  .bookings-table tr {
+  .bookings-table tr,
+  .admins-table tr {
     border: 1px solid var(--border-color);
     border-radius: var(--border-radius-md);
     margin-bottom: 10px;
@@ -429,35 +436,43 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
     background: #ffffff;
   }
 
-  .bookings-table td {
+  .bookings-table td,
+  .admins-table td,
+  .data-table.bookings-table td.num {
     display: flex;
     justify-content: space-between;
     gap: 12px;
     border-bottom: 1px dashed #e2e8f0;
     padding: 6px 0;
     text-align: right;
+    overflow-wrap: anywhere;
   }
 
-  .bookings-table td:last-child {
+  .bookings-table td:last-child,
+  .admins-table td:last-child {
     border-bottom: none;
   }
 
-  .bookings-table td::before {
+  .bookings-table td::before,
+  .admins-table td::before {
     content: attr(data-label);
     font-weight: 700;
     color: var(--text-secondary);
     text-align: left;
+    flex-shrink: 0;
   }
 
   .bookings-table td:empty {
     display: none;
   }
 
-  .bookings-table .cell-actions {
+  .bookings-table .cell-actions,
+  .admins-table .cell-actions {
     justify-content: flex-end;
   }
 
-  .bookings-table .cell-actions::before {
+  .bookings-table .cell-actions::before,
+  .admins-table .cell-actions::before {
     content: none;
   }
 }
@@ -604,12 +619,12 @@ body.panel-open {
   gap: 4px;
 }
 
-/* Links that look like small buttons (e.g. "Receipt") */
+/* Links that look like small buttons (e.g. "Receipt"), 44px tall to tap */
 .btn-link {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 /* --- RECEIPT PAGE (receipt.html) --- */
@@ -638,10 +653,16 @@ body.receipt-page {
   z-index: 1;
 }
 
+/* One centred block. styles.css styles every <header> as the public page's
+   top bar (a flex row with padding, blur and a shadow); undo that here. */
 .receipt-head {
+  display: block;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0 0 12px;
   text-align: center;
   border-bottom: 2px solid #000000;
-  padding-bottom: 12px;
   margin-bottom: 12px;
 }
 
@@ -787,8 +808,20 @@ body.receipt-page {
     padding: 20px 24px;
   }
 
+  /* Search takes the free space; each filter is as wide as its longest
+     choice, so long Hmong words are never cut off */
   .bookings-filters {
-    grid-template-columns: 2fr 1fr 1fr auto;
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .bookings-filters .field-search {
+    flex: 1 1 240px;
+  }
+
+  .bookings-filters .field select {
+    width: auto;
+    max-width: 100%;
   }
 
   .form-grid {

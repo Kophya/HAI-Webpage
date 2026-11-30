@@ -2792,6 +2792,118 @@ const testCases = [
     }
   },
   // ===========================================================================
+  // ADMIN LAYOUT: phones, money columns, tap targets, receipt header
+  // ===========================================================================
+  {
+    id: "admin-phone-no-sideways",
+    name: "Admin (375px): no sideways scrolling on Bookings and Admins in English and Hmong; all tabs visible; admins as cards",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => {
+        const list = adminTestBookings();
+        list[0].payments.push(rawPayment(100, 'check', 'CHECK-NUMBER-' + 'X'.repeat(80), '2026-11-02T15:00:00.000Z'));
+        seedBookings(list);
+      } });
+      const { win, doc } = getApp();
+      await waitFor(() => doc.querySelectorAll('#bookings-table-body tr').length > 0, 3000, "The bookings table did not fill in");
+      // Name what sticks out, so a failure is easy to fix
+      const tooWide = () => Array.from(doc.querySelectorAll('body *'))
+        .filter(el => isShown(el) && el.getBoundingClientRect().right > win.innerWidth + 1)
+        .slice(0, 5).map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ')[0]}`).join(', ');
+      for (const lang of ['en', 'hm']) {
+        win.adminApp.setLanguage(lang);
+        for (const section of ['bookings', 'admins']) {
+          win.adminApp.showSection(section);
+          await new Promise(r => setTimeout(r, 150));
+          assert(doc.documentElement.scrollWidth <= win.innerWidth, `[${lang}, ${section}] page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen: ${tooWide()}`);
+          ['bookings', 'charts', 'map', 'event', 'admins'].forEach(name => {
+            const tab = doc.getElementById(`tab-${name}`).getBoundingClientRect();
+            assert(tab.left >= 0 && tab.right <= win.innerWidth + 1 && tab.height >= 44, `[${lang}] the ${name} tab should be fully visible and at least 44px tall`);
+          });
+        }
+      }
+      win.adminApp.setLanguage('en');
+      await waitFor(() => doc.querySelector('#admins-table-body tr td[data-label="Name"]'), 2000, "Admin card lines should be labelled");
+      const adminRow = doc.querySelector('#admins-table-body tr');
+      assert(win.getComputedStyle(adminRow).display === 'block', "On phones each admin should be a card, like the bookings");
+      assert(win.getComputedStyle(adminRow.children[1], '::before').content.includes('Name'), "Admin card lines should show their label");
+
+      // The details panel with a very long reference fits the screen
+      win.adminApp.showSection('bookings');
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      const panel = doc.querySelector('#booking-panel .side-panel');
+      assert(panel.scrollWidth <= panel.clientWidth + 1, `The details panel scrolls sideways (${panel.scrollWidth}px in ${panel.clientWidth}px): a long reference should wrap`);
+    }
+  },
+  {
+    id: "admin-tap-targets-and-money",
+    name: "Admin (1280px): money columns are right-aligned; buttons, sort buttons, receipt links and 'More' are at least 44px tall; Hmong filters are not cut off",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      iframe.style.height = "800px";
+      iframe.style.maxWidth = "none";
+      iframe.style.maxHeight = "none";
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const align = (el) => win.getComputedStyle(el).textAlign;
+      const paid = Array.from(doc.querySelectorAll('#bookings-table-body tr:first-child td')).find(td => td.getAttribute('data-label') === 'Paid');
+      assert(align(paid) === 'right', `Paid cells should be right-aligned, got ${align(paid)}`);
+      assert(align(doc.querySelector('#bookings-table th.num')) === 'right', "Money headings should be right-aligned");
+      const tall = (el, what) => assert(el.getBoundingClientRect().height >= 44, `${what} should be at least 44px tall, got ${Math.round(el.getBoundingClientRect().height)}px`);
+      tall(doc.querySelector('.sort-btn'), 'A sort button');
+      tall(doc.querySelector('[data-open-booking]'), 'The Details button');
+      tall(doc.querySelector('[data-receipt-for]'), 'The Receipt link');
+      tall(doc.querySelector('.demo-banner-details summary'), "The DEMO banner's More");
+
+      // Hmong: the status filter is wide enough for its longest choice
+      win.adminApp.setLanguage('hm');
+      await new Promise(r => setTimeout(r, 100));
+      ['filter-status', 'filter-type'].forEach(id => {
+        const select = doc.getElementById(id);
+        const style = win.getComputedStyle(select);
+        const ruler = doc.createElement('span');
+        ruler.style.cssText = `font: ${style.font}; position: absolute; white-space: nowrap; visibility: hidden;`;
+        doc.body.appendChild(ruler);
+        Array.from(select.options).forEach(option => {
+          ruler.textContent = option.textContent;
+          const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          assert(ruler.getBoundingClientRect().width <= room, `[hm] "${option.textContent}" is cut off in #${id} (${Math.round(ruler.getBoundingClientRect().width)}px text, ${Math.round(room)}px room)`);
+        });
+        ruler.remove();
+      });
+
+      // Payments table in the details panel: amount right-aligned
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      assert(align(doc.querySelector('#detail-payments td.num')) === 'right', "Payment amounts should be right-aligned");
+    }
+  },
+  {
+    id: "receipt-layout",
+    name: "Receipt: header is one centred block, amounts right-aligned (screen and print), fits a phone",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await openAdmin('owner', 'receipt.html?booth=14', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win, doc } = getApp();
+      const head = doc.querySelector('.receipt-head');
+      assert(win.getComputedStyle(head).display === 'block', `The receipt header should be one block, got display: ${win.getComputedStyle(head).display}`);
+      assert(win.getComputedStyle(head).boxShadow === 'none', "The public page's top-bar shadow must not show on the receipt header");
+      const org = head.querySelector('.receipt-org').getBoundingClientRect();
+      const title = head.querySelector('.receipt-title').getBoundingClientRect();
+      assert(title.top >= org.bottom, "The receipt title should be below the organization name, not beside it");
+      assert(win.getComputedStyle(doc.querySelector('.receipt-payments td.num')).textAlign === 'right', "Receipt amounts should be right-aligned");
+      assert(win.getComputedStyle(doc.querySelector('.receipt-payments th.num')).textAlign === 'right', "The Amount heading should be right-aligned");
+      assert(doc.documentElement.scrollWidth <= win.innerWidth, `The receipt is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen`);
+      // Print rules must not undo the alignment or the header block
+      const printCss = Array.from(doc.styleSheets).flatMap(sheet => { try { return Array.from(sheet.cssRules); } catch (e) { return []; } })
+        .filter(rule => rule.media && rule.media.mediaText.includes('print')).map(rule => rule.cssText).join(' ');
+      assert(!/receipt-head[^}]*display:\s*flex/.test(printCss) && !/td[^}]*text-align:\s*left/.test(printCss), "Print styles must keep the header as a block and amounts right-aligned");
+    }
+  },
+  // ===========================================================================
   // PUBLIC MAP ON PHONES
   // ===========================================================================
   {

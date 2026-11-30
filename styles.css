@@ -94,11 +94,14 @@ body {
   font-weight: 500;
 }
 
+/* "More": a 44px tall tap target; the negative margin keeps the banner short */
 .demo-banner-details summary {
   cursor: pointer;
   text-decoration: underline;
   display: inline-block;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 12px 12px;
+  margin: -10px 0 -8px;
 }
 
 .demo-banner-details p {

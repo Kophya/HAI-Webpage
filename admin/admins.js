@@ -26,16 +26,23 @@
     document.getElementById('admins-demo-note').hidden = auth.mode !== 'demo';
   }
 
+  // One table cell; `labelKey` is shown before the value on phones (cards)
+  function cell(text, labelKey, className) {
+    const td = makeEl('td', className || null, text);
+    if (labelKey) td.setAttribute('data-label', app.t(labelKey));
+    return td;
+  }
+
   // One table row: email, name, role and a Remove button
   function adminRow(admin) {
     const row = document.createElement('tr');
-    const emailCell = makeEl('td', null, admin.email);
+    const emailCell = cell(admin.email, 'admins_th_email', 'cell-wrap');
     if (admin.email === app.user.email) emailCell.appendChild(makeEl('span', 'admins-you', ` ${app.t('admins_you')}`));
     row.appendChild(emailCell);
-    row.appendChild(makeEl('td', null, admin.name));
-    row.appendChild(makeEl('td', null, app.t(`role_${admin.role}`)));
+    row.appendChild(cell(admin.name, 'admins_th_name', 'cell-wrap'));
+    row.appendChild(cell(app.t(`role_${admin.role}`), 'admins_th_role'));
 
-    const actions = makeEl('td');
+    const actions = cell('', null, 'cell-actions');
     const remove = makeEl('button', 'btn-small btn-danger', app.t('btn_remove'));
     remove.type = 'button';
     remove.setAttribute('data-remove-admin', admin.email);
