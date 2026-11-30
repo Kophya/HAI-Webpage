@@ -16,6 +16,8 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 
 ## Layout
 - `index.html`, `app.js`, `styles.css`: public reservation site
+- `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
+- `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
 - `hmong.html`: Hmong entry point
 - `tests.html`: in-browser test suite; `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
 - `docs/`: volunteer and security documentation

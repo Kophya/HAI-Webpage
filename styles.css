@@ -1058,6 +1058,28 @@ header {
   border: 2px solid var(--border-color);
 }
 
+/* Optional event details (name, dates, venue, contact) from the settings */
+.event-info-row {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-info-value {
+  font-weight: normal;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.event-info-value a {
+  color: #2563eb;
+}
+
 .map-placeholder {
   background: #f1f5f9;
   height: 220px;

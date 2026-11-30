@@ -409,21 +409,34 @@
     const testCases = [
       {
         id: "booth-db",
-        name: "Booths Database config integrity",
+        name: "Event settings: booths and booth types are valid",
         fn: async () => {
           const { win } = getApp();
-          assert(win.CONFIG, "CONFIG object is not declared in app.js");
-          assert(win.CONFIG.booths.length === 59, `Expected 59 total booths in configuration database, got ${win.CONFIG.booths.length}`);
-          
+          const settings = win.SETTINGS;
+          assert(settings, "SETTINGS object is not available in app.js");
+          assert(win.CONFIG === undefined, "The old hardcoded CONFIG object should be gone (settings now come from event-settings.default.js)");
+          assert(settings.booths.length === 59, `Expected 59 booths in the settings, got ${settings.booths.length}`);
+
           // Check for unique IDs
-          const ids = win.CONFIG.booths.map(b => b.id);
+          const ids = settings.booths.map(b => b.id);
           const uniqueIds = new Set(ids);
-          assert(ids.length === uniqueIds.size, `Config has duplicate booth IDs! Array length: ${ids.length}, unique count: ${uniqueIds.size}`);
-          
-          // Check category mappings
-          const validCategories = ["General", "Food", "Boba", "Fruits", "Info"];
-          win.CONFIG.booths.forEach(booth => {
-            assert(validCategories.includes(booth.category), `Invalid category "${booth.category}" on booth #${booth.id}`);
+          assert(ids.length === uniqueIds.size, `Settings list the same booth id twice. Booths: ${ids.length}, unique ids: ${uniqueIds.size}`);
+
+          // Every booth must point at a booth type that exists
+          settings.booths.forEach(booth => {
+            assert(settings.boothTypes[booth.type], `Booth #${booth.id} uses booth type "${booth.type}", which is not in boothTypes`);
+          });
+
+          // Every booth type needs English and Hmong names and number prices
+          Object.entries(settings.boothTypes).forEach(([key, type]) => {
+            assert(type.name && type.name.en && type.name.hm, `Booth type "${key}" is missing its English or Hmong name`);
+            assert(type.shortName && type.shortName.en && type.shortName.hm, `Booth type "${key}" is missing its English or Hmong short name`);
+            assert(typeof type.depositPrice === 'number' && typeof type.fullPrice === 'number', `Prices for booth type "${key}" must be plain numbers`);
+          });
+
+          // Pre-reserved ids must be real booths
+          settings.prereservedIds.forEach(id => {
+            assert(ids.includes(id), `Pre-reserved booth "${id}" does not exist on the map`);
           });
         }
       },
@@ -432,12 +445,99 @@
         name: "Booths pricing rules consistency",
         fn: async () => {
           const { win } = getApp();
-          const categories = win.CONFIG.categories;
+          const categories = win.SETTINGS.boothTypes;
           
           assert(categories.Food.depositPrice === 1000 && categories.Food.fullPrice === 1500, "Food pricing does not match specs ($1000 Dep / $1500 Full)");
           assert(categories.Boba.depositPrice === 500 && categories.Boba.fullPrice === 750, "Boba pricing does not match specs ($500 Dep / $750 Full)");
           assert(categories.General.depositPrice === 350 && categories.General.fullPrice === 350, "General pricing does not match specs ($350 Full)");
           assert(categories.Fruits.depositPrice === 500 && categories.Fruits.fullPrice === 500, "Fruits pricing does not match specs ($500 Full)");
+        }
+      },
+      {
+        id: "legend-from-settings",
+        name: "Price legend is built from the settings (both languages)",
+        fn: async () => {
+          const { win, doc } = getApp();
+
+          // No prices may be hardcoded in the translations any more
+          ['legend_general', 'legend_food', 'legend_boba', 'legend_fruits', 'legend_info'].forEach(key => {
+            assert(win.TRANSLATIONS.en[key] === undefined && win.TRANSLATIONS.hm[key] === undefined,
+              `Translation "${key}" still exists; legend prices must come from the settings`);
+          });
+
+          const legendText = (typeKey) => {
+            const item = doc.querySelector(`[data-legend-type="${typeKey}"]`);
+            assert(item, `Legend entry for booth type "${typeKey}" is missing`);
+            return item.textContent.trim();
+          };
+          assert(legendText('General') === 'General ($350)', `General legend text wrong: "${legendText('General')}"`);
+          assert(legendText('Food') === 'Food ($1,000 / $1,500)', `Food legend text wrong: "${legendText('Food')}"`);
+          assert(legendText('Boba') === 'Boba ($500 / $750)', `Boba legend text wrong: "${legendText('Boba')}"`);
+          assert(legendText('Info') === 'Info (Org use)', `Info legend text wrong: "${legendText('Info')}"`);
+          assert(!doc.querySelector('[data-legend-type="Reserved"]'), "Booth types with no booths on the map should not appear in the legend");
+          assert(doc.getElementById('legend-status-reserved'), "The Reserved/Sold status entry should stay in the legend");
+
+          const foodTitle = doc.querySelector('[data-legend-type="Food"]').title;
+          assert(foodTitle.includes('$1,000 deposit / $1,500 full'), `Food legend tooltip should show deposit and full price, got "${foodTitle}"`);
+
+          // Changing a price in the settings changes the legend
+          win.SETTINGS.boothTypes.Food.depositPrice = 1200;
+          win.renderLegend();
+          assert(legendText('Food') === 'Food ($1,200 / $1,500)', `Legend did not follow the new Food price: "${legendText('Food')}"`);
+
+          // Switching to Hmong uses the Hmong short names
+          win.setLanguage('hm');
+          assert(legendText('General') === 'Khoom Muag ($350)', `Hmong General legend text wrong: "${legendText('General')}"`);
+          assert(legendText('Info') === 'Chaw Qhia Ntawv (Koom Txoos siv)', `Hmong Info legend text wrong: "${legendText('Info')}"`);
+          win.setLanguage('en');
+        }
+      },
+      {
+        id: "venue-from-settings",
+        name: "Venue address and optional event details come from the settings",
+        fn: async () => {
+          const { win, doc } = getApp();
+          const address = win.SETTINGS.event.venue.address;
+          assert(doc.getElementById('venue-address').textContent === address, "Venue address on the page does not match the settings");
+          const encoded = encodeURIComponent(address).replace(/%20/g, '+');
+          assert(doc.getElementById('venue-map').getAttribute('src').includes(encoded), "Venue map does not use the address from the settings");
+          assert(doc.getElementById('btn-directions').href.includes(encoded), "Directions link does not use the address from the settings");
+
+          // Placeholders are empty, so the optional rows stay hidden
+          assert(doc.getElementById('event-dates-row').style.display === 'none', "Empty event dates should be hidden");
+          assert(doc.getElementById('event-contact-row').style.display === 'none', "Empty contact details should be hidden");
+
+          // Filling them in shows them, with any HTML shown as plain text
+          win.SETTINGS.event.venue.address = "1 Test Road, Springdale, AR";
+          win.SETTINGS.event.dates = { start: "2027-06-05", end: "2027-06-06" };
+          win.SETTINGS.event.contact = { name: "<b>Vendor Desk</b>", email: "vendors@example.org", phone: "(479) 555-0100" };
+          win.renderEventInfo();
+          assert(doc.getElementById('venue-address').textContent === "1 Test Road, Springdale, AR", "Changed address was not shown");
+          assert(doc.getElementById('event-dates-row').style.display !== 'none', "Filled-in dates should be shown");
+          assert(doc.getElementById('event-dates').textContent.includes('2027'), "Event dates text is wrong");
+          const contact = doc.getElementById('event-contact');
+          assert(contact.textContent.includes('<b>Vendor Desk</b>') && !contact.querySelector('b'), "Contact name must be shown as text, not HTML");
+          assert(contact.querySelector('a[href="mailto:vendors@example.org"]'), "Contact email link is missing");
+        }
+      },
+      {
+        id: "type-name-translation",
+        name: "Booth type names in lookups switch language by type key",
+        fn: async () => {
+          const { win, doc } = getApp();
+          win.displayLookupResults({
+            booth_id: "14", booth_category: "Food Vendor", booth_dimensions: "20' x 30'",
+            contact_name: "Test", business_name: "Test Foods", email: "t@example.com", phone: "1",
+            price_paid: "$1000", payment_mode: "Deposit Payment Only", transaction_id: "paypal:TEST"
+          });
+          const cat = doc.getElementById('lookup-res-category');
+          assert(cat.textContent === "Food Vendor", `Expected "Food Vendor", got "${cat.textContent}"`);
+          assert(doc.getElementById('lookup-balance-amount').textContent === "$500", "Balance due should be full price minus deposit ($500)");
+          win.setLanguage('hm');
+          assert(cat.textContent === "Muag Zaub Mov", `Expected Hmong "Muag Zaub Mov", got "${cat.textContent}"`);
+          assert(doc.getElementById('lookup-res-status').textContent === "Them Ceev Lawm", "Status badge did not switch to Hmong");
+          win.setLanguage('en');
+          assert(cat.textContent === "Food Vendor", "Booth type name did not switch back to English");
         }
       },
       {

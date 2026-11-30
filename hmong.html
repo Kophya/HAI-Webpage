@@ -55,28 +55,9 @@
       
       <!-- Interactive Legend -->
       <div class="legend-card">
-        <div class="legend-items">
-          <div class="legend-item" title="General Merchandise booths ($350)">
-            <div class="legend-color color-general"></div>
-            <span data-i18n="legend_general">General ($350)</span>
-          </div>
-          <div class="legend-item" title="Hot Food/Cooking booths ($1,000 Deposit / $1,500 Full)">
-            <div class="legend-color color-food"></div>
-            <span data-i18n="legend_food">Food ($1,000 / $1,500)</span>
-          </div>
-          <div class="legend-item" title="Boba/Specialty Drinks booths ($500 Deposit / $750 Full)">
-            <div class="legend-color color-boba"></div>
-            <span data-i18n="legend_boba">Boba ($500 / $750)</span>
-          </div>
-          <div class="legend-item" title="Fruits booths ($500)">
-            <div class="legend-color color-fruits"></div>
-            <span data-i18n="legend_fruits">Fruits ($500)</span>
-          </div>
-          <div class="legend-item" title="Information & Non-profit booths (Organization Use Only)">
-            <div class="legend-color color-info"></div>
-            <span data-i18n="legend_info">Info (Org Use)</span>
-          </div>
-          <div class="legend-item" title="Booths already reserved by organizer or other vendors">
+        <div class="legend-items" id="legend-items">
+          <!-- One entry per booth type (name and price) is added here by app.js from the event settings -->
+          <div class="legend-item" id="legend-status-reserved" title="Booths already reserved by organizer or other vendors">
             <div class="legend-color color-reserved"></div>
             <span data-i18n="legend_reserved">Reserved/Sold</span>
           </div>
@@ -260,30 +241,51 @@
           <p data-i18n="location_directions_subtitle">View the venue location on Google Maps / Satellite view</p>
         </div>
       </div>
-      <div class="location-map-wrapper">
-        <iframe 
-          src="https://maps.google.com/maps?q=24283+N+Hwy+244,Summers,AR+72769&t=k&z=17&output=embed" 
-          width="100%" 
-          height="280" 
-          style="border:0;" 
-          allowfullscreen="" 
+      <!-- Venue map, address and links are filled in by app.js from the event settings -->
+      <div class="location-map-wrapper" id="venue-map-wrapper">
+        <iframe
+          id="venue-map"
+          title="Venue map"
+          width="100%"
+          height="280"
+          style="border:0;"
+          allowfullscreen=""
           loading="lazy">
         </iframe>
       </div>
       <div class="location-details" style="display: flex; flex-direction: column; gap: 10px; padding: 4px 0;">
-        <p style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
-          <span>📍</span> <span data-i18n="location_address">Address:</span> <span style="font-weight: normal; color: var(--text-secondary);">24283 N Hwy 244, Summers, AR 72769</span>
+        <!-- Optional event details: each row is hidden while its setting is empty -->
+        <div id="event-info" class="event-info" style="display: none; flex-direction: column; gap: 6px;">
+          <p class="event-info-row" id="event-name-row" style="display: none;">
+            <strong id="event-name"></strong>
+          </p>
+          <p class="event-info-row" id="event-dates-row" style="display: none;">
+            <span>📅</span> <span data-i18n="location_dates">Date:</span> <span class="event-info-value" id="event-dates"></span>
+          </p>
+          <p class="event-info-row" id="venue-name-row" style="display: none;">
+            <span>🏠</span> <span data-i18n="location_venue">Venue:</span> <span class="event-info-value" id="venue-name"></span>
+          </p>
+          <p class="event-info-row" id="event-contact-row" style="display: none;">
+            <span>☎️</span> <span data-i18n="location_contact">Questions? Contact:</span> <span class="event-info-value" id="event-contact"></span>
+          </p>
+        </div>
+        <p id="venue-address-row" style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
+          <span>📍</span> <span data-i18n="location_address">Address:</span> <span id="venue-address" style="font-weight: normal; color: var(--text-secondary);"></span>
         </p>
-        <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px;">
-          <a href="https://www.google.com/maps/dir/?api=1&destination=24283+N+Hwy+244,Summers,AR+72769" 
-             target="_blank" 
+        <div id="venue-links" style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px;">
+          <a href="#"
+             id="btn-directions"
+             target="_blank"
+             rel="noopener noreferrer" 
              class="btn-primary" 
              style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);"
              data-i18n="btn_directions">
             🚗 Get Directions
           </a>
-          <a href="https://maps.google.com/maps?q=24283+N+Hwy+244,Summers,AR+72769" 
-             target="_blank" 
+          <a href="#"
+             id="btn-open-gmaps"
+             target="_blank"
+             rel="noopener noreferrer" 
              class="btn-secondary" 
              style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md);"
              data-i18n="btn_open_gmaps">
@@ -624,6 +626,11 @@
   <!-- Note: Standard Sandbox Client ID = "test" is imported. This is secure and enables the sandbox portal popup -->
   <script src="https://www.paypal.com/sdk/js?client-id=test&currency=USD"></script>
   
+  <!-- Deployment settings (demo/live mode, database address, payment IDs) -->
+  <script src="site-config.js"></script>
+  <!-- Event settings template: booth types, prices, booths, venue -->
+  <script src="event-settings.default.js"></script>
+
   <!-- Application JS Logic -->
   <script src="app.js"></script>
 </body>

@@ -4,149 +4,28 @@
    Human-Readable, Well-Commented, and Easy to Maintain
 */
 
-// --- CONFIGURATION & DATABASE ---
-const CONFIG = {
-  // Supabase Centralized Database Configuration
-  supabaseUrl: "https://hwiodtzxukzjeijopayt.supabase.co",
-  supabaseKey: "sb_publishable_1sYheUJ-wC9CAj-22_BDYw_z0O76zyo",
-  adminPasscode: "hai-bookkeeper-2026", // Query param value: ?view=hai-bookkeeper-2026
+// --- SITE & EVENT SETTINGS ---
+// Deployment settings (database address, payment IDs, demo/live mode) come
+// from site-config.js as window.HAI_SITE.
+// Event data (booth types, prices, booths, venue, contact) comes from SETTINGS.
+// SETTINGS starts as a copy of event-settings.default.js. Nothing in this file
+// should contain prices, booth numbers or venue details.
+const SITE = window.HAI_SITE || {};
 
-  // SVG Canvas configuration
-  svgWidth: 1000,
-  svgHeight: 1050,
+// TODO(milestone-2): replace this URL passcode with a real admin login.
+const ADMIN_PASSCODE = "hai-bookkeeper-2026"; // Query param value: ?view=hai-bookkeeper-2026
 
-  // Booth pricing and sizing categories
-  categories: {
-    General: {
-      name: "General Merchandise",
-      depositPrice: 350,
-      fullPrice: 350,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-general"
-    },
-    Food: {
-      name: "Food Vendor",
-      depositPrice: 1000,
-      fullPrice: 1500,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-food"
-    },
-    Boba: {
-      name: "Boba/Specialty Drink",
-      depositPrice: 500,
-      fullPrice: 750,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-boba"
-    },
-    Fruits: {
-      name: "Fruits Vendor",
-      depositPrice: 500,
-      fullPrice: 500,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-fruits"
-    },
-    Info: {
-      name: "Information / Non-profit",
-      depositPrice: 0,
-      fullPrice: 0,
-      size: "10' x 10'",
-      isReservable: false,
-      colorClass: "color-info"
-    },
-    Reserved: {
-      name: "Reserved by Organizer",
-      depositPrice: 0,
-      fullPrice: 0,
-      size: "20' x 30'",
-      isReservable: false,
-      colorClass: "color-reserved"
-    }
-  },
+let SETTINGS = deepCopy(window.HAI_DEFAULT_SETTINGS);
 
-  // Database of all 59 booths on the floor layout
-  // X, Y coordinates and Width/Height dimensions (for the SVG canvas)
-  booths: [
-    // --- NORTH ROW (Top, horizontal, left to right, numbered 39 down to 22) ---
-    { id: "39", category: "General", x: 66,  y: 60, w: 26, h: 42 },
-    { id: "38", category: "General", x: 96,  y: 60, w: 26, h: 42 },
-    { id: "37", category: "General", x: 126, y: 60, w: 26, h: 42 },
-    { id: "36", category: "General", x: 156, y: 60, w: 26, h: 42 },
-    { id: "35", category: "General", x: 186, y: 60, w: 26, h: 42 },
-    { id: "34", category: "General", x: 216, y: 60, w: 26, h: 42 },
-    { id: "33", category: "General", x: 246, y: 60, w: 26, h: 42 },
-    { id: "32", category: "General", x: 276, y: 60, w: 26, h: 42 },
-    { id: "31", category: "General", x: 306, y: 60, w: 26, h: 42 },
-    { id: "30", category: "Fruits",  x: 336, y: 60, w: 26, h: 42 },
-    { id: "29", category: "Fruits",  x: 366, y: 60, w: 26, h: 42 },
-    // Walkway Gap (60ft / 80 units wide, aligned with x: 392 to x: 472)
-    { id: "28", category: "Fruits",  x: 472, y: 60, w: 26, h: 42 },
-    { id: "27", category: "General", x: 502, y: 60, w: 26, h: 42 },
-    { id: "26", category: "General", x: 532, y: 60, w: 26, h: 42 },
-    { id: "25", category: "Fruits",  x: 562, y: 60, w: 26, h: 42 },
-    { id: "24", category: "General", x: 592, y: 60, w: 26, h: 42 },
-    { id: "23", category: "General", x: 622, y: 60, w: 26, h: 42 },
-    { id: "22", category: "Fruits",  x: 652, y: 60, w: 26, h: 42 },
-
-    // --- WEST ROW (Left horizontal row, left to right, numbered 40 to 47) ---
-    { id: "40", category: "General", x: 66,  y: 160, w: 26, h: 42 },
-    { id: "41", category: "General", x: 96,  y: 160, w: 26, h: 42 },
-    { id: "42", category: "General", x: 126, y: 160, w: 26, h: 42 },
-    { id: "43", category: "General", x: 156, y: 160, w: 26, h: 42 },
-    { id: "44", category: "General", x: 186, y: 160, w: 26, h: 42 },
-    { id: "45", category: "General", x: 216, y: 160, w: 26, h: 42 },
-    { id: "46", category: "General", x: 246, y: 160, w: 26, h: 42 },
-    { id: "47", category: "General", x: 276, y: 160, w: 26, h: 42 },
-
-    // --- MIDDLE COLUMN (Vertical column, top to bottom, numbered 48 to 57A) ---
-    { id: "48",  category: "General", x: 350, y: 220, w: 42, h: 26 },
-    { id: "49",  category: "General", x: 350, y: 250, w: 42, h: 26 },
-    { id: "50",  category: "General", x: 350, y: 280, w: 42, h: 26 },
-    { id: "51",  category: "General", x: 350, y: 310, w: 42, h: 26 },
-    { id: "52",  category: "General", x: 350, y: 340, w: 42, h: 26 },
-    { id: "53",  category: "General", x: 350, y: 370, w: 42, h: 26 },
-    { id: "54",  category: "General", x: 350, y: 400, w: 42, h: 26 },
-    { id: "55",  category: "General", x: 350, y: 430, w: 42, h: 26 },
-    { id: "56",  category: "General", x: 350, y: 460, w: 42, h: 26 },
-    { id: "57",  category: "Info",    x: 350, y: 490, w: 42, h: 14 }, // Proportional 10x10 ft
-    { id: "57A", category: "Info",    x: 350, y: 508, w: 42, h: 14 }, // Proportional 10x10 ft
-
-    // --- EAST ROW (Right vertical column, top to bottom, numbered 21 down to 7) ---
-    { id: "21", category: "Boba",     x: 770, y: 120, w: 42, h: 26 },
-    { id: "20", category: "Food",     x: 770, y: 150, w: 42, h: 26 },
-    { id: "19", category: "Food",     x: 770, y: 180, w: 42, h: 26 },
-    { id: "18", category: "Food",     x: 770, y: 210, w: 42, h: 26 },
-    { id: "17", category: "Boba",     x: 770, y: 240, w: 42, h: 26 },
-    { id: "16", category: "Food",     x: 770, y: 270, w: 42, h: 26 },
-    { id: "15", category: "Food",     x: 770, y: 300, w: 42, h: 26 },
-    { id: "14", category: "Food",     x: 770, y: 330, w: 42, h: 26 },
-    { id: "13", category: "Boba",     x: 770, y: 360, w: 42, h: 26 },
-    { id: "12", category: "Food",     x: 770, y: 390, w: 42, h: 26 }, // Org pre-reserved (Food booth)
-    { id: "11", category: "Food",     x: 770, y: 420, w: 42, h: 26 },
-    { id: "10", category: "Boba",     x: 770, y: 450, w: 42, h: 26 },
-    { id: "9",  category: "General",  x: 770, y: 480, w: 42, h: 26 },
-    { id: "8",  category: "General",  x: 770, y: 510, w: 42, h: 26 },
-    { id: "7",  category: "General",  x: 770, y: 540, w: 42, h: 26 },
-
-    // --- SOUTH ROW (Bottom horizontal, left to right, Info 1 (x2) & General 2 to 6) ---
-    { id: "1-L", category: "Info",    x: 476, y: 580, w: 13, h: 42 }, // Split 10x30 ft Info
-    { id: "1-R", category: "Info",    x: 489, y: 580, w: 13, h: 42 }, // Split 10x30 ft Info
-    { id: "2",   category: "General", x: 506, y: 580, w: 26, h: 42 },
-    { id: "3",   category: "General", x: 536, y: 580, w: 26, h: 42 },
-    { id: "4",   category: "General", x: 566, y: 580, w: 26, h: 42 },
-    { id: "5",   category: "General", x: 596, y: 580, w: 26, h: 42 },
-    { id: "6",   category: "General", x: 626, y: 580, w: 26, h: 42 }
-  ]
-};
+// Make an independent copy of plain data (so edits never change the template)
+function deepCopy(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
 
 // --- APPLICATION STATE ---
 let selectedBooth = null;       // Currently selected booth object
 let selectedPaymentMode = 'deposit'; // 'deposit' or 'full'
-let localReservations = {};     // Map of booked booths from localStorage
-const PRERESERVED_IDS = ["2", "3", "12", "28", "33", "47", "48", "49", "50", "53", "55", "57", "57A"]; // Booths pre-reserved by the organizer
+let localReservations = {};     // Map of booked booths (booth id -> booking)
 let currentZoom = 1.0;          // Floor plan zoom level (1.0 = 100%)
 
 let currentLang = 'en';         // Active language: 'en' or 'hm'
@@ -176,14 +55,12 @@ const TRANSLATIONS = {
     btn_admin_dashboard: "🔑 Admin Dashboard",
     btn_reset_cache: "Reset Map",
     
-    // Legend
-    legend_general: "General ($350)",
-    legend_food: "Food ($1,000 / $1,500)",
-    legend_boba: "Boba ($500 / $750)",
-    legend_fruits: "Fruits ($500)",
-    legend_info: "Info (Org Use)",
+    // Legend (booth type names and prices come from the event settings)
+    legend_org_use: "Org use",
     legend_reserved: "Reserved/Sold",
     legend_selected: "Selected",
+    price_deposit_full: "{deposit} deposit / {full} full",
+    tip_booth: "Booth #",
     
     // Sidebar/Checkout
     sidebar_title: "Reserve Spot",
@@ -221,6 +98,9 @@ const TRANSLATIONS = {
     location_directions_title: "Event Location & Venue Directions",
     location_directions_subtitle: "View the venue location on Google Maps / Satellite view",
     location_address: "Address:",
+    location_venue: "Venue:",
+    location_dates: "Date:",
+    location_contact: "Questions? Contact:",
     btn_directions: "🚗 Get Directions",
     btn_open_gmaps: "🌐 Open in Google Maps",
     
@@ -296,13 +176,7 @@ const TRANSLATIONS = {
     lookup_success_msg: "Your remaining balance has been paid in full and your reservation has been updated to **Fully Paid**. Thank you!",
     btn_lookup_close: "Close",
     
-    // Dynamic Categories & Map labels
-    cat_general: "General Merchandise",
-    cat_food: "Food Vendor",
-    cat_boba: "Boba/Specialty Drink",
-    cat_fruits: "Fruits Vendor",
-    cat_info: "Information / Non-profit",
-    cat_reserved: "Reserved by Organizer",
+    // Map labels
     
     landmark_central_tent: "Central Tent (50' x 100')",
     landmark_building: "Building (50' x 120')",
@@ -327,8 +201,7 @@ const TRANSLATIONS = {
     error_card_invalid: "Card Number (must be 16 digits)",
     error_expiry_invalid: "Expiry (must be MM/YY, e.g. 12/28)",
     error_cvc_invalid: "CVC (must be 3 or 4 digits)",
-    status_deposit: "Deposit Paid ($",
-    status_fully_paid: "Fully Paid"
+    lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes."
   },
   hm: {
     brand_title: "Koom Txoos Hmoob, Inc",
@@ -337,14 +210,12 @@ const TRANSLATIONS = {
     btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
     btn_reset_cache: "Rov Pib Map Tshiab",
     
-    // Legend
-    legend_general: "Khoom Muag ($350)",
-    legend_food: "Zaub Mov ($1,000 / $1,500)",
-    legend_boba: "Dej Qab Zib Boba ($500 / $750)",
-    legend_fruits: "Txiv Hnyev / Txiv Ntoo ($500)",
-    legend_info: "Chaw Qhia Ntawv",
+    // Legend (booth type names and prices come from the event settings)
+    legend_org_use: "Koom Txoos siv",
     legend_reserved: "Ceev Lawm / Muag Lawm",
     legend_selected: "Xaiv Tseg",
+    price_deposit_full: "{deposit} ceev / {full} tag nrho",
+    tip_booth: "Booth #",
     
     // Sidebar/Checkout
     sidebar_title: "Ceev Ib Qho Chaw",
@@ -382,6 +253,9 @@ const TRANSLATIONS = {
     location_directions_title: "Chaw Nyob Ntawm Koom Txoos & Kev Mus",
     location_directions_subtitle: "Saib qhov chaw ntawm Google Maps / Duab Satellite",
     location_address: "Chaw Nyob:",
+    location_venue: "Qhov Chaw:",
+    location_dates: "Hnub:",
+    location_contact: "Muaj Lus Nug? Tiv Tauj:",
     btn_directions: "🚗 Nrhiav Kev Mus",
     btn_open_gmaps: "🌐 Qhib rau Google Maps",
     
@@ -457,13 +331,7 @@ const TRANSLATIONS = {
     lookup_success_msg: "Koj cov nyiaj tshuav tau them tiav lawm thiab koj qhov chaw ceev tau hloov mus rau **Them Tag Nrho Lawm**. Ua tsaug ntau!",
     btn_lookup_close: "Kaw",
     
-    // Dynamic Categories & Map labels
-    cat_general: "Khoom Muag Feem Ntau",
-    cat_food: "Muag Zaub Mov",
-    cat_boba: "Dej Qab Zib Boba",
-    cat_fruits: "Txiv Hnyev / Txiv Ntoo",
-    cat_info: "Chaw Qhia Ntawv",
-    cat_reserved: "Ceev los ntawm Koom Txoos",
+    // Map labels
     
     landmark_central_tent: "Tsev Pheeb Suab Nruab Nrab (50' x 100')",
     landmark_building: "Lub Tsev Loj (50' x 120')",
@@ -488,25 +356,39 @@ const TRANSLATIONS = {
     error_card_invalid: "Tus Naj Npawb Npav (yuav tsum muaj 16 tus lej)",
     error_expiry_invalid: "Hnub Tag (MM/YY, piv txwv 12/28)",
     error_cvc_invalid: "Tus CVC (yuav tsum muaj 3 lossis 4 tus lej)",
-    status_deposit: "Them Ceev Lawm ($",
-    status_fully_paid: "Them Tag Nrho Lawm"
+    lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab."
   }
 };
 
+// --- TRANSLATION HELPERS ---
+// Look up a fixed interface text in the active language
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || key;
 }
 
+// Pick the active language from a settings text like { en: "...", hm: "..." }
+function localized(text) {
+  if (!text) return '';
+  if (typeof text === 'string') return text;
+  return text[currentLang] || text.en || '';
+}
+
+// Switch the whole page to English ('en') or Hmong ('hm')
 function setLanguage(lang) {
   currentLang = lang;
-  localStorage.setItem('hai_language_pref', lang);
-  
+  try {
+    localStorage.setItem('hai_language_pref', lang);
+  } catch (err) {
+    // Private browsing can block storage; the page still works without it.
+  }
+
   const btnToggle = document.getElementById('btn-language-toggle');
   if (btnToggle) {
     btnToggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
   }
-  
-  document.documentElement.lang = lang;
+
+  // "hmn" is the official language code for Hmong
+  document.documentElement.lang = lang === 'hm' ? 'hmn' : 'en';
 
   const elementsToTranslate = document.querySelectorAll('[data-i18n]');
   elementsToTranslate.forEach(el => {
@@ -526,12 +408,24 @@ function setLanguage(lang) {
     }
   });
 
+  // Booth type names shown in receipts and lookups (marked with data-type-key)
+  document.querySelectorAll('[data-type-key]').forEach(el => {
+    el.textContent = boothTypeName(el.getAttribute('data-type-key'));
+  });
+
   if (selectedBooth) {
     updateCheckoutPanel();
   }
 
-  updateLookupModalTranslation();
+  renderLegend();
+  renderEventInfo();
   renderMap();
+
+  const adminModal = document.getElementById('modal-admin-logbook');
+  if (adminModal && adminModal.classList.contains('active')) {
+    const adminSearch = document.getElementById('admin-search-input');
+    renderAdminTable(adminSearch ? adminSearch.value : '');
+  }
 }
 
 function switchLookupTab(tab) {
@@ -566,60 +460,203 @@ function switchLookupTab(tab) {
   }
 }
 
-function updateLookupModalTranslation() {
-  const statusBadge = document.getElementById('lookup-res-status');
-  if (statusBadge && statusBadge.textContent) {
-    const txt = statusBadge.textContent.trim();
-    if (txt === "Fully Paid" || txt === "Them Tag Nrho Lawm") {
-      statusBadge.textContent = t('lookup_status_paid');
-    } else if (txt === "Deposit Paid" || txt === "Them Ceev Lawm") {
-      statusBadge.textContent = t('lookup_status_deposit');
+// --- SETTINGS HELPERS ---
+// Small lookups so the rest of the code never needs to know booth data by heart.
+
+// Booth type settings for a type key such as "Food" (or null if unknown)
+function getBoothType(typeKey) {
+  return (SETTINGS.boothTypes && SETTINGS.boothTypes[typeKey]) || null;
+}
+
+// Booth settings for a booth id such as "12" (or null if unknown)
+function findBooth(boothId) {
+  return SETTINGS.booths.find(b => b.id === boothId) || null;
+}
+
+// Number shown for a booth (e.g. both halves "1-L" and "1-R" show "1")
+function boothLabel(boothId) {
+  const booth = findBooth(boothId);
+  return (booth && booth.label) || boothId;
+}
+
+// True if the organizer has already taken this booth
+function isPrereserved(boothId) {
+  return (SETTINGS.prereservedIds || []).includes(boothId);
+}
+
+// Full booth type name in the active language
+function boothTypeName(typeKey) {
+  const type = getBoothType(typeKey);
+  return type ? localized(type.name) : (typeKey || '');
+}
+
+// CSS colour variable for a booth type, e.g. "color-food" -> var(--color-booth-food)
+function boothTypeFill(type) {
+  const colorName = (type.colorClass || 'color-general').replace(/^color-/, '');
+  return `var(--color-booth-${colorName})`;
+}
+
+// Work out the booth type key of a saved booking: first from its booth id,
+// then by matching the saved category name against the type names.
+function typeKeyForBooking(boothId, categoryName) {
+  const booth = findBooth(boothId);
+  if (booth && getBoothType(booth.type)) return booth.type;
+  const wanted = (categoryName || '').trim().toLowerCase();
+  if (!wanted) return null;
+  for (const key of Object.keys(SETTINGS.boothTypes)) {
+    const names = SETTINGS.boothTypes[key].name || {};
+    if (Object.values(names).some(n => (n || '').toLowerCase() === wanted)) return key;
+  }
+  return null;
+}
+
+// Dollar amount as text, e.g. 1500 -> "$1,500"
+function formatMoney(amount) {
+  return '$' + (Number(amount) || 0).toLocaleString('en-US');
+}
+
+// Short price text for the legend: "$350", "$1,000 / $1,500" or "Org use"
+function formatTypePrice(type) {
+  if (!type.reservable) return t('legend_org_use');
+  if (type.depositPrice === type.fullPrice) return formatMoney(type.fullPrice);
+  return `${formatMoney(type.depositPrice)} / ${formatMoney(type.fullPrice)}`;
+}
+
+// Longer price text for tooltips: "$1,000 deposit / $1,500 full"
+function formatTypePriceLong(type) {
+  if (!type.reservable) return t('legend_org_use');
+  if (type.depositPrice === type.fullPrice) return formatMoney(type.fullPrice);
+  return t('price_deposit_full')
+    .replace('{deposit}', formatMoney(type.depositPrice))
+    .replace('{full}', formatMoney(type.fullPrice));
+}
+
+// --- PRICE LEGEND ---
+// Builds one legend entry per booth type that is used on the map, from the
+// settings. The "Reserved/Sold" and "Selected" status entries stay in index.html.
+function renderLegend() {
+  const container = document.getElementById('legend-items');
+  if (!container) return;
+
+  container.querySelectorAll('[data-legend-type]').forEach(el => el.remove());
+  const statusItem = document.getElementById('legend-status-reserved');
+  const typesOnMap = new Set(SETTINGS.booths.map(b => b.type));
+
+  Object.keys(SETTINGS.boothTypes).forEach(key => {
+    if (!typesOnMap.has(key)) return;
+    const type = SETTINGS.boothTypes[key];
+
+    const item = document.createElement('div');
+    item.className = 'legend-item';
+    item.setAttribute('data-legend-type', key);
+    item.title = `${localized(type.name)} (${type.size}): ${formatTypePriceLong(type)}`;
+
+    const swatch = document.createElement('div');
+    swatch.className = `legend-color ${type.colorClass || ''}`;
+    item.appendChild(swatch);
+
+    const label = document.createElement('span');
+    label.textContent = `${localized(type.shortName || type.name)} (${formatTypePrice(type)})`;
+    item.appendChild(label);
+
+    container.insertBefore(item, statusItem || null);
+  });
+}
+
+// --- EVENT DETAILS & VENUE ---
+// Fills the location section (address, map, directions, and the optional
+// event name, dates, venue name and contact) from the settings.
+// Empty settings are hidden.
+function renderEventInfo() {
+  const event = SETTINGS.event || {};
+  const venue = event.venue || {};
+  const address = (venue.address || '').trim();
+  const encodedAddress = encodeURIComponent(address).replace(/%20/g, '+');
+
+  // Address, map and direction links
+  const addressRow = document.getElementById('venue-address-row');
+  const addressEl = document.getElementById('venue-address');
+  const mapFrame = document.getElementById('venue-map');
+  const btnDirections = document.getElementById('btn-directions');
+  const btnOpenMaps = document.getElementById('btn-open-gmaps');
+  const mapWrapper = document.getElementById('venue-map-wrapper');
+  const linksRow = document.getElementById('venue-links');
+
+  if (addressEl) addressEl.textContent = address;
+  if (addressRow) addressRow.style.display = address ? 'flex' : 'none';
+  if (mapWrapper) mapWrapper.style.display = address ? 'block' : 'none';
+  if (linksRow) linksRow.style.display = address ? 'flex' : 'none';
+
+  if (address) {
+    const embedUrl = `https://maps.google.com/maps?q=${encodedAddress}&t=k&z=17&output=embed`;
+    // Only reload the map frame when the address actually changes
+    if (mapFrame && mapFrame.getAttribute('src') !== embedUrl) {
+      mapFrame.setAttribute('src', embedUrl);
+    }
+    if (btnDirections) {
+      btnDirections.href = `https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}`;
+    }
+    if (btnOpenMaps) {
+      const customUrl = (venue.mapUrl || '').trim();
+      btnOpenMaps.href = /^https:\/\//i.test(customUrl) ? customUrl : `https://maps.google.com/maps?q=${encodedAddress}`;
     }
   }
 
-  const resCat = document.getElementById('lookup-res-category');
-  if (resCat && resCat.textContent) {
-    const currentText = resCat.textContent.trim();
-    const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-    let foundKey = null;
-    for (const key of catKeys) {
-      if (currentText === CONFIG.categories[key].name || currentText === TRANSLATIONS.hm[`cat_${key.toLowerCase()}`] || currentText === TRANSLATIONS.en[`cat_${key.toLowerCase()}`]) {
-        foundKey = key;
-        break;
-      }
-    }
-    if (foundKey) {
-      resCat.textContent = t(`cat_${foundKey.toLowerCase()}`);
-    }
+  // Optional details: each row shows only when its setting is filled in
+  setOptionalRow('event-name-row', 'event-name', localized(event.name));
+  setOptionalRow('venue-name-row', 'venue-name', venue.name || '');
+  setOptionalRow('event-dates-row', 'event-dates', formatEventDates(event.dates));
+
+  const contact = event.contact || {};
+  const contactValue = document.getElementById('event-contact');
+  if (contactValue) {
+    contactValue.innerHTML = '';
+    const parts = [];
+    if (contact.name) parts.push(document.createTextNode(contact.name));
+    if (contact.email) parts.push(makeLink(`mailto:${contact.email}`, contact.email));
+    if (contact.phone) parts.push(makeLink(`tel:${contact.phone.replace(/[^0-9+]/g, '')}`, contact.phone));
+    parts.forEach((part, i) => {
+      if (i > 0) contactValue.appendChild(document.createTextNode(' · '));
+      contactValue.appendChild(part);
+    });
+    const contactRow = document.getElementById('event-contact-row');
+    if (contactRow) contactRow.style.display = parts.length ? 'flex' : 'none';
   }
 
-  const recCat = document.getElementById('rec-booth-category');
-  if (recCat && recCat.textContent) {
-    const currentText = recCat.textContent.trim();
-    const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-    let foundKey = null;
-    for (const key of catKeys) {
-      if (currentText === CONFIG.categories[key].name || currentText === TRANSLATIONS.hm[`cat_${key.toLowerCase()}`] || currentText === TRANSLATIONS.en[`cat_${key.toLowerCase()}`]) {
-        foundKey = key;
-        break;
-      }
-    }
-    if (foundKey) {
-      recCat.textContent = t(`cat_${foundKey.toLowerCase()}`);
-    }
+  const infoBlock = document.getElementById('event-info');
+  if (infoBlock) {
+    const anyShown = Array.from(infoBlock.children).some(row => row.style.display !== 'none');
+    infoBlock.style.display = anyShown ? 'flex' : 'none';
   }
+}
 
-  const recPayMode = document.getElementById('rec-pay-mode');
-  if (recPayMode && recPayMode.textContent) {
-    const currentText = recPayMode.textContent.trim();
-    if (currentText.startsWith("Deposit Paid") || currentText.startsWith("Them Ceev Lawm") || currentText.startsWith("Deposit Payment Only")) {
-      const match = currentText.match(/\d+/);
-      const priceStr = match ? match[0] : "";
-      recPayMode.textContent = t('status_deposit') + priceStr + ")";
-    } else if (currentText === "Fully Paid" || currentText === "Them Tag Nrho Lawm" || currentText === "Full Registration Fee") {
-      recPayMode.textContent = t('status_fully_paid');
-    }
-  }
+// Show a row with a value, or hide the row when the value is empty
+function setOptionalRow(rowId, valueId, value) {
+  const row = document.getElementById(rowId);
+  const valueEl = document.getElementById(valueId);
+  if (valueEl) valueEl.textContent = value || '';
+  if (row) row.style.display = value ? 'flex' : 'none';
+}
+
+// Build a link element safely (text is never treated as HTML)
+function makeLink(href, text) {
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = text;
+  return link;
+}
+
+// Turn { start: "2027-06-05", end: "2027-06-06" } into readable text
+function formatEventDates(dates) {
+  if (!dates || !dates.start) return '';
+  const format = (iso) => {
+    const parts = iso.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return iso;
+    const date = new Date(parts[0], parts[1] - 1, parts[2]);
+    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  };
+  if (!dates.end || dates.end === dates.start) return format(dates.start);
+  return `${format(dates.start)} – ${format(dates.end)}`;
 }
 
 // --- DOM ELEMENTS ---
@@ -693,7 +730,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Check URL query parameters to reveal Admin Dashboard button (Option A)
   const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('view') === CONFIG.adminPasscode) {
+  if (urlParams.get('view') === ADMIN_PASSCODE) {
     const btnAdmin = document.getElementById('btn-admin-dashboard');
     if (btnAdmin) {
       btnAdmin.style.display = 'block';
@@ -723,11 +760,11 @@ async function loadReservations() {
   }
 
   try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings`, {
+    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, {
       method: 'GET',
       headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`
+        'apikey': SITE.supabaseKey,
+        'Authorization': `Bearer ${SITE.supabaseKey}`
       }
     });
     if (response.ok) {
@@ -781,11 +818,11 @@ async function saveBookingToSupabase(booking) {
     return;
   }
   try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings`, {
+    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, {
       method: 'POST',
       headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`,
+        'apikey': SITE.supabaseKey,
+        'Authorization': `Bearer ${SITE.supabaseKey}`,
         'Content-Type': 'application/json',
         'Prefer': 'return=minimal'
       },
@@ -829,7 +866,7 @@ function renderMap() {
   
   // Create the main SVG element
   const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${CONFIG.svgWidth} ${CONFIG.svgHeight}`);
+  svg.setAttribute("viewBox", `0 0 ${SETTINGS.map.width} ${SETTINGS.map.height}`);
   svg.classList.add("layout-svg");
   
   // SVG width and height will occupy 100% of the canvas wrapper
@@ -861,11 +898,16 @@ function renderMap() {
   drawLandmarks(svg, svgNS);
 
   // Draw Booths
-  CONFIG.booths.forEach(booth => {
-    const catMeta = CONFIG.categories[booth.category];
+  SETTINGS.booths.forEach(booth => {
+    const boothType = getBoothType(booth.type);
+    if (!boothType) {
+      console.warn(`Booth ${booth.id} has an unknown booth type "${booth.type}" in the settings; it is not drawn.`);
+      return;
+    }
     const isBooked = localReservations[booth.id] ? true : false;
-    const isReserved = PRERESERVED_IDS.includes(booth.id);
-    const isInfo = booth.category === 'Info';
+    const isReserved = isPrereserved(booth.id);
+    const isOrgUseOnly = !boothType.reservable;
+    const fill = boothTypeFill(boothType);
     
     // Group element for each booth
     const g = document.createElementNS(svgNS, "g");
@@ -878,11 +920,12 @@ function renderMap() {
     rect.setAttribute("height", booth.h);
     rect.setAttribute("rx", "3");
     rect.classList.add("svg-booth");
+    rect.setAttribute("data-booth-id", booth.id);
 
     // Styling assignments based on status
     if (isBooked || isReserved) {
       // Keep original category color but disable it and apply diagonal striped overlay on top
-      rect.style.fill = `var(--color-booth-${booth.category.toLowerCase()})`;
+      rect.style.fill = fill;
       rect.style.stroke = "#64748b";
       rect.classList.add("disabled");
       g.appendChild(rect);
@@ -897,16 +940,17 @@ function renderMap() {
       hatchOverlay.style.fill = "url(#hatched-pattern)";
       hatchOverlay.style.pointerEvents = "none";
       g.appendChild(hatchOverlay);
-    } else if (isInfo) {
-      rect.style.fill = "var(--color-booth-info)";
+    } else if (isOrgUseOnly) {
+      // Organizer-only booth types (e.g. Info) are shown but cannot be clicked
+      rect.style.fill = fill;
       rect.style.fillOpacity = "0.75";
       rect.style.stroke = "#7c3aed";
       rect.classList.add("disabled");
       g.appendChild(rect);
     } else {
       // Available / interactive
-      rect.style.fill = `var(--color-booth-${booth.category.toLowerCase()})`;
-      rect.style.stroke = booth.category === 'General' ? "#64748b" : "rgba(0, 0, 0, 0.35)";
+      rect.style.fill = fill;
+      rect.style.stroke = boothType.colorClass === 'color-general' ? "#64748b" : "rgba(0, 0, 0, 0.35)";
       
       if (selectedBooth && selectedBooth.id === booth.id) {
         rect.style.stroke = "#d97706"; // Amber border for selection
@@ -932,17 +976,13 @@ function renderMap() {
     text.setAttribute("text-anchor", "middle");
     text.classList.add("svg-text");
     
-    // Formatting ID text for South row 1 duplicates
-    let displayId = booth.id;
-    if (booth.id === "1-L" || booth.id === "1-R") displayId = "1";
-    text.textContent = displayId;
-    
-    // Style text color depending on category
+    // Booth number (a booth may show a different label than its id)
+    text.textContent = booth.label || booth.id;
+
+    // Style text color depending on status
     if (isBooked || isReserved) {
       text.style.fill = "#475569"; // slate-gray text for reserved
       text.style.textDecoration = "line-through";
-    } else if (booth.category === "General") {
-      text.style.fill = "#0f172a"; // Dark slate text for white boxes
     } else {
       text.style.fill = "#0f172a"; // High contrast text
     }
@@ -1122,21 +1162,12 @@ function drawLandmarks(svg, svgNS) {
 
 // --- TOOLTIP INTERACTION ---
 function showTooltip(e, booth) {
-  const catMeta = CONFIG.categories[booth.category];
-  
-  let dispId = booth.id;
-  if (booth.id === "1-L" || booth.id === "1-R") dispId = "1";
-  elements.tipTitle.textContent = `Booth #${dispId}`;
-  
-  elements.tipDesc.textContent = `${t(`cat_${booth.category.toLowerCase()}`)} (${catMeta.size})`;
-  
-  // Show pricing options
-  if (catMeta.depositPrice === catMeta.fullPrice) {
-    elements.tipPrice.textContent = `$${catMeta.fullPrice}`;
-  } else {
-    elements.tipPrice.textContent = `$${catMeta.depositPrice} Dep / $${catMeta.fullPrice} Full`;
-  }
-  
+  const boothType = getBoothType(booth.type);
+
+  elements.tipTitle.textContent = `${t('tip_booth')}${boothLabel(booth.id)}`;
+  elements.tipDesc.textContent = `${boothTypeName(booth.type)} (${boothType.size})`;
+  elements.tipPrice.textContent = formatTypePriceLong(boothType);
+
   elements.tooltip.style.opacity = "1";
   moveTooltip(e);
 }
@@ -1206,19 +1237,17 @@ function updateCheckoutPanel() {
   if (inputStripeExpiry) inputStripeExpiry.value = '';
   if (inputStripeCvc) inputStripeCvc.value = '';
 
-  const catMeta = CONFIG.categories[selectedBooth.category];
-  
-  let dispId = selectedBooth.id;
-  if (selectedBooth.id === "1-L" || selectedBooth.id === "1-R") dispId = "1";
+  const catMeta = getBoothType(selectedBooth.type);
+  const dispId = boothLabel(selectedBooth.id);
   elements.dispBoothId.textContent = `#${dispId}`;
-  
-  elements.dispBoothCategory.textContent = t(`cat_${selectedBooth.category.toLowerCase()}`);
-  elements.dispBoothCategory.className = `badge color-${selectedBooth.category.toLowerCase()}`;
+
+  elements.dispBoothCategory.textContent = boothTypeName(selectedBooth.type);
+  elements.dispBoothCategory.className = `badge ${catMeta.colorClass || ''}`;
   elements.dispBoothDimensions.textContent = catMeta.size;
 
   // Render prices in selector
-  elements.priceDeposit.textContent = `$${catMeta.depositPrice}`;
-  elements.priceFull.textContent = `$${catMeta.fullPrice}`;
+  elements.priceDeposit.textContent = formatMoney(catMeta.depositPrice);
+  elements.priceFull.textContent = formatMoney(catMeta.fullPrice);
 
   // If Deposit is equal to Full registration (e.g. General, Fruits)
   // we hide the dual selection options block and show a fixed amount info card
@@ -1227,7 +1256,7 @@ function updateCheckoutPanel() {
     elements.paymentOptionsBlock.style.display = "none";
     if (fixedPriceBlock) {
       fixedPriceBlock.style.display = "flex";
-      document.getElementById("disp-fixed-price").textContent = `$${catMeta.fullPrice}`;
+      document.getElementById("disp-fixed-price").textContent = formatMoney(catMeta.fullPrice);
     }
     selectedPaymentMode = 'full'; // enforce full payment type
   } else {
@@ -1241,7 +1270,7 @@ function updateCheckoutPanel() {
 
   // Load active price
   const currentPrice = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
-  const description = `Registration for Booth #${dispId} (${catMeta.name})`;
+  const description = `Registration for Booth #${dispId} (${catMeta.name.en})`;
 
   // Render PayPal SDK Checkout buttons
   renderPayPalButtons(currentPrice, description);
@@ -1645,8 +1674,8 @@ function setupEventListeners() {
 function applyZoom() {
   const svgElement = elements.canvasContainer.querySelector('svg');
   if (svgElement) {
-    const zoomWidth = CONFIG.svgWidth * currentZoom;
-    const zoomHeight = CONFIG.svgHeight * currentZoom;
+    const zoomWidth = SETTINGS.map.width * currentZoom;
+    const zoomHeight = SETTINGS.map.height * currentZoom;
     
     elements.canvasContainer.style.width = `${zoomWidth}px`;
     elements.canvasContainer.style.height = `${zoomHeight}px`;
@@ -1775,16 +1804,37 @@ function renderPayPalButtons(price, description) {
   }).render('#paypal-button-container');
 }
 
+// --- PAYMENT MODE LABELS ---
+// Bookings store the payment mode as English text ("Deposit Payment Only" or
+// "Full Registration Fee"). This returns the translation key to display it.
+function payModeKey(payMode) {
+  if (payMode === "Deposit Payment Only") return 'lookup_status_deposit';
+  if (payMode === "Full Registration Fee") return 'lookup_status_paid';
+  return null;
+}
+
+// Set an element's text from a translation key and remember the key, so
+// setLanguage() re-translates it when the language changes.
+function setTranslatedText(el, key) {
+  if (!el) return;
+  if (key) {
+    el.setAttribute('data-i18n', key);
+    el.textContent = t(key);
+  } else {
+    el.removeAttribute('data-i18n');
+  }
+}
+
 // --- BOOKING COMPLETION & RECEIPT GENERATOR ---
 function completeBooking(transactionId) {
-  const catMeta = CONFIG.categories[selectedBooth.category];
+  const catMeta = getBoothType(selectedBooth.type);
   const pricePaid = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
   const payModeLabel = selectedPaymentMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
 
   // Create booking object
   const booking = {
     boothId: selectedBooth.id,
-    boothCategory: catMeta.name,
+    boothCategory: catMeta.name.en, // saved in English so records stay consistent
     boothDimensions: catMeta.size,
     name: elements.inputName.value.trim(),
     email: elements.inputEmail.value.trim(),
@@ -1809,13 +1859,13 @@ function completeBooking(transactionId) {
   elements.recEmail.textContent = booking.email;
   elements.recPhone.textContent = booking.phone;
   
-  let dispId = selectedBooth.id;
-  if (selectedBooth.id === "1-L" || selectedBooth.id === "1-R") dispId = "1";
-  elements.recBoothId.textContent = `#${dispId}`;
-  
-  elements.recBoothCategory.textContent = booking.boothCategory;
+  elements.recBoothId.textContent = `#${boothLabel(selectedBooth.id)}`;
+
+  // Booth type and payment mode are re-translated when the language changes
+  elements.recBoothCategory.setAttribute('data-type-key', selectedBooth.type);
+  elements.recBoothCategory.textContent = boothTypeName(selectedBooth.type);
   elements.recBoothDimensions.textContent = booking.boothDimensions;
-  elements.recPayMode.textContent = booking.payMode;
+  setTranslatedText(elements.recPayMode, payModeKey(booking.payMode));
   elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
   elements.recTransactionId.textContent = booking.transactionId.replace(/^(paypal:|stripe:)/, '');
   elements.recDate.textContent = booking.date;
@@ -1883,21 +1933,15 @@ function renderAdminTable(searchQuery = '') {
     if (emptyState) emptyState.style.display = 'none';
     bookings.forEach(b => {
       const tr = document.createElement('tr');
-      let dispId = b.boothId;
-      if (b.boothId === "1-L" || b.boothId === "1-R") dispId = "1";
-      
-      let payModeTranslated = b.payMode || '';
-      if (b.payMode === "Deposit Payment Only") {
-        payModeTranslated = t('payment_option_deposit');
-      } else if (b.payMode === "Full Registration Fee") {
-        payModeTranslated = t('payment_fixed_full');
-      }
+      const dispId = boothLabel(b.boothId);
+      const modeKey = payModeKey(b.payMode);
+      const payModeTranslated = modeKey ? t(modeKey) : (b.payMode || '');
 
       const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
       const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
 
       tr.innerHTML = `
-        <td style="font-weight: 700; color: var(--color-booth-selected);">#${dispId}</td>
+        <td style="font-weight: 700; color: var(--color-booth-selected);">#${escapeHtml(dispId)}</td>
         <td style="font-weight: 600; color: #ffffff;">${escapeHtml(b.business)}</td>
         <td>${escapeHtml(b.name)}</td>
         <td><a href="mailto:${escapeHtml(b.email)}" style="color: #60a5fa; text-decoration: none;">${escapeHtml(b.email)}</a></td>
@@ -1926,14 +1970,13 @@ function exportCSV() {
   });
 
   sortedBookings.forEach(b => {
-    let dispId = b.boothId;
-    if (b.boothId === "1-L" || b.boothId === "1-R") dispId = "1";
-    
-    const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
+    const dispId = boothLabel(b.boothId);
+
+    const payMethodVal= getPaymentMethodFromTxId(b.transactionId);
     const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
 
     const row = [
-      `"${dispId}"`,
+      `"${dispId.replace(/"/g, '""')}"`,
       `"${(b.business || '').replace(/"/g, '""')}"`,
       `"${(b.name || '').replace(/"/g, '""')}"`,
       `"${(b.email || '').replace(/"/g, '""')}"`,
@@ -1976,7 +2019,7 @@ async function performLookup(email, transactionId, name, phone) {
   if (form) form.style.display = 'none';
 
   try {
-    let queryUrl = `${CONFIG.supabaseUrl}/rest/v1/bookings?email=ilike.${encodeURIComponent(email)}`;
+    let queryUrl = `${SITE.supabaseUrl}/rest/v1/bookings?email=ilike.${encodeURIComponent(email)}`;
     if (transactionId) {
       queryUrl += `&transaction_id=ilike.*${encodeURIComponent(transactionId)}*`;
     } else {
@@ -1986,8 +2029,8 @@ async function performLookup(email, transactionId, name, phone) {
     const response = await fetch(queryUrl, {
       method: 'GET',
       headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`
+        'apikey': SITE.supabaseKey,
+        'Authorization': `Bearer ${SITE.supabaseKey}`
       }
     });
 
@@ -2011,7 +2054,7 @@ async function performLookup(email, transactionId, name, phone) {
     } else {
       if (loading) loading.style.display = 'none';
       if (errorAlert) {
-        errorAlert.textContent = `❌ Database query failed: ${response.statusText}`;
+        errorAlert.textContent = t('lookup_db_error');
         errorAlert.style.display = 'block';
       }
       if (form) form.style.display = 'flex';
@@ -2070,36 +2113,34 @@ function displayLookupResults(row) {
   document.getElementById('lookup-res-business').textContent = row.business_name || '--';
   document.getElementById('lookup-res-name').textContent = row.contact_name || '--';
   
-  let dispId = row.booth_id;
-  if (row.booth_id === "1-L" || row.booth_id === "1-R") dispId = "1";
-  document.getElementById('lookup-res-booth').textContent = `#${dispId}`;
-  
-  let catTextTranslated = row.booth_category || '--';
-  const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-  for (const key of catKeys) {
-    if (catTextTranslated === CONFIG.categories[key].name) {
-      catTextTranslated = t(`cat_${key.toLowerCase()}`);
-      break;
-    }
+  document.getElementById('lookup-res-booth').textContent = `#${boothLabel(row.booth_id)}`;
+
+  // Show the booth type in the active language (re-translated on language change)
+  const resCategory = document.getElementById('lookup-res-category');
+  const typeKey = typeKeyForBooking(row.booth_id, row.booth_category);
+  if (typeKey) {
+    resCategory.setAttribute('data-type-key', typeKey);
+    resCategory.textContent = boothTypeName(typeKey);
+  } else {
+    resCategory.removeAttribute('data-type-key');
+    resCategory.textContent = row.booth_category || '--';
   }
-  document.getElementById('lookup-res-category').textContent = catTextTranslated;
   document.getElementById('lookup-res-paid').textContent = row.price_paid || '--';
 
   // Check reservation payment status
   if (row.payment_mode === "Full Registration Fee") {
-    statusBadge.textContent = t('lookup_status_paid');
+    setTranslatedText(statusBadge, 'lookup_status_paid');
     statusBadge.style.background = "rgba(16, 185, 129, 0.15)";
     statusBadge.style.color = "#10b981";
     if (balanceSection) balanceSection.style.display = 'none';
   } else {
     // Balance due details lookup & calculation
-    const booth = CONFIG.booths.find(b => b.id === row.booth_id);
-    const catMeta = booth ? CONFIG.categories[booth.category] : null;
+    const catMeta = getBoothType(typeKeyForBooking(row.booth_id, row.booth_category));
     const fullPrice = catMeta ? catMeta.fullPrice : 0;
-    const paidAmount = parseFloat(row.price_paid.replace('$', '')) || 0;
+    const paidAmount = parseFloat((row.price_paid || '').replace(/[^0-9.]/g, '')) || 0;
     const balanceDue = Math.max(0, fullPrice - paidAmount);
 
-    statusBadge.textContent = t('lookup_status_deposit');
+    setTranslatedText(statusBadge, 'lookup_status_deposit');
     statusBadge.style.background = "rgba(245, 158, 11, 0.15)";
     statusBadge.style.color = "#f59e0b";
 
@@ -2233,8 +2274,7 @@ async function completeBalancePayment(row, balanceDue, balanceTxId) {
   }
 
   // Calculate new total price paid values
-  const booth = CONFIG.booths.find(b => b.id === row.booth_id);
-  const catMeta = booth ? CONFIG.categories[booth.category] : null;
+  const catMeta = getBoothType(typeKeyForBooking(row.booth_id, row.booth_category));
   const fullPrice = catMeta ? catMeta.fullPrice : 0;
   
   const updatedPricePaid = `$${fullPrice}`;
@@ -2245,11 +2285,11 @@ async function completeBalancePayment(row, balanceDue, balanceTxId) {
   const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
   if (!isTestingMode) {
     try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings?booth_id=eq.${encodeURIComponent(row.booth_id)}`, {
+    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings?booth_id=eq.${encodeURIComponent(row.booth_id)}`, {
       method: 'PATCH',
       headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`,
+        'apikey': SITE.supabaseKey,
+        'Authorization': `Bearer ${SITE.supabaseKey}`,
         'Content-Type': 'application/json',
         'Prefer': 'return=minimal'
       },
@@ -2308,7 +2348,17 @@ function escapeHtml(str) {
 }
 
 // --- EXPOSE GLOBALS FOR AUTOMATED TESTING ---
-window.CONFIG = CONFIG;
+Object.defineProperty(window, 'SETTINGS', {
+  get: () => SETTINGS,
+  set: (val) => { SETTINGS = val; },
+  configurable: true,
+  enumerable: true
+});
+window.TRANSLATIONS = TRANSLATIONS;
+window.renderLegend = renderLegend;
+window.renderEventInfo = renderEventInfo;
+window.setLanguage = setLanguage;
+window.displayLookupResults = displayLookupResults;
 window.elements = elements;
 window.validateForm = validateForm;
 window.loadReservations = loadReservations;
