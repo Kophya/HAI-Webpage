@@ -10,8 +10,8 @@ explains it.
 - [ ] Download a settings backup and keep it in the Association's shared
       drive. ([How](OWNER_GUIDE.md#how-to-download-a-settings-backup))
 - [ ] If last year's bookings are still on the website, export them first:
-      **Export to Excel (CSV)** and **Export payments (CSV)** with **Status**
-      set to **All**. ([How](OWNER_GUIDE.md#how-to-export-the-bookings-to-excel))
+      on the **Bookings** tab click **Export all bookings (CSV)** and
+      **Export all payments (CSV)**. ([How](OWNER_GUIDE.md#how-to-export-the-bookings-to-excel))
 
 ### 2. Update the event details
 On the **Event details** tab ([How](OWNER_GUIDE.md#how-to-change-the-event-details)):
@@ -20,7 +20,9 @@ On the **Event details** tab ([How](OWNER_GUIDE.md#how-to-change-the-event-detai
 - [ ] Venue name, street address and Google Maps link.
 - [ ] Contact person, contact email and contact phone. Use the Association's
       shared email.
-- [ ] Click **Save event details** and check there are no warnings left.
+- [ ] Click **Save event details** and check there are no warnings left
+      under "Please check (you can still save):" (for example "still says it
+      is a sample" or "There is no contact email or phone").
 
 ### 3. Check prices and booth types
 On the **Booth types & prices** tab ([How](OWNER_GUIDE.md#how-to-change-a-price)):
@@ -64,9 +66,9 @@ On the **Booth map** tab ([How](OWNER_GUIDE.md#how-to-change-the-booth-map)):
 - [ ] Add walk-in vendors. ([How](OWNER_GUIDE.md#how-to-add-a-walk-in-vendor))
 
 ## After the event
-- [ ] On the **Bookings** tab, set **Status** to **All** and clear the search.
-- [ ] Click **Export to Excel (CSV)**.
-- [ ] Click **Export payments (CSV)**.
+- [ ] On the **Bookings** tab, click **Export all bookings (CSV)**. The
+      message should say "Exported all ... bookings, cancelled ones included".
+- [ ] Click **Export all payments (CSV)**.
 - [ ] Print the charts or save them as PDF (**Charts** tab, **Print charts**).
 - [ ] Download a settings backup.
 - [ ] Put all these files in one folder named after the event and year (for
@@ -85,9 +87,9 @@ with the live version (Milestone 4). Until then:
   [Why some booths cannot be deleted](OWNER_GUIDE.md#why-some-booths-cannot-be-deleted)).
 - In **practice (demo) mode**, the bookings are kept only in your own
   browser. The **Reset Map** button at the top of the public page clears the
-  practice bookings you made and brings back the sample bookings. Your browser
-  asks first; click **OK**. The prices, booth map and event details stay as
-  they are.
+  practice bookings you made and brings back the sample bookings. A box asks
+  first: click **Reset the demo bookings** (or **Cancel**). The prices, booth
+  map and event details stay as they are.
 
   ![The Reset Map button on the public page](images/public-reset-map.png)
 

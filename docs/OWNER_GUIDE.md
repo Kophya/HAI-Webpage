@@ -12,6 +12,7 @@ On a phone you can do the booking tasks, but you cannot change the booth map.
 - [What owners can do and what staff can do](#what-owners-can-do-and-what-staff-can-do)
 - [How to sign in and sign out](#how-to-sign-in-and-sign-out)
 - [How to switch the language](#how-to-switch-the-language)
+- [When the website asks before doing something](#when-the-website-asks-before-doing-something)
 - [How to find a booking](#how-to-find-a-booking)
 - [How to record a cash or check payment](#how-to-record-a-cash-or-check-payment)
 - [How to fix a payment mistake (void a payment)](#how-to-fix-a-payment-mistake-void-a-payment)
@@ -58,6 +59,10 @@ Your role is shown at the top right, next to your name (**Owner** or **Staff**).
 
 When staff open a tab they can only look at, a note says so, for example
 "Only owners can change booth types. You can look at them here."
+
+Owners see a different note at the top of those tabs: "Saving here changes
+the live website straight away." (**Booth types & prices** and **Event
+details**) or "Changes are a draft until you press Publish." (**Booth map**).
 
 ---
 
@@ -114,6 +119,25 @@ Every admin page can be shown in English or in Hmong.
 
 The Hmong admin texts are a first translation. If you see a mistake, write it
 down and tell whoever looks after the website (see [GETTING_HELP.md](GETTING_HELP.md)).
+
+---
+
+## When the website asks before doing something
+
+Before something that removes or replaces things, a box opens in the middle
+of the page and asks you. The rest of the page goes dark until you answer.
+
+![The box that asks before deleting booth 37](images/confirm-box-delete-booth.png)
+
+- The coloured button says exactly what will happen, for example
+  **Delete booth 37**, **Retire "Reserved by Organizer"** or **Remove staff@example.com**.
+  Read it before you click.
+- **Cancel** (or **Keep my changes**, **Don't publish yet**) means "no,
+  do nothing".
+- Pressing the **Esc** key on the keyboard, or clicking the dark area outside
+  the box, also means "no".
+
+If you clicked by mistake, just click **Cancel**. Nothing has changed yet.
 
 ---
 
@@ -275,7 +299,8 @@ Use this if a booking was cancelled by mistake, or the vendor is coming after al
 
 1. Open the booking (**Details**).
 2. Scroll down to **Contact details and notes**.
-3. Change **Contact name**, **Business**, **Email**, **Phone** or **Notes**.
+3. Change **Contact name**, **Business**, **Email (optional)**,
+   **Phone (optional)** or **Notes**.
 4. Click **Save changes**. A message says "Changes saved."
 
 The **History** part at the bottom of the panel lists every change to the
@@ -291,7 +316,8 @@ Use this for a vendor who books in person or by phone instead of on the website.
 2. In **Booth**, choose a free booth. The list is grouped by booth type and
    shows each type's full price.
 3. Fill in **Contact name** and **Business** (both needed). **Email
-   (optional)**, **Phone** and **Notes** help you reach the vendor later.
+   (optional)**, **Phone (optional)** and **Notes** are not needed, but they
+   help you reach the vendor later.
 4. If the vendor pays now, fill in **Payment now (optional)**: **Amount ($)**,
    **Method** (**Cash**, **Check** or **Other**) and, for a check, the check
    number in **Reference (optional)**. Leave **Amount** empty if they pay later.
@@ -335,21 +361,28 @@ Receipts show voided payments as "Voided".
 ## How to export the bookings to Excel
 
 This makes a file you can open in Excel, Google Sheets or Numbers.
+CSV is a simple file type that every spreadsheet program can open.
 
-1. On the **Bookings** tab, set the filters to what you want in the file.
-   **Important:** the file only has the bookings you see in the list. For
-   **everything**, set **Status** to **All**, **Booth type** to **All booth
-   types**, untick **Balance due only** and empty the **Search** box.
-2. Click **Export to Excel (CSV)** for one line per booking, or
-   **Export payments (CSV)** for one line per payment (voided payments
-   included, marked in the "Voided" column).
+The **Bookings** tab has three export buttons:
 
-   ![The export buttons and the Status filter](images/bookings-export-buttons.png)
+| Button | What is in the file |
+|---|---|
+| **Export what's shown (19 bookings) (CSV)** | Only the bookings you see in the list now. It follows the **Search** box and the filters. The number on the button tells you how many bookings that is (it says "1 booking" when there is one). |
+| **Export all bookings (CSV)** | Every booking, also the cancelled ones. The search box and the filters are not used. |
+| **Export all payments (CSV)** | Every payment of every booking, one line per payment. Voided payments are included and marked in the "Voided" column. The search box and the filters are not used. |
 
-3. Your browser downloads the file (for example `hai-bookings-2026-11-30.csv`
-   or `hai-payments-2026-11-30.csv`). A message says how many bookings were
-   exported and with which filter.
-4. Open the file from your **Downloads** folder. Excel opens it with a
+![The three export buttons](images/bookings-export-buttons.png)
+
+1. Click the **Bookings** tab.
+2. Click the button you need. For a complete copy (for example after the
+   event), click **Export all bookings (CSV)** and then **Export all payments (CSV)**.
+3. Your browser downloads the file, for example `hai-bookings-all-2026-11-30.csv`,
+   `hai-bookings-2026-11-30.csv` or `hai-payments-2026-11-30.csv`.
+4. A message under the buttons says what was exported, for example
+   "Exported all 20 bookings, cancelled ones included (search and filters not
+   used)." or "Exported the 19 bookings shown in the table (filter: Active
+   (not cancelled))." Check that this is what you wanted.
+5. Open the file from your **Downloads** folder. Excel opens it with a
    double-click. In Google Sheets use **File > Import**.
 
 **Keep these files safe.** They have vendors' names, phone numbers and
@@ -397,7 +430,8 @@ The numbers are still in the tables. Reload the page; if it stays, see
 ## How to change a price
 
 *Owners only.* **Saving a price changes the live website at once.** There is
-no draft and no Publish button on this tab.
+no draft and no Publish button on this tab. The note at the top of the tab
+says so: "Saving here changes the live website straight away."
 
 New prices are used for **new bookings only**. Every existing booking keeps
 the price it was booked at.
@@ -458,9 +492,10 @@ public page.
 *Owners only.* "Retire" means remove the type from the website.
 
 1. On the **Booth types & prices** tab, click **Retire** on the type.
-2. Your browser asks 'Retire booth type "..."? It is removed from the
-   settings.' Click **OK**.
-3. A message says the type was retired.
+2. A box asks 'Retire booth type "..."? It is removed from the settings.'
+3. Click the button **Retire "..."** (it shows the type's name, for example
+   **Retire "Reserved by Organizer"**). Click **Cancel** if you clicked the wrong type.
+4. A message says the type was retired.
 
 **It is refused when the type is still in use:**
 
@@ -496,7 +531,7 @@ safely: vendors see nothing until you publish.
 | **Redo** | Puts back what you undid (or press Ctrl+Y). |
 | **Preview** | Shows the draft the way vendors will see it. Click **Close** to go back. |
 | **Publish** | Saves the draft. The public page shows it right away. |
-| **Discard changes** | Throws away everything since the last Publish. Your browser asks first; click **OK**. |
+| **Discard changes** | Throws away everything since the last Publish. A box asks first: click **Discard changes** to throw them away, or **Keep my changes** to keep working. |
 
 The line under the buttons tells you if you have unpublished changes.
 
@@ -522,7 +557,10 @@ After clicking a booth you can change:
 - **Pre-reserved by the organizer (vendors can't book it)**: tick it to keep
   the booth for the Association. It shows as taken on the public map.
 - **Duplicate**: makes a copy of the booth next to it.
-- **Delete booth**: removes it from the draft. Your browser asks first; click **OK**.
+- **Delete booth**: removes it from the draft. A box asks first: click
+  **Delete booth** with the number (for example **Delete booth 37**), or
+  **Cancel**. This only changes the draft; nothing changes on the website
+  until you click **Publish**.
 
 ### Add a booth
 
@@ -536,7 +574,9 @@ After clicking a booth you can change:
 1. Click **Landmarks (tents, arrows, labels)** on the right to open it.
 2. Choose a landmark in the list.
 3. Change its text (**Text (English)**, **Text (Hmong)**) or its position.
-4. **+ Add text label** adds a new label. **Delete landmark** removes the chosen one.
+4. **+ Add text label** adds a new label. **Delete landmark** removes the
+   chosen one: a box asks first; click **Delete landmark** with the
+   landmark's name to remove it, or **Cancel**.
 
 ### Map size
 
@@ -553,7 +593,9 @@ Change **Width** and **Height** under **Map size** if booths do not fit.
 **Warnings and problems:**
 - "Please check (you can still publish):" lists things like overlapping booths
   or booths outside the map. Click a booth number in the list to choose that
-  booth. If you publish anyway, your browser asks first.
+  booth. If you click **Publish** while there are warnings, a box asks
+  "Publish the map with warnings?" Click **Don't publish yet** to fix them
+  first, or **Publish anyway**.
 - "Fix these first (not published):" lists real problems. Fix them, then
   publish again.
 - If you leave the page with unpublished changes, your browser asks if you
@@ -610,14 +652,19 @@ changes are gone, or click **Discard changes**.
 **Share**, then **Copy link**. Paste it into **Map link**. Only Google Maps
 links are accepted.
 
-**If it does not work:** a red message appears under the box with the problem:
+**If it does not work:** a red message appears under the field with the problem:
 - "The last day can't be before the first day."
 - "Enter a valid email address, e.g. vendors@example.org."
 - "Use a Google Maps link ..." The link must come from Google Maps.
 
-"Please check (you can still save):" lists reminders, for example
-'The event name still says "(sample)"'. This also checks the Hmong name,
-which says "(piv txwv)" in the sample.
+"Please check (you can still save):" lists reminders. They do not stop
+saving, but fix them before vendors use the website. For example:
+- 'The English event name still says it is a sample: “HAI New Year Festival
+  (sample)”. Change it before going live.' (The same reminder exists for the
+  Hmong name.) Change the name in the box it mentions.
+- "There is no contact email or phone. Vendors will not see a way to contact
+  you." This shows in the **Contact for vendors** part. Fill in **Contact email**
+  or **Contact phone** (better: both).
 
 ---
 
@@ -640,7 +687,9 @@ map or other admins.
 ### Remove
 
 1. Click **Remove** on the person's row.
-2. Your browser asks "Remove ... from the admin list?" Click **OK**.
+2. A box asks "Remove ... from the admin list?" Click the button
+   **Remove** with their email (for example **Remove staff@example.com**),
+   or **Cancel**.
 3. A message says "Admin removed: ..."
 
 You cannot remove yourself, and the last owner cannot be removed.
@@ -656,7 +705,7 @@ When someone leaves the team, also follow the steps in [ACCOUNTS.md](ACCOUNTS.md
 
 The **settings** are the booth types, prices, booth map and event details.
 A backup is a copy of them in one file. It does **not** contain bookings or
-payments (use [Export to Excel](#how-to-export-the-bookings-to-excel) for those).
+payments (use the [export buttons](#how-to-export-the-bookings-to-excel) for those).
 
 Make a backup before every big change, and at least once a year.
 
@@ -677,13 +726,19 @@ Make a backup before every big change, and at least once a year.
 It replaces **all** booth types, prices, the booth map and the event details.
 
 1. Click the **Event details** tab and scroll to **Restore settings backup (owners only)**.
-2. Click the file button next to **Backup file (.json)**. It is your browser's
-   own button, so it may say **Choose File**, **Browse...** or similar.
+2. Click **Choose backup file…**.
 3. Pick the backup file and click **Open**.
-4. The file is checked right away. Your browser asks "Replace the current
-   settings with the backup from (date)? ..." Click **OK** to restore, or
-   **Cancel** to stop.
-5. A message says "Settings restored from the backup."
+4. A box "This backup contains" shows what is in the file: the **File**
+   name, the **Event name**, how many **Booth types** and **Booths on the
+   map**, and when it was made (**Exported on**). Nothing has changed yet.
+
+   ![The preview of a backup before restoring](images/settings-restore-preview.png)
+
+5. Check that this is the right backup (the right event name and date).
+   "Please check (you can still restore):" may list reminders, like the ones
+   on the **Event details** tab. They do not stop the restore.
+6. Click **Restore this backup** to use it, or **Cancel** to stop.
+7. A message says "Settings restored from the backup."
 
 **If it does not work:**
 - "This file is not a settings backup from this site." You chose the wrong

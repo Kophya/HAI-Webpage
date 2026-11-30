@@ -34,9 +34,13 @@ Website: https://kophya.github.io/HAI-Webpage/
 
    ![The booking form and payment buttons](images/vendor-2-form-and-pay.png)
 
-7. When payment is done, a confirmation appears. **Write down the
-   Transaction ID** (or click **🖨 Print / Save PDF** to keep a copy). You
-   need it to look up your booking later.
+7. When payment is done, a confirmation appears. At the top, a blue box
+   **Your Transaction ID** shows your ID (a code like `DEMO-GYXWCVN3`). You
+   need it to look up your booking later. Keep it in one of these ways:
+   - Click **Copy** next to the ID. "Copied." appears. Paste it into an
+     email to yourself or a note on your phone.
+   - Click **🖨 Print or save this confirmation**. Your browser's print window
+     opens. Print it on paper, or choose **Save as PDF** to keep a file.
 
    ![The confirmation after paying](images/vendor-3-confirmation.png)
 
@@ -58,7 +62,9 @@ happen on the payment company's own page.
    - **Search by Transaction ID**: type your email and the Transaction ID
      from your confirmation.
    - **Search by Contact Info**: type your email, your name and your phone
-     number, the same way you typed them when you booked.
+     number. Capital letters and extra spaces do not matter, and you can
+     write the phone number in any way, with or without a 1 in front
+     (`479-555-0100`, `(479) 555-0100` and `1 479 555 0100` all work).
 4. Click **Search Reservation**.
 
    ![Searching for a reservation](images/vendor-5-lookup-search.png)
@@ -67,6 +73,12 @@ happen on the payment company's own page.
 6. Click a payment button (PayPal or card) to pay the rest.
 
    ![The balance due and the payment buttons](images/vendor-6-pay-balance.png)
+
+7. When payment is done, you see what you paid (**Paid now**) and a new
+   **Your Transaction ID**. Keep it the same way: click **Copy**, or click
+   **🖨 Print or save this confirmation**.
+
+   ![The confirmation after paying the balance](images/vendor-7-balance-paid.png)
 
 If your booking is not found, check the spelling of your email and try the
 other search. Still nothing? Contact us (the contact details are on the
@@ -110,9 +122,13 @@ Nyem **🌐 Hmoob** saum toj ntawm lub vev xaib kom pom ua lus Hmoob.
    **Lub Npe Lag Luam / Tus Muag Khoom**. Yuav tsum sau tag nrho plaub yam.
 6. Nyem ib lub khawm them nyiaj (PayPal lossis npav) thiab ua raws li nplooj
    them nyiaj qhia.
-7. Thaum them tiav lawm, yuav muaj ib daim ntawv qhia tias tau lawm.
-   **Sau tseg tus "Tus ID Them Nyiaj"** (lossis nyem
-   **🖨 Luam Ntawv / Khaws PDF**). Koj yuav siv nws nrhiav koj qhov kev ceev chaw.
+7. Thaum them tiav lawm, yuav muaj ib daim ntawv qhia tias tau lawm. Saum
+   toj muaj ib lub npov xiav **Koj Tus ID Them Nyiaj** uas qhia koj tus ID.
+   Koj yuav siv nws nrhiav koj qhov kev ceev chaw. Khaws nws cia li no:
+   - Nyem **Theej** ib sab ntawm tus ID. "Theej lawm." yuav tshwm. Muab nws
+     tso rau hauv ib tsab email rau koj tus kheej lossis hauv koj lub xov tooj.
+   - Nyem **🖨 Luam ntawv lossis khaws daim ntawv lees paub no**. Luam rau
+     ntawv, lossis xaiv **Save as PDF** kom khaws ua ib daim ntawv PDF.
 
 Yog tias koj pom "Thov txim, booth #... nyuam qhuav muaj lwm tus ceev lawm",
 thov xaiv lwm lub booth.
@@ -128,11 +144,17 @@ npav lossis PayPal yog ua nyob rau ntawm lub tuam txhab them nyiaj nplooj.
 3. Nrhiav ib txoj kev twg:
    - **Nrhiav raws li Tus ID Them Nyiaj**: sau koj email thiab Tus ID Them Nyiaj.
    - **Nrhiav raws li Kev Hais Npe**: sau koj email, koj lub npe thiab koj tus
-     xov tooj, ib yam li thaum koj ceev.
+     xov tooj. Tsiaj ntawv loj lossis me thiab qhov chaw khoob ntxiv tsis ua
+     li cas, thiab koj sau tau tus xov tooj li cas los tau, muaj lossis tsis
+     muaj tus 1 ua ntej.
 4. Nyem **Nrhiav Qhov Ceev Chaw**.
 5. Koj qhov kev ceev chaw yuav tshwm. Yog koj tseem tshuav nyiaj, koj yuav pom
    **Nqe Tshuav**.
 6. Nyem ib lub khawm them nyiaj kom them qhov seem.
+7. Thaum them tiav lawm, koj yuav pom tus nyiaj koj them (**Them tam sim no**)
+   thiab ib tus **Koj Tus ID Them Nyiaj** tshiab. Khaws nws cia ib yam li
+   saum toj: nyem **Theej**, lossis nyem
+   **🖨 Luam ntawv lossis khaws daim ntawv lees paub no**.
 
 Yog nrhiav tsis tau, xyuas koj email dua thiab sim lwm txoj kev nrhiav. Yog
 tseem tsis tau, tiv tauj peb (saib hauv qab "Muaj Lus Nug? Tiv Tauj:" ntawm
