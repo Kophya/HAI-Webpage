@@ -1198,6 +1198,19 @@ body.payment-processing .svg-booth {
 
 /* --- PHONES: header, legend and buttons fit a 375px screen --- */
 @media (max-width: 768px) {
+  /* Zoom buttons get their own strip at the top of the map frame, and the
+     scrollable map starts below it, so the buttons never cover a booth. */
+  .zoom-controls {
+    top: 6px;
+    right: 6px;
+    padding: 4px 8px;
+  }
+
+  .map-viewport {
+    top: 64px;
+    height: calc(100% - 64px);
+  }
+
   header {
     flex-wrap: wrap;
     padding: 12px 16px;

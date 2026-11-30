@@ -2124,6 +2124,47 @@ const testCases = [
       ({ win, doc } = getApp());
       assert(doc.getElementById('receipt-root').textContent === win.ADMIN_TEXT.en.receipt_not_found, "A booth without a booking shows a plain message");
     }
+  },
+  // ===========================================================================
+  // PUBLIC MAP ON PHONES
+  // ===========================================================================
+  {
+    id: "zoom-controls-no-overlap",
+    name: "Phone (375px): the zoom buttons never cover a booth on the map",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await reloadApp();
+      const { win, doc } = getApp();
+      const controls = doc.querySelector('.zoom-controls').getBoundingClientRect();
+      const viewport = doc.getElementById('canvas-viewport');
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+      // Check the visible part of every booth, at several zoom levels and scroll positions
+      const check = (where) => {
+        const view = viewport.getBoundingClientRect();
+        doc.querySelectorAll('rect.svg-booth').forEach(rect => {
+          const r = rect.getBoundingClientRect();
+          const visible = { left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
+                            top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom) };
+          if (visible.left >= visible.right || visible.top >= visible.bottom) return; // scrolled out of sight
+          assert(!overlaps(visible, controls), `[${where}] Zoom buttons cover booth ${rect.getAttribute('data-booth-id')}`);
+        });
+      };
+      for (const zoomClicks of [0, 2]) {
+        for (let i = 0; i < zoomClicks; i++) doc.getElementById('btn-zoom-in').dispatchEvent(new MouseEvent('click'));
+        viewport.scrollTo(0, 0);
+        check(`zoom ${win.currentZoom}, top left`);
+        viewport.scrollTo(viewport.scrollWidth, 0);
+        await new Promise(r => setTimeout(r, 50));
+        check(`zoom ${win.currentZoom}, top right`);
+      }
+      assert(controls.bottom <= viewport.getBoundingClientRect().top + 1, "On phones the zoom buttons should sit above the scrollable map");
+      doc.querySelectorAll('.zoom-btn').forEach(btn => {
+        const r = btn.getBoundingClientRect();
+        assert(r.width >= 44 && r.height >= 44, "Zoom buttons should stay at least 44x44px");
+      });
+    }
   }
 ];
 
