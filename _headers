@@ -1,0 +1,22 @@
+# SECURITY HEADERS
+# Netlify and Cloudflare Pages both read this file and send these headers with
+# every page. They tell browsers what the site is allowed to load, so injected
+# code from other websites is blocked.
+#
+# Content-Security-Policy, in plain words:
+#   - Scripts: only our own files, plus PayPal's checkout script (live mode).
+#     No scripts written inside HTML pages ('unsafe-inline' is NOT allowed).
+#   - Styles: our own file, Google Fonts, and style="..." attributes.
+#   - Fonts: Google Fonts.
+#   - Network calls: our own site, the Supabase database and PayPal.
+#     If the Supabase project address in site-config.js changes, change it
+#     here too (connect-src).
+#   - Embedded frames: our own pages (tests.html shows index.html), PayPal
+#     checkout and the Google Maps venue map.
+#   - frame-ancestors 'self': other websites may not show this site inside a
+#     frame (our own tests.html still can).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://*.paypal.com https://*.paypalobjects.com; connect-src 'self' https://hwiodtzxukzjeijopayt.supabase.co https://www.paypal.com https://*.paypal.com; frame-src 'self' https://www.paypal.com https://*.paypal.com https://maps.google.com https://www.google.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

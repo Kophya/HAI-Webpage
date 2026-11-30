@@ -4,168 +4,36 @@
    Human-Readable, Well-Commented, and Easy to Maintain
 */
 
-// --- CONFIGURATION & DATABASE ---
-const CONFIG = {
-  // Supabase Centralized Database Configuration
-  supabaseUrl: "https://hwiodtzxukzjeijopayt.supabase.co",
-  supabaseKey: "sb_publishable_1sYheUJ-wC9CAj-22_BDYw_z0O76zyo",
-  adminPasscode: "hai-bookkeeper-2026", // Query param value: ?view=hai-bookkeeper-2026
+// --- SITE & EVENT SETTINGS ---
+// Event data (booth types, prices, booths, venue, contact) comes from SETTINGS,
+// loaded through the store (store.js) when the page starts. Until then it is a
+// copy of event-settings.default.js. Nothing in this file should contain
+// prices, booth numbers or venue details. Bookings are also read and saved
+// only through the store.
 
-  // SVG Canvas configuration
-  svgWidth: 1000,
-  svgHeight: 1050,
+let SETTINGS = deepCopy(window.HAI_DEFAULT_SETTINGS);
 
-  // Booth pricing and sizing categories
-  categories: {
-    General: {
-      name: "General Merchandise",
-      depositPrice: 350,
-      fullPrice: 350,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-general"
-    },
-    Food: {
-      name: "Food Vendor",
-      depositPrice: 1000,
-      fullPrice: 1500,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-food"
-    },
-    Boba: {
-      name: "Boba/Specialty Drink",
-      depositPrice: 500,
-      fullPrice: 750,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-boba"
-    },
-    Fruits: {
-      name: "Fruits Vendor",
-      depositPrice: 500,
-      fullPrice: 500,
-      size: "20' x 30'",
-      isReservable: true,
-      colorClass: "color-fruits"
-    },
-    Info: {
-      name: "Information / Non-profit",
-      depositPrice: 0,
-      fullPrice: 0,
-      size: "10' x 10'",
-      isReservable: false,
-      colorClass: "color-info"
-    },
-    Reserved: {
-      name: "Reserved by Organizer",
-      depositPrice: 0,
-      fullPrice: 0,
-      size: "20' x 30'",
-      isReservable: false,
-      colorClass: "color-reserved"
-    }
-  },
-
-  // Database of all 59 booths on the floor layout
-  // X, Y coordinates and Width/Height dimensions (for the SVG canvas)
-  booths: [
-    // --- NORTH ROW (Top, horizontal, left to right, numbered 39 down to 22) ---
-    { id: "39", category: "General", x: 66,  y: 60, w: 26, h: 42 },
-    { id: "38", category: "General", x: 96,  y: 60, w: 26, h: 42 },
-    { id: "37", category: "General", x: 126, y: 60, w: 26, h: 42 },
-    { id: "36", category: "General", x: 156, y: 60, w: 26, h: 42 },
-    { id: "35", category: "General", x: 186, y: 60, w: 26, h: 42 },
-    { id: "34", category: "General", x: 216, y: 60, w: 26, h: 42 },
-    { id: "33", category: "General", x: 246, y: 60, w: 26, h: 42 },
-    { id: "32", category: "General", x: 276, y: 60, w: 26, h: 42 },
-    { id: "31", category: "General", x: 306, y: 60, w: 26, h: 42 },
-    { id: "30", category: "Fruits",  x: 336, y: 60, w: 26, h: 42 },
-    { id: "29", category: "Fruits",  x: 366, y: 60, w: 26, h: 42 },
-    // Walkway Gap (60ft / 80 units wide, aligned with x: 392 to x: 472)
-    { id: "28", category: "Fruits",  x: 472, y: 60, w: 26, h: 42 },
-    { id: "27", category: "General", x: 502, y: 60, w: 26, h: 42 },
-    { id: "26", category: "General", x: 532, y: 60, w: 26, h: 42 },
-    { id: "25", category: "Fruits",  x: 562, y: 60, w: 26, h: 42 },
-    { id: "24", category: "General", x: 592, y: 60, w: 26, h: 42 },
-    { id: "23", category: "General", x: 622, y: 60, w: 26, h: 42 },
-    { id: "22", category: "Fruits",  x: 652, y: 60, w: 26, h: 42 },
-
-    // --- WEST ROW (Left horizontal row, left to right, numbered 40 to 47) ---
-    { id: "40", category: "General", x: 66,  y: 160, w: 26, h: 42 },
-    { id: "41", category: "General", x: 96,  y: 160, w: 26, h: 42 },
-    { id: "42", category: "General", x: 126, y: 160, w: 26, h: 42 },
-    { id: "43", category: "General", x: 156, y: 160, w: 26, h: 42 },
-    { id: "44", category: "General", x: 186, y: 160, w: 26, h: 42 },
-    { id: "45", category: "General", x: 216, y: 160, w: 26, h: 42 },
-    { id: "46", category: "General", x: 246, y: 160, w: 26, h: 42 },
-    { id: "47", category: "General", x: 276, y: 160, w: 26, h: 42 },
-
-    // --- MIDDLE COLUMN (Vertical column, top to bottom, numbered 48 to 57A) ---
-    { id: "48",  category: "General", x: 350, y: 220, w: 42, h: 26 },
-    { id: "49",  category: "General", x: 350, y: 250, w: 42, h: 26 },
-    { id: "50",  category: "General", x: 350, y: 280, w: 42, h: 26 },
-    { id: "51",  category: "General", x: 350, y: 310, w: 42, h: 26 },
-    { id: "52",  category: "General", x: 350, y: 340, w: 42, h: 26 },
-    { id: "53",  category: "General", x: 350, y: 370, w: 42, h: 26 },
-    { id: "54",  category: "General", x: 350, y: 400, w: 42, h: 26 },
-    { id: "55",  category: "General", x: 350, y: 430, w: 42, h: 26 },
-    { id: "56",  category: "General", x: 350, y: 460, w: 42, h: 26 },
-    { id: "57",  category: "Info",    x: 350, y: 490, w: 42, h: 14 }, // Proportional 10x10 ft
-    { id: "57A", category: "Info",    x: 350, y: 508, w: 42, h: 14 }, // Proportional 10x10 ft
-
-    // --- EAST ROW (Right vertical column, top to bottom, numbered 21 down to 7) ---
-    { id: "21", category: "Boba",     x: 770, y: 120, w: 42, h: 26 },
-    { id: "20", category: "Food",     x: 770, y: 150, w: 42, h: 26 },
-    { id: "19", category: "Food",     x: 770, y: 180, w: 42, h: 26 },
-    { id: "18", category: "Food",     x: 770, y: 210, w: 42, h: 26 },
-    { id: "17", category: "Boba",     x: 770, y: 240, w: 42, h: 26 },
-    { id: "16", category: "Food",     x: 770, y: 270, w: 42, h: 26 },
-    { id: "15", category: "Food",     x: 770, y: 300, w: 42, h: 26 },
-    { id: "14", category: "Food",     x: 770, y: 330, w: 42, h: 26 },
-    { id: "13", category: "Boba",     x: 770, y: 360, w: 42, h: 26 },
-    { id: "12", category: "Food",     x: 770, y: 390, w: 42, h: 26 }, // Org pre-reserved (Food booth)
-    { id: "11", category: "Food",     x: 770, y: 420, w: 42, h: 26 },
-    { id: "10", category: "Boba",     x: 770, y: 450, w: 42, h: 26 },
-    { id: "9",  category: "General",  x: 770, y: 480, w: 42, h: 26 },
-    { id: "8",  category: "General",  x: 770, y: 510, w: 42, h: 26 },
-    { id: "7",  category: "General",  x: 770, y: 540, w: 42, h: 26 },
-
-    // --- SOUTH ROW (Bottom horizontal, left to right, Info 1 (x2) & General 2 to 6) ---
-    { id: "1-L", category: "Info",    x: 476, y: 580, w: 13, h: 42 }, // Split 10x30 ft Info
-    { id: "1-R", category: "Info",    x: 489, y: 580, w: 13, h: 42 }, // Split 10x30 ft Info
-    { id: "2",   category: "General", x: 506, y: 580, w: 26, h: 42 },
-    { id: "3",   category: "General", x: 536, y: 580, w: 26, h: 42 },
-    { id: "4",   category: "General", x: 566, y: 580, w: 26, h: 42 },
-    { id: "5",   category: "General", x: 596, y: 580, w: 26, h: 42 },
-    { id: "6",   category: "General", x: 626, y: 580, w: 26, h: 42 }
-  ]
-};
+// Make an independent copy of plain data (so edits never change the template)
+function deepCopy(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
 
 // --- APPLICATION STATE ---
 let selectedBooth = null;       // Currently selected booth object
 let selectedPaymentMode = 'deposit'; // 'deposit' or 'full'
-let localReservations = {};     // Map of booked booths from localStorage
-const PRERESERVED_IDS = ["2", "3", "12", "28", "33", "47", "48", "49", "50", "53", "55", "57", "57A"]; // Booths pre-reserved by the organizer
+let localReservations = {};     // Map of booked booths (booth id -> booking)
+let checkoutInProgress = null;  // Snapshot of the booking being paid for (see startCheckoutPayment)
+let balanceInProgress = false;  // True while a balance payment is processing
 let currentZoom = 1.0;          // Floor plan zoom level (1.0 = 100%)
 
 let currentLang = 'en';         // Active language: 'en' or 'hm'
 let activeLookupTab = 'txid';   // Active lookup modal tab: 'txid' or 'details'
-let selectedPaymentMethod = 'paypal'; // Active checkout payment method: 'paypal' or 'stripe'
-let selectedBalancePaymentMethod = 'paypal'; // Active lookup balance payment method: 'paypal' or 'stripe'
-
-function getPaymentMethodFromTxId(txId) {
-  if (!txId) return "PayPal";
-  const lowerTxId = txId.toLowerCase();
-  const hasPaypal = lowerTxId.includes("paypal:");
-  const hasStripe = lowerTxId.includes("stripe:");
-  if (hasPaypal && hasStripe) {
-    return "PayPal + Stripe";
-  } else if (hasStripe) {
-    return "Stripe";
-  } else {
-    return "PayPal"; // Default for legacy or prefixed paypal
-  }
+// Payment method name(s) for a transaction id, e.g. "Card (demo)" or
+// "PayPal + Stripe" for an older record paid in two steps. lang defaults to
+// the active language; exports pass 'en'.
+function getPaymentMethodFromTxId(txId, lang) {
+  const table = TRANSLATIONS[lang || currentLang] || TRANSLATIONS.en;
+  return payments.methodKeys(txId).map(key => table[key] || TRANSLATIONS.en[key] || key).join(' + ');
 }
 
 const TRANSLATIONS = {
@@ -173,17 +41,29 @@ const TRANSLATIONS = {
     brand_title: "Hmong Association, Inc",
     brand_subtitle: "Arkansas Merchandise/Vendors Layout & Reservations",
     scale_note: "(Note: Dimensions and layout are not to scale)",
-    btn_admin_dashboard: "🔑 Admin Dashboard",
+    demo_banner_short: "Practice site: nothing here is real.",
+    demo_banner: "This is a practice (demo) website. Bookings and payments here are pretend: no real money is charged and no booth is really reserved.",
+    confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.",
     btn_reset_cache: "Reset Map",
+    link_admin_signin: "Admin sign-in",
+    link_admin_signin_demo: "Admin sign-in (demo)",
     
-    // Legend
-    legend_general: "General ($350)",
-    legend_food: "Food ($1,000 / $1,500)",
-    legend_boba: "Boba ($500 / $750)",
-    legend_fruits: "Fruits ($500)",
-    legend_info: "Info (Org Use)",
+    // Legend (booth type names and prices come from the event settings)
+    legend_org_use: "Org use",
+    booth_aria: "Booth {booth}, {type}, {price}, {status}",
+    booth_aria_available: "available",
+    booth_aria_taken: "not available",
+    title_legend_reserved: "Booths already reserved by the organizer or other vendors",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
+    zoom_reset: "Reset zoom",
+    aria_map: "Interactive booth map",
+    title_reset: "Reset the demo bookings",
+    title_venue_map: "Venue map",
     legend_reserved: "Reserved/Sold",
     legend_selected: "Selected",
+    price_deposit_full: "{deposit} deposit / {full} full",
+    tip_booth: "Booth #",
     
     // Sidebar/Checkout
     sidebar_title: "Reserve Spot",
@@ -208,12 +88,24 @@ const TRANSLATIONS = {
     label_business: "Business / Vendor Name *",
     placeholder_business: "ABC Merchandise Co.",
     label_payment_method: "Payment Method",
-    label_stripe_card_number: "Card Number *",
-    label_stripe_card_expiry: "Expiry (MM/YY) *",
-    label_stripe_card_cvc: "CVC *",
-    btn_pay_stripe: "Pay with Card",
-    btn_pay_balance_stripe: "Pay Balance with Card",
-    btn_bypass_test: "⚡ Skip Payment (Test Booking)",
+
+    // Payments (payments.js)
+    pay_demo_note: "Demo payment: no real money is charged and the booth is not really reserved.",
+    pay_demo_paypal_amount: "Pay {amount} – PayPal (demo)",
+    pay_demo_card_amount: "Pay {amount} – Card (demo)",
+    label_payment_method_demo: "Payment Method (demo)",
+    lookup_label_payment_method_demo: "Select Payment Method (demo)",
+    receipt_title_demo: "Demo booking saved (not real)",
+    receipt_subtitle_demo: "This is a practice booking. No real money was charged and the booth is not really reserved.",
+    lookup_success_title_demo: "Demo balance payment saved (not real)",
+    pay_demo_paypal: "PayPal (demo)",
+    pay_demo_card: "Card (demo)",
+    pay_processing: "Processing...",
+    payment_sdk_failed: "PayPal could not be loaded. Please check your internet connection and try again.",
+    method_paypal: "PayPal",
+    method_stripe: "Stripe",
+    method_paypal_demo: "PayPal (demo)",
+    method_card_demo: "Card (demo)",
     link_lookup_prefix: "Already reserved?",
     link_lookup_action: "Look Up / Pay Balance",
     
@@ -221,6 +113,9 @@ const TRANSLATIONS = {
     location_directions_title: "Event Location & Venue Directions",
     location_directions_subtitle: "View the venue location on Google Maps / Satellite view",
     location_address: "Address:",
+    location_venue: "Venue:",
+    location_dates: "Date:",
+    location_contact: "Questions? Contact:",
     btn_directions: "🚗 Get Directions",
     btn_open_gmaps: "🌐 Open in Google Maps",
     
@@ -245,29 +140,6 @@ const TRANSLATIONS = {
     btn_print_receipt: "🖨 Print / Save PDF",
     btn_close: "Close",
     
-    // Bookkeeping/Admin Logbook
-    admin_title: "Bookkeeping Reservation Logbook",
-    admin_subtitle: "View, print, and export all active booth reservations logged in Supabase",
-    admin_label_total: "Total Reservations",
-    admin_label_revenue: "Total Revenue Collected",
-    admin_label_db: "Database Status",
-    admin_db_connected: "Connected",
-    admin_placeholder_search: "Search by Business, Contact Name, Booth ID, or Transaction ID...",
-    admin_th_booth: "Booth #",
-    admin_th_business: "Business / Vendor",
-    admin_th_contact: "Contact Name",
-    admin_th_email: "Email Address",
-    admin_th_phone: "Phone Number",
-    admin_th_price: "Price Paid",
-    admin_th_mode: "Payment Mode",
-    admin_th_paymethod: "Payment Method",
-    admin_th_date: "Date & Time",
-    admin_th_txid: "Transaction ID",
-    admin_empty: "No bookings matching your search query were found.",
-    btn_admin_export: "📥 Export to Excel (CSV)",
-    btn_admin_print: "🖨 Print Logbook",
-    btn_admin_close: "Close",
-    
     // Lookup Modal
     lookup_title: "Look Up Reservation",
     lookup_subtitle: "Search by transaction ID or contact details with registered email to pay remaining balance",
@@ -275,7 +147,7 @@ const TRANSLATIONS = {
     lookup_tab_details: "Search by Contact Info",
     lookup_label_email: "Registered Email Address *",
     lookup_label_txid: "Original Transaction ID *",
-    lookup_placeholder_txid: "MOCK-PAY-XXXXXX or PAYID-XXXXXX",
+    lookup_placeholder_txid: "DEMO-XXXXXXXX or PAYID-XXXXXX",
     btn_lookup_search: "Search Reservation",
     lookup_searching: "Searching database...",
     lookup_error: "❌ No reservation matching those details was found. Please check your spelling and try again.",
@@ -291,60 +163,50 @@ const TRANSLATIONS = {
     lookup_balance_due_label: "Balance Due:",
     lookup_balance_note: "You previously paid the deposit. The remaining registration balance must be paid to secure your reserved booth.",
     lookup_label_payment_method: "Select Payment Method",
-    btn_bypass_balance: "⚡ Skip Payment (Test Balance Payment)",
     lookup_success_title: "Payment Successful!",
     lookup_success_msg: "Your remaining balance has been paid in full and your reservation has been updated to **Fully Paid**. Thank you!",
     btn_lookup_close: "Close",
     
-    // Dynamic Categories & Map labels
-    cat_general: "General Merchandise",
-    cat_food: "Food Vendor",
-    cat_boba: "Boba/Specialty Drink",
-    cat_fruits: "Fruits Vendor",
-    cat_info: "Information / Non-profit",
-    cat_reserved: "Reserved by Organizer",
+    // Map labels
     
-    landmark_central_tent: "Central Tent (50' x 100')",
-    landmark_building: "Building (50' x 120')",
-    landmark_office: "Office",
-    landmark_storage: "Storage",
-    landmark_pavilion: "Pavilion",
-    landmark_dumpster: "Dumpster",
-    landmark_fence: "FENCE",
-    landmark_main_gate: "From Main Gate",
-    landmark_sports_field_arrow: "To the Sports Field",
-    compass_north: "NORTH",
-    compass_east: "EAST",
-    compass_south: "SOUTH",
-    compass_west: "WEST",
-    compass_sport_fields: "(sport fields)",
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Please correct the following fields before proceeding:",
-    alert_paypal_error: "PayPal failed to process. Ensure you are using Sandbox details, or use Skip Payment (Test Mode) to test.",
-    alert_paypal_error_balance: "PayPal failed to process. Try again or use Skip Payment (Test Mode).",
+    alert_paypal_error: "PayPal could not complete the payment. Please try again.",
     error_email_format: "Email Address (must be a valid email format, e.g. name@example.com)",
-    error_card_invalid: "Card Number (must be 16 digits)",
-    error_expiry_invalid: "Expiry (must be MM/YY, e.g. 12/28)",
-    error_cvc_invalid: "CVC (must be 3 or 4 digits)",
-    status_deposit: "Deposit Paid ($",
-    status_fully_paid: "Fully Paid"
-  },
+    lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes.",
+    lookup_processing_balance: "Processing balance payment...",
+    alert_booth_taken: "Sorry, booth #{booth} was just reserved by someone else, so your booking was not saved. Please choose another booth.",
+    alert_booking_failed: "Sorry, your reservation could not be saved. Please try again."
+},
   hm: {
     brand_title: "Koom Txoos Hmoob, Inc",
     brand_subtitle: "Arkansas Kev Sau Npe & Ceev Cov Chaw Muag Khoom",
     scale_note: "(Faj seeb: Cov chaw ntsuas tsis yog raws nraim li qhov tseeb)",
-    btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
+    // TODO(hmong): best-effort translation of demo_banner_short and demo_banner, please have a Hmong speaker check them
+    demo_banner_short: "Lub vev xaib sim xwb: tsis muaj dab tsi yog tiag.",
+    demo_banner: "Qhov no yog lub vev xaib sim (demo) xwb. Kev ceev chaw thiab kev them nyiaj ntawm no tsis yog tiag: tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
+    confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.", // TODO(hmong): needs translation
     btn_reset_cache: "Rov Pib Map Tshiab",
+    link_admin_signin: "Nkag mus rau chaw tswj xyuas",
+    link_admin_signin_demo: "Nkag mus rau chaw tswj xyuas (demo)",
     
-    // Legend
-    legend_general: "Khoom Muag ($350)",
-    legend_food: "Zaub Mov ($1,000 / $1,500)",
-    legend_boba: "Dej Qab Zib Boba ($500 / $750)",
-    legend_fruits: "Txiv Hnyev / Txiv Ntoo ($500)",
-    legend_info: "Chaw Qhia Ntawv",
+    // Legend (booth type names and prices come from the event settings)
+    legend_org_use: "Koom Txoos siv",
+    booth_aria: "Booth {booth}, {type}, {price}, {status}",
+    booth_aria_available: "tseem khoob",
+    booth_aria_taken: "tsis khoob lawm",
+    title_legend_reserved: "Cov booth uas Koom Txoos lossis lwm tus neeg muag khoom twb ceev lawm",
+    zoom_in: "Ua kom loj",
+    zoom_out: "Ua kom me",
+    zoom_reset: "Rov qab li qub",
+    aria_map: "Daim duab chaw muag khoom",
+    title_reset: "Rov pib dua cov kev ceev chaw demo",
+    title_venue_map: "Daim duab qhov chaw",
     legend_reserved: "Ceev Lawm / Muag Lawm",
     legend_selected: "Xaiv Tseg",
+    price_deposit_full: "{deposit} ceev / {full} tag nrho",
+    tip_booth: "Booth #",
     
     // Sidebar/Checkout
     sidebar_title: "Ceev Ib Qho Chaw",
@@ -369,12 +231,24 @@ const TRANSLATIONS = {
     label_business: "Lub Npe Lag Luam / Tus Muag Khoom *",
     placeholder_business: "Lag luam / Lub koom haum",
     label_payment_method: "Thev Naus Them Nyiaj",
-    label_stripe_card_number: "Tus Naj Npawb Npav *",
-    label_stripe_card_expiry: "Hnub Tag Sij Hawm (MM/YY) *",
-    label_stripe_card_cvc: "Tus Code CVC *",
-    btn_pay_stripe: "Them Nyiaj Raws Npav",
-    btn_pay_balance_stripe: "Them Tshuav Nyiaj Raws Npav",
-    btn_bypass_test: "⚡ Skip Payment (Kuaj Ceev Chaw)",
+
+    // Payments (payments.js)
+    pay_demo_note: "Kev them nyiaj sim (demo) xwb: tsis muaj nyiaj tiag raug them thiab lub booth tsis raug ceev tiag.",
+    pay_demo_paypal_amount: "Them {amount} – PayPal (demo)",
+    pay_demo_card_amount: "Them {amount} – Npav (demo)",
+    label_payment_method_demo: "Thev Naus Them Nyiaj (demo)",
+    lookup_label_payment_method_demo: "Xaiv Cov Kev Them Nyiaj (demo)",
+    receipt_title_demo: "Kev ceev chaw sim (demo) tau khaws tseg (tsis yog tiag)",
+    receipt_subtitle_demo: "Qhov no yog kev ceev chaw sim xwb. Tsis muaj nyiaj tiag raug them thiab lub booth tsis raug ceev tiag.",
+    lookup_success_title_demo: "Kev them nqe tshuav sim (demo) tau khaws tseg (tsis yog tiag)",
+    pay_demo_paypal: "PayPal (demo)",
+    pay_demo_card: "Npav (demo)",
+    pay_processing: "Tab tom ua...",
+    payment_sdk_failed: "PayPal could not be loaded. Please check your internet connection and try again.", // TODO(hmong): needs translation
+    method_paypal: "PayPal",
+    method_stripe: "Stripe",
+    method_paypal_demo: "PayPal (demo)",
+    method_card_demo: "Npav (demo)",
     link_lookup_prefix: "Puas tau ceev lawm?",
     link_lookup_action: "Nrhiav Chaw / Them Nqe Tshuav",
     
@@ -382,6 +256,9 @@ const TRANSLATIONS = {
     location_directions_title: "Chaw Nyob Ntawm Koom Txoos & Kev Mus",
     location_directions_subtitle: "Saib qhov chaw ntawm Google Maps / Duab Satellite",
     location_address: "Chaw Nyob:",
+    location_venue: "Qhov Chaw:",
+    location_dates: "Hnub:",
+    location_contact: "Muaj Lus Nug? Tiv Tauj:",
     btn_directions: "🚗 Nrhiav Kev Mus",
     btn_open_gmaps: "🌐 Qhib rau Google Maps",
     
@@ -406,29 +283,6 @@ const TRANSLATIONS = {
     btn_print_receipt: "🖨 Luam Ntawv / Khaws PDF",
     btn_close: "Kaw",
     
-    // Bookkeeping/Admin Logbook
-    admin_title: "Daim Ntawv Tswj Xyuas Cov Chaw Ceev",
-    admin_subtitle: "Saib, luam ntawv, thiab rub tawm cov chaw ceev hauv Supabase",
-    admin_label_total: "Tag Nrho Chaw Ceev",
-    admin_label_revenue: "Tag Nrho Nyiaj Sau Tau",
-    admin_label_db: "Chaw Khaws Nyiaj Txuas",
-    admin_db_connected: "Txuas Lawm",
-    admin_placeholder_search: "Nrhiav raws li Lub Npe, Tus Hais, Tus Booth, lossis Tus ID...",
-    admin_th_booth: "Booth #",
-    admin_th_business: "Lag Luam / Tus Muag",
-    admin_th_contact: "Neeg Hais",
-    admin_th_email: "Email",
-    admin_th_phone: "Xov Tooj",
-    admin_th_price: "Nqi Them",
-    admin_th_mode: "Thev Naus Them",
-    admin_th_paymethod: "Thev Naus Them Nyiaj",
-    admin_th_date: "Hnub & Sij Hawm",
-    admin_th_txid: "Tus ID Them Nyiaj",
-    admin_empty: "Tsis pom kev ceev chaw twg raws li koj nrhiav.",
-    btn_admin_export: "📥 Rub tawm Excel (CSV)",
-    btn_admin_print: "🖨 Luam Ntawv Tswj Xyuas",
-    btn_admin_close: "Kaw",
-    
     // Lookup Modal
     lookup_title: "Nrhiav Kev Ceev Chaw",
     lookup_subtitle: "Nrhiav raws li tus ID them nyiaj lossis neeg cov ntaub ntawv nrog email sau npe txhawm rau them nqe tshuav",
@@ -436,7 +290,7 @@ const TRANSLATIONS = {
     lookup_tab_details: "Nrhiav raws li Kev Hais Npe",
     lookup_label_email: "Email Sau Npe *",
     lookup_label_txid: "Tus ID Them Nyiaj Ua Ntej *",
-    lookup_placeholder_txid: "MOCK-PAY-XXXXXX lossis PAYID-XXXXXX",
+    lookup_placeholder_txid: "DEMO-XXXXXXXX lossis PAYID-XXXXXX",
     btn_lookup_search: "Nrhiav Qhov Ceev Chaw",
     lookup_searching: "Tab tom nrhiav hauv database...",
     lookup_error: "❌ Tsis pom muaj chaw ceev raws li cov ntsiab lus saum toj no. Thov xyuas kom zoo thiab sim dua.",
@@ -452,85 +306,67 @@ const TRANSLATIONS = {
     lookup_balance_due_label: "Nqe Tshuav:",
     lookup_balance_note: "Koj tau them qhov ceev (deposit) ua ntej lawm. Koj yuav tsum them tus nqi tshuav kom tiav thiaj ceev tau koj lub booth.",
     lookup_label_payment_method: "Xaiv Cov Kev Them Nyiaj",
-    btn_bypass_balance: "⚡ Hla Kev Them Nyiaj (Kuaj Them Nqe Tshuav)",
     lookup_success_title: "Them Nyiaj Tau Lawm!",
     lookup_success_msg: "Koj cov nyiaj tshuav tau them tiav lawm thiab koj qhov chaw ceev tau hloov mus rau **Them Tag Nrho Lawm**. Ua tsaug ntau!",
     btn_lookup_close: "Kaw",
     
-    // Dynamic Categories & Map labels
-    cat_general: "Khoom Muag Feem Ntau",
-    cat_food: "Muag Zaub Mov",
-    cat_boba: "Dej Qab Zib Boba",
-    cat_fruits: "Txiv Hnyev / Txiv Ntoo",
-    cat_info: "Chaw Qhia Ntawv",
-    cat_reserved: "Ceev los ntawm Koom Txoos",
+    // Map labels
     
-    landmark_central_tent: "Tsev Pheeb Suab Nruab Nrab (50' x 100')",
-    landmark_building: "Lub Tsev Loj (50' x 120')",
-    landmark_office: "Chaw Ua Haujlwm",
-    landmark_storage: "Chaw Khaws Khoom",
-    landmark_pavilion: "Tsev Pavilion",
-    landmark_dumpster: "Thawv Khib Nyiab",
-    landmark_fence: "LAJ KAB",
-    landmark_main_gate: "Ntawm Qhov Rooj Loj",
-    landmark_sports_field_arrow: "Mus rau Chaw Ncaws Pob",
-    compass_north: "QAUM TEB",
-    compass_east: "HNUB TUAJ",
-    compass_south: "QAB TEB",
-    compass_west: "HNUB POOB",
-    compass_sport_fields: "(chaw ncaws pob)",
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Thov kho cov chaw hauv qab no ua ntej yuav mus ntxiv:",
-    alert_paypal_error: "PayPal failed to process. Ensure you are using Sandbox details, or use Skip Payment (Test Mode) to test.",
-    alert_paypal_error_balance: "PayPal failed to process. Try again or use Skip Payment (Test Mode).",
-    error_email_format: "Email Address (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
-    error_card_invalid: "Tus Naj Npawb Npav (yuav tsum muaj 16 tus lej)",
-    error_expiry_invalid: "Hnub Tag (MM/YY, piv txwv 12/28)",
-    error_cvc_invalid: "Tus CVC (yuav tsum muaj 3 lossis 4 tus lej)",
-    status_deposit: "Them Ceev Lawm ($",
-    status_fully_paid: "Them Tag Nrho Lawm"
-  }
+    alert_paypal_error: "PayPal them tsis tau. Thov sim dua.",
+    error_email_format: "Chaw Nyob Email (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
+    lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab.",
+    lookup_processing_balance: "Tab tom them nqe tshuav...",
+    alert_booth_taken: "Thov txim, booth #{booth} nyuam qhuav muaj lwm tus ceev lawm, koj qhov kev ceev chaw tsis tau khaws tseg. Thov xaiv lwm lub booth.",
+    alert_booking_failed: "Thov txim, koj qhov kev ceev chaw khaws tsis tau. Thov sim dua."
+}
 };
 
+// --- TRANSLATION HELPERS ---
+// Look up a fixed interface text in the active language
 function t(key) {
   return (TRANSLATIONS[currentLang] && TRANSLATIONS[currentLang][key]) || key;
 }
 
+// Pick the active language from a settings text like { en: "...", hm: "..." }
+function localized(text) {
+  if (!text) return '';
+  if (typeof text === 'string') return text;
+  return text[currentLang] || text.en || '';
+}
+
+// Switch the whole page to English ('en') or Hmong ('hm')
 function setLanguage(lang) {
   currentLang = lang;
-  localStorage.setItem('hai_language_pref', lang);
-  
+  saveLanguagePref(lang);
+
   const btnToggle = document.getElementById('btn-language-toggle');
   if (btnToggle) {
-    btnToggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
+    btnToggle.textContent = languageButtonText(lang); // names the language it switches to
   }
-  
-  document.documentElement.lang = lang;
 
-  const elementsToTranslate = document.querySelectorAll('[data-i18n]');
-  elementsToTranslate.forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    const translation = TRANSLATIONS[lang][key];
-    if (translation) {
-      el.textContent = translation;
-    }
+  // Translate every marked element (see applyTranslations in shared.js)
+  setDocumentLanguage(lang);
+  applyTranslations(TRANSLATIONS[lang]);
+
+  // Payment method names shown on the receipt
+  document.querySelectorAll('[data-txid-method]').forEach(el => {
+    el.textContent = getPaymentMethodFromTxId(el.getAttribute('data-txid-method'), lang);
   });
 
-  const elementsWithPlaceholders = document.querySelectorAll('[data-i18n-placeholder]');
-  elementsWithPlaceholders.forEach(el => {
-    const key = el.getAttribute('data-i18n-placeholder');
-    const translation = TRANSLATIONS[lang][key];
-    if (translation) {
-      el.placeholder = translation;
-    }
+  // Booth type names shown in receipts and lookups (marked with data-type-key)
+  document.querySelectorAll('[data-type-key]').forEach(el => {
+    el.textContent = boothTypeName(el.getAttribute('data-type-key'));
   });
 
   if (selectedBooth) {
     updateCheckoutPanel();
   }
 
-  updateLookupModalTranslation();
+  renderLegend();
+  renderEventInfo();
   renderMap();
 }
 
@@ -566,60 +402,192 @@ function switchLookupTab(tab) {
   }
 }
 
-function updateLookupModalTranslation() {
-  const statusBadge = document.getElementById('lookup-res-status');
-  if (statusBadge && statusBadge.textContent) {
-    const txt = statusBadge.textContent.trim();
-    if (txt === "Fully Paid" || txt === "Them Tag Nrho Lawm") {
-      statusBadge.textContent = t('lookup_status_paid');
-    } else if (txt === "Deposit Paid" || txt === "Them Ceev Lawm") {
-      statusBadge.textContent = t('lookup_status_deposit');
+// --- STARTING LANGUAGE ---
+// normalizeLanguage() and detectStartLanguage() are in shared.js.
+
+// If the address has ?lang=..., keep it in step with the toggle so that
+// reloading or sharing the page keeps the chosen language.
+function updateLanguageInAddress(lang) {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('lang') || !window.history || !window.history.replaceState) return;
+  params.set('lang', lang);
+  const newUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+  window.history.replaceState(null, '', newUrl);
+}
+
+// --- SETTINGS HELPERS ---
+// Small lookups so the rest of the code never needs to know booth data by heart.
+
+// Booth type settings for a type key such as "Food" (or null if unknown)
+function getBoothType(typeKey) {
+  return (SETTINGS.boothTypes && SETTINGS.boothTypes[typeKey]) || null;
+}
+
+// Booth settings for a booth id such as "12" (or null if unknown)
+function findBooth(boothId) {
+  return SETTINGS.booths.find(b => b.id === boothId) || null;
+}
+
+// Number shown for a booth (e.g. both halves "1-L" and "1-R" show "1")
+function boothLabel(boothId) {
+  const booth = findBooth(boothId);
+  return (booth && booth.label) || boothId;
+}
+
+// True if the organizer has already taken this booth
+function isPrereserved(boothId) {
+  return (SETTINGS.prereservedIds || []).includes(boothId);
+}
+
+// Full booth type name in the active language
+function boothTypeName(typeKey) {
+  const type = getBoothType(typeKey);
+  return type ? localized(type.name) : (typeKey || '');
+}
+
+// Work out the booth type key of a saved booking: first from its booth id,
+// then by matching the saved category name against the type names.
+function typeKeyForBooking(boothId, categoryName) {
+  const booth = findBooth(boothId);
+  if (booth && getBoothType(booth.type)) return booth.type;
+  const wanted = (categoryName || '').trim().toLowerCase();
+  if (!wanted) return null;
+  for (const key of Object.keys(SETTINGS.boothTypes)) {
+    const names = SETTINGS.boothTypes[key].name || {};
+    if (Object.values(names).some(n => (n || '').toLowerCase() === wanted)) return key;
+  }
+  return null;
+}
+
+// formatMoney() and parseMoney() are in shared.js
+
+// Short price text for the legend: "$350", "$1,000 / $1,500" or "Org use"
+function formatTypePrice(type) {
+  if (!type.reservable) return t('legend_org_use');
+  if (type.depositPrice === type.fullPrice) return formatMoney(type.fullPrice);
+  return `${formatMoney(type.depositPrice)} / ${formatMoney(type.fullPrice)}`;
+}
+
+// Longer price text for tooltips: "$1,000 deposit / $1,500 full"
+function formatTypePriceLong(type) {
+  if (!type.reservable) return t('legend_org_use');
+  if (type.depositPrice === type.fullPrice) return formatMoney(type.fullPrice);
+  return t('price_deposit_full')
+    .replace('{deposit}', formatMoney(type.depositPrice))
+    .replace('{full}', formatMoney(type.fullPrice));
+}
+
+// --- PRICE LEGEND ---
+// Builds one legend entry per booth type that is used on the map, from the
+// settings. The "Reserved/Sold" and "Selected" status entries stay in index.html.
+function renderLegend() {
+  const container = document.getElementById('legend-items');
+  if (!container) return;
+
+  container.querySelectorAll('[data-legend-type]').forEach(el => el.remove());
+  const statusItem = document.getElementById('legend-status-reserved');
+  mapDraw.legendItems(SETTINGS, currentLang, formatTypePrice, formatTypePriceLong).forEach(item => {
+    container.insertBefore(item, statusItem || null);
+  });
+}
+
+// --- EVENT DETAILS & VENUE ---
+// Fills the location section (address, map, directions, and the optional
+// event name, dates, venue name and contact) from the settings.
+// Empty settings are hidden.
+function renderEventInfo() {
+  const event = SETTINGS.event || {};
+  const venue = event.venue || {};
+  // settingText() turns any value into text, so a number or a missing
+  // setting can never break the page
+  const address = settingText(venue.address).trim();
+  const encodedAddress = encodeURIComponent(address).replace(/%20/g, '+');
+
+  // Address, map and direction links
+  const addressRow = document.getElementById('venue-address-row');
+  const addressEl = document.getElementById('venue-address');
+  const mapFrame = document.getElementById('venue-map');
+  const btnDirections = document.getElementById('btn-directions');
+  const btnOpenMaps = document.getElementById('btn-open-gmaps');
+  const mapWrapper = document.getElementById('venue-map-wrapper');
+  const linksRow = document.getElementById('venue-links');
+
+  if (addressEl) addressEl.textContent = address;
+  if (addressRow) addressRow.style.display = address ? 'flex' : 'none';
+  if (mapWrapper) mapWrapper.style.display = address ? 'block' : 'none';
+  if (linksRow) linksRow.style.display = address ? 'flex' : 'none';
+
+  if (address) {
+    const embedUrl = `https://maps.google.com/maps?q=${encodedAddress}&t=k&z=17&output=embed`;
+    // Only reload the map frame when the address actually changes
+    if (mapFrame && mapFrame.getAttribute('src') !== embedUrl) {
+      mapFrame.setAttribute('src', embedUrl);
+    }
+    if (btnDirections) {
+      btnDirections.href = `https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}`;
+    }
+    if (btnOpenMaps) {
+      const customUrl = settingText(venue.mapUrl).trim();
+      btnOpenMaps.href = /^https:\/\//i.test(customUrl) ? customUrl : `https://maps.google.com/maps?q=${encodedAddress}`;
     }
   }
 
-  const resCat = document.getElementById('lookup-res-category');
-  if (resCat && resCat.textContent) {
-    const currentText = resCat.textContent.trim();
-    const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-    let foundKey = null;
-    for (const key of catKeys) {
-      if (currentText === CONFIG.categories[key].name || currentText === TRANSLATIONS.hm[`cat_${key.toLowerCase()}`] || currentText === TRANSLATIONS.en[`cat_${key.toLowerCase()}`]) {
-        foundKey = key;
-        break;
-      }
-    }
-    if (foundKey) {
-      resCat.textContent = t(`cat_${foundKey.toLowerCase()}`);
-    }
+  // Optional details: each row shows only when its setting is filled in
+  setOptionalRow('event-name-row', 'event-name', localized(event.name));
+  setOptionalRow('venue-name-row', 'venue-name', settingText(venue.name));
+  setOptionalRow('event-dates-row', 'event-dates', formatEventDates(event.dates));
+
+  const contact = event.contact || {};
+  const contactValue = document.getElementById('event-contact');
+  if (contactValue) {
+    contactValue.innerHTML = '';
+    const parts = [];
+    const name = settingText(contact.name);
+    const email = settingText(contact.email);
+    const phone = settingText(contact.phone);
+    if (name) parts.push(document.createTextNode(name));
+    if (email) parts.push(makeLink(`mailto:${email}`, email));
+    if (phone) parts.push(makeLink(`tel:${phone.replace(/[^0-9+]/g, '')}`, phone));
+    parts.forEach((part, i) => {
+      if (i > 0) contactValue.appendChild(document.createTextNode(' · '));
+      contactValue.appendChild(part);
+    });
+    const contactRow = document.getElementById('event-contact-row');
+    if (contactRow) contactRow.style.display = parts.length ? 'flex' : 'none';
   }
 
-  const recCat = document.getElementById('rec-booth-category');
-  if (recCat && recCat.textContent) {
-    const currentText = recCat.textContent.trim();
-    const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-    let foundKey = null;
-    for (const key of catKeys) {
-      if (currentText === CONFIG.categories[key].name || currentText === TRANSLATIONS.hm[`cat_${key.toLowerCase()}`] || currentText === TRANSLATIONS.en[`cat_${key.toLowerCase()}`]) {
-        foundKey = key;
-        break;
-      }
-    }
-    if (foundKey) {
-      recCat.textContent = t(`cat_${foundKey.toLowerCase()}`);
-    }
+  const infoBlock = document.getElementById('event-info');
+  if (infoBlock) {
+    const anyShown = Array.from(infoBlock.children).some(row => row.style.display !== 'none');
+    infoBlock.style.display = anyShown ? 'flex' : 'none';
   }
+}
 
-  const recPayMode = document.getElementById('rec-pay-mode');
-  if (recPayMode && recPayMode.textContent) {
-    const currentText = recPayMode.textContent.trim();
-    if (currentText.startsWith("Deposit Paid") || currentText.startsWith("Them Ceev Lawm") || currentText.startsWith("Deposit Payment Only")) {
-      const match = currentText.match(/\d+/);
-      const priceStr = match ? match[0] : "";
-      recPayMode.textContent = t('status_deposit') + priceStr + ")";
-    } else if (currentText === "Fully Paid" || currentText === "Them Tag Nrho Lawm" || currentText === "Full Registration Fee") {
-      recPayMode.textContent = t('status_fully_paid');
-    }
-  }
+// A setting as text: missing -> "", numbers -> "12345"
+function settingText(value) {
+  return value === undefined || value === null ? '' : String(value);
+}
+
+// Show a row with a value, or hide the row when the value is empty
+function setOptionalRow(rowId, valueId, value) {
+  const row = document.getElementById(rowId);
+  const valueEl = document.getElementById(valueId);
+  if (valueEl) valueEl.textContent = value || '';
+  if (row) row.style.display = value ? 'flex' : 'none';
+}
+
+// Build a link element safely (text is never treated as HTML)
+function makeLink(href, text) {
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = text;
+  return link;
+}
+
+// Turn { start: "2027-06-05", end: "2027-06-06" } into readable text
+function formatEventDates(dates) {
+  if (!dates) return '';
+  return formatDateRange(dates, currentLang); // shared.js: numbers in Hmong
 }
 
 // --- DOM ELEMENTS ---
@@ -636,7 +604,6 @@ const elements = {
   priceFull: document.getElementById('price-full'),
   btnPayDeposit: document.getElementById('btn-pay-deposit'),
   btnPayFull: document.getElementById('btn-pay-full'),
-  btnTestBypass: document.getElementById('btn-test-bypass'),
   btnResetCache: document.getElementById('btn-reset-cache'),
   formBooking: document.getElementById('form-booking'),
   
@@ -671,472 +638,194 @@ const elements = {
 };
 
 // --- INITIALIZATION ---
+// startApp() loads the settings and bookings through the store (store.js),
+// then draws the page. Tests wait for window.appReady before checking things.
 document.addEventListener('DOMContentLoaded', () => {
-  window.loadReservationsPromise = loadReservations();
+  window.appReady = startApp();
+  window.loadReservationsPromise = window.appReady; // older name, kept for tests
+});
+
+async function startApp() {
+  try {
+    SETTINGS = await store.getSettings();
+  } catch (err) {
+    console.error("Could not load the event settings; using the built-in template.", err);
+    SETTINGS = deepCopy(window.HAI_DEFAULT_SETTINGS);
+  }
+
   setupEventListeners();
 
-  // Detect language-specific landing pages (e.g. hmong.html) to set default on load
-  const pagePath = window.location.pathname;
-  const isHmongPage = pagePath.endsWith('hmong.html') || pagePath.endsWith('hmong') || window.location.href.includes('hmong');
+  // Pick the starting language: ?lang= in the address, then the visitor's
+  // remembered choice, then English.
+  setLanguage(detectStartLanguage());
 
-  if (isHmongPage) {
-    currentLang = 'hm';
-  } else {
-    const savedLang = localStorage.getItem('hai_language_pref');
-    if (savedLang === 'en' || savedLang === 'hm') {
-      currentLang = savedLang;
-    } else {
-      currentLang = 'en';
-    }
-  }
-  setLanguage(currentLang);
+  showModeFeatures();
 
-  // Check URL query parameters to reveal Admin Dashboard button (Option A)
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('view') === CONFIG.adminPasscode) {
-    const btnAdmin = document.getElementById('btn-admin-dashboard');
-    if (btnAdmin) {
-      btnAdmin.style.display = 'block';
-    }
-  }
+  await loadReservations();
+
+  // An owner published new settings in another tab: redraw with them
+  store.onSettingsChanged(() => {
+    reloadSettings().catch(err => console.error("Could not load the new settings:", err));
+  });
 
   // Silent background refresh interval (every 15 seconds)
   setInterval(() => {
     loadReservations().catch(err => console.error("Silent refresh failed:", err));
   }, 15000);
-});
+}
 
-// Load saved bookings from localStorage
+// --- NEW SETTINGS (published on the admin page) ---
+// Load the settings again and redraw the map, legend and event details.
+// While a payment is processing nothing changes; the new settings are
+// loaded when it has finished (the booking keeps the price it started with).
+let settingsReloadWaiting = false;
+
+async function reloadSettings() {
+  if (checkoutInProgress) {
+    settingsReloadWaiting = true;
+    return;
+  }
+  settingsReloadWaiting = false;
+  SETTINGS = await store.getSettings();
+  if (selectedBooth) {
+    const booth = findBooth(selectedBooth.id);
+    selectedBooth = booth && getBoothType(booth.type) ? booth : null;
+  }
+  updateCheckoutPanel();
+  renderLegend();
+  renderEventInfo();
+  renderMap();
+}
+
+// --- DEMO / LIVE MODE FEATURES ---
+// Demo mode: show the DEMO banner (cannot be closed), the "Reset Map" button,
+// and label the "Admin sign-in" link in the footer as demo.
+// Live mode: no banner and no reset button. Admins sign in on admin.html.
+function showModeFeatures() {
+  const isDemo = store.mode === 'demo';
+  const btnReset = document.getElementById('btn-reset-cache');
+  const banner = document.getElementById('demo-banner');
+
+  if (banner) {
+    banner.hidden = !isDemo;
+    // The banner always shows both languages, whatever language is selected
+    document.getElementById('demo-banner-en').textContent = TRANSLATIONS.en.demo_banner_short;
+    document.getElementById('demo-banner-hm').textContent = TRANSLATIONS.hm.demo_banner_short;
+    document.getElementById('demo-banner-long-en').textContent = TRANSLATIONS.en.demo_banner;
+    document.getElementById('demo-banner-long-hm').textContent = TRANSLATIONS.hm.demo_banner;
+  }
+  if (btnReset) btnReset.style.display = isDemo ? '' : 'none';
+  if (!isDemo) return;
+
+  setTranslatedText(document.getElementById('link-admin-signin'), 'link_admin_signin_demo');
+
+  // Receipts, success messages and payment labels say clearly that this is a demo
+  const demoKeys = {
+    receipt_title: 'receipt_title_demo',
+    receipt_subtitle: 'receipt_subtitle_demo',
+    lookup_success_title: 'lookup_success_title_demo',
+    label_payment_method: 'label_payment_method_demo',
+    lookup_label_payment_method: 'lookup_label_payment_method_demo'
+  };
+  Object.keys(demoKeys).forEach(key => {
+    document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el => setTranslatedText(el, demoKeys[key]));
+  });
+}
+
+// --- BOOKINGS ---
+// Load all bookings from the store and redraw the map
 async function loadReservations() {
-  // Load cached reservations instantly first for offline availability
-  const cached = localStorage.getItem('hai_booth_bookings');
-  if (cached) {
-    localReservations = JSON.parse(cached);
-  } else {
-    localReservations = {};
-  }
-
-  // Fetch updated bookings from Supabase
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (isTestingMode) {
+  let bookings = [];
+  try {
+    bookings = await store.listBookings();
+  } catch (err) {
+    console.error("Could not load bookings:", err);
     return;
   }
 
-  try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings`, {
-      method: 'GET',
-      headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`
-      }
-    });
-    if (response.ok) {
-      const data = await response.json();
-      const dbReservations = {};
-      data.forEach(row => {
-        dbReservations[row.booth_id] = {
-          boothId: row.booth_id,
-          boothCategory: row.booth_category,
-          boothDimensions: row.booth_dimensions,
-          name: row.contact_name,
-          email: row.email,
-          phone: row.phone,
-          business: row.business_name,
-          pricePaid: row.price_paid,
-          payMode: row.payment_mode,
-          transactionId: row.transaction_id,
-          date: row.created_at ? new Date(row.created_at).toLocaleString() : ''
-        };
-      });
-      
-      // Merge Supabase entries with local cache (favoring database entries as source of truth)
-      localReservations = { ...localReservations, ...dbReservations };
-      localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
-      
-      // If currently selected booth was booked by someone else in the background, deselect it silently
-      if (selectedBooth && localReservations[selectedBooth.id]) {
-        selectedBooth = null;
-        updateCheckoutPanel();
-      }
+  // Cancelled bookings free their booth, so only active ones are shown as taken
+  const byBooth = {};
+  bookings.filter(b => b.status !== 'cancelled').forEach(b => { byBooth[b.boothId] = b; });
+  localReservations = byBooth;
 
-      // If admin panel modal is active, update the dashboard table too
-      const adminModal = document.getElementById('modal-admin-logbook');
-      if (adminModal && adminModal.classList.contains('active')) {
-        renderAdminTable();
-      }
-      
-      renderMap();
-    } else {
-      console.warn("Supabase fetch failed: ", response.statusText);
-    }
-  } catch (err) {
-    console.warn("Supabase connection offline or blocked. Operating in local/localStorage mode.", err);
-  }
-}
-
-// Background sync helper to save new bookings to Supabase
-async function saveBookingToSupabase(booking) {
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (isTestingMode) {
-    return;
-  }
-  try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings`, {
-      method: 'POST',
-      headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({
-        booth_id: booking.boothId,
-        booth_category: booking.boothCategory,
-        booth_dimensions: booking.boothDimensions,
-        contact_name: booking.name,
-        business_name: booking.business,
-        email: booking.email,
-        phone: booking.phone,
-        price_paid: booking.pricePaid,
-        payment_mode: booking.payMode,
-        transaction_id: booking.transactionId
-      })
-    });
-    if (!response.ok) {
-      console.warn("Supabase insert responded with error status:", response.status);
-    } else {
-      console.log("Successfully logged booking to Supabase.");
-    }
-  } catch (err) {
-    console.error("Failed to save booking to Supabase:", err);
-  }
-}
-
-// Reset cache helper
-elements.btnResetCache.addEventListener('click', () => {
-  if (confirm("Are you sure you want to reset all booking testing mock status? This clears all simulated bookings.")) {
-    localStorage.removeItem('hai_booth_bookings');
-    loadReservations();
+  // If currently selected booth was booked by someone else in the background,
+  // deselect it (but never in the middle of paying for it)
+  if (selectedBooth && localReservations[selectedBooth.id] && !checkoutInProgress) {
     selectedBooth = null;
     updateCheckoutPanel();
-    renderMap();
+  }
+
+  renderMap();
+}
+
+// Reset button: forget bookings kept in this browser (demo bookings, or the
+// live-mode offline copy) and reload them
+elements.btnResetCache.addEventListener('click', async () => {
+  if (confirm(t('confirm_reset_demo'))) {
+    await store.resetLocalBookings();
+    selectedBooth = null;
+    updateCheckoutPanel();
+    await loadReservations();
   }
 });
 
 // --- RENDER LAYOUT ENGINE ---
+// The map itself is drawn by map-draw.js (shared with the admin map
+// editor). This adds what the public page needs: clicking, the keyboard
+// and the tooltip on free booths.
 function renderMap() {
-  const svgNS = "http://www.w3.org/2000/svg";
-  
-  // Create the main SVG element
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${CONFIG.svgWidth} ${CONFIG.svgHeight}`);
-  svg.classList.add("layout-svg");
-  
-  // SVG width and height will occupy 100% of the canvas wrapper
-  svg.style.width = "100%";
-  svg.style.height = "100%";
-
-  // Define patterns (e.g. hatched pattern overlay for Reserved/Sold booths)
-  const defs = document.createElementNS(svgNS, "defs");
-  const pattern = document.createElementNS(svgNS, "pattern");
-  pattern.setAttribute("id", "hatched-pattern");
-  pattern.setAttribute("width", "10");
-  pattern.setAttribute("patternTransform", "rotate(45)");
-  pattern.setAttribute("height", "10");
-  pattern.setAttribute("patternUnits", "userSpaceOnUse");
-  
-  const patternLine = document.createElementNS(svgNS, "line");
-  patternLine.setAttribute("x1", "0");
-  patternLine.setAttribute("y1", "0");
-  patternLine.setAttribute("x2", "0");
-  patternLine.setAttribute("y2", "10");
-  patternLine.setAttribute("stroke", "rgba(71, 85, 105, 0.45)"); // Distinct dark slate diagonal lines
-  patternLine.setAttribute("stroke-width", "2.5");
-  
-  pattern.appendChild(patternLine);
-  defs.appendChild(pattern);
-  svg.appendChild(defs);
-
-  // Draw Landmarks (Walkways, Buildings, Tents, Gates)
-  drawLandmarks(svg, svgNS);
-
-  // Draw Booths
-  CONFIG.booths.forEach(booth => {
-    const catMeta = CONFIG.categories[booth.category];
-    const isBooked = localReservations[booth.id] ? true : false;
-    const isReserved = PRERESERVED_IDS.includes(booth.id);
-    const isInfo = booth.category === 'Info';
-    
-    // Group element for each booth
-    const g = document.createElementNS(svgNS, "g");
-    
-    // Rectangle
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", booth.x);
-    rect.setAttribute("y", booth.y);
-    rect.setAttribute("width", booth.w);
-    rect.setAttribute("height", booth.h);
-    rect.setAttribute("rx", "3");
-    rect.classList.add("svg-booth");
-
-    // Styling assignments based on status
-    if (isBooked || isReserved) {
-      // Keep original category color but disable it and apply diagonal striped overlay on top
-      rect.style.fill = `var(--color-booth-${booth.category.toLowerCase()})`;
-      rect.style.stroke = "#64748b";
-      rect.classList.add("disabled");
-      g.appendChild(rect);
-      
-      // overlay hatched pattern
-      const hatchOverlay = document.createElementNS(svgNS, "rect");
-      hatchOverlay.setAttribute("x", booth.x);
-      hatchOverlay.setAttribute("y", booth.y);
-      hatchOverlay.setAttribute("width", booth.w);
-      hatchOverlay.setAttribute("height", booth.h);
-      hatchOverlay.setAttribute("rx", "3");
-      hatchOverlay.style.fill = "url(#hatched-pattern)";
-      hatchOverlay.style.pointerEvents = "none";
-      g.appendChild(hatchOverlay);
-    } else if (isInfo) {
-      rect.style.fill = "var(--color-booth-info)";
-      rect.style.fillOpacity = "0.75";
-      rect.style.stroke = "#7c3aed";
-      rect.classList.add("disabled");
-      g.appendChild(rect);
-    } else {
-      // Available / interactive
-      rect.style.fill = `var(--color-booth-${booth.category.toLowerCase()})`;
-      rect.style.stroke = booth.category === 'General' ? "#64748b" : "rgba(0, 0, 0, 0.35)";
-      
-      if (selectedBooth && selectedBooth.id === booth.id) {
-        rect.style.stroke = "#d97706"; // Amber border for selection
-        rect.style.strokeWidth = "3px";
-        rect.style.filter = "drop-shadow(0 0 6px rgba(250, 204, 21, 0.4))";
-      }
-
-      // Click event
-      rect.addEventListener('click', () => handleBoothSelect(booth));
-      
-      // Hover events (Tooltip)
-      rect.addEventListener('mouseenter', (e) => showTooltip(e, booth));
-      rect.addEventListener('mousemove', (e) => moveTooltip(e));
-      rect.addEventListener('mouseleave', () => hideTooltip());
-
-      g.appendChild(rect);
-    }
-
-    // Number text overlay
-    const text = document.createElementNS(svgNS, "text");
-    text.setAttribute("x", booth.x + booth.w / 2);
-    text.setAttribute("y", booth.y + booth.h / 2 + 4);
-    text.setAttribute("text-anchor", "middle");
-    text.classList.add("svg-text");
-    
-    // Formatting ID text for South row 1 duplicates
-    let displayId = booth.id;
-    if (booth.id === "1-L" || booth.id === "1-R") displayId = "1";
-    text.textContent = displayId;
-    
-    // Style text color depending on category
-    if (isBooked || isReserved) {
-      text.style.fill = "#475569"; // slate-gray text for reserved
-      text.style.textDecoration = "line-through";
-    } else if (booth.category === "General") {
-      text.style.fill = "#0f172a"; // Dark slate text for white boxes
-    } else {
-      text.style.fill = "#0f172a"; // High contrast text
-    }
-
-    g.appendChild(text);
-    svg.appendChild(g);
+  const svg = mapDraw.createMapSvg(SETTINGS, {
+    lang: currentLang,
+    takenIds: Object.keys(localReservations),
+    selectedId: selectedBooth ? selectedBooth.id : null,
+    ariaLabel: (booth, boothType, status) => boothAriaLabel(booth, boothType, `booth_aria_${status}`),
+    onBooth: addBoothEvents
   });
-
-  // Clear container and inject SVG
   elements.canvasContainer.innerHTML = '';
   elements.canvasContainer.appendChild(svg);
   applyZoom();
+  mapDraw.fitTexts(svg); // tent and dumpster labels fit their boxes
 }
 
-// Draw static landmarks for visual placement mapping
-function drawLandmarks(svg, svgNS) {
-  // Helpers to draw rects with text labels
-  function drawBox(x, y, w, h, text, isDotted = false, labelRotation = 0) {
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", x);
-    rect.setAttribute("y", y);
-    rect.setAttribute("width", w);
-    rect.setAttribute("height", h);
-    rect.setAttribute("rx", "6");
-    rect.classList.add("svg-landmark");
-    if (isDotted) {
-      rect.style.strokeDasharray = "5,5";
-      rect.style.fill = "rgba(255,255,255,0.01)";
+// Click, keyboard and tooltip for a booth that can be booked
+function addBoothEvents(rect, booth, state) {
+  if (state !== 'free') return;
+  rect.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleBoothSelect(booth);
+      focusBooth(booth.id); // the map was redrawn; keep the keyboard focus
     }
-    svg.appendChild(rect);
+  });
+  rect.addEventListener('click', () => handleBoothSelect(booth));
+  rect.addEventListener('mouseenter', (e) => showTooltip(e, booth));
+  rect.addEventListener('mousemove', (e) => moveTooltip(e));
+  rect.addEventListener('mouseleave', () => hideTooltip());
+}
 
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x + w / 2);
-    textEl.setAttribute("y", y + h / 2 + 5);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.classList.add("svg-landmark-text");
-    textEl.textContent = text;
-    if (labelRotation !== 0) {
-      textEl.setAttribute("transform", `rotate(${labelRotation}, ${x + w / 2}, ${y + h / 2})`);
-    }
-    svg.appendChild(textEl);
-  }
+// Screen-reader text for a booth, e.g. "Booth 39, General Merchandise, $350, available"
+function boothAriaLabel(booth, boothType, statusKey) {
+  return t('booth_aria')
+    .replace('{booth}', boothLabel(booth.id))
+    .replace('{type}', localized(boothType.name))
+    .replace('{price}', formatTypePrice(boothType))
+    .replace('{status}', t(statusKey));
+}
 
-  // Helper to draw orange dumpsters from the PNG sheet
-  function drawDumpster(x, y, w, h) {
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", x);
-    rect.setAttribute("y", y);
-    rect.setAttribute("width", w);
-    rect.setAttribute("height", h);
-    rect.setAttribute("rx", "4");
-    rect.style.fill = "#ea580c"; // Vibrant Orange
-    rect.style.stroke = "#9a3412";
-    rect.style.strokeWidth = "2px";
-    svg.appendChild(rect);
-
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x + w / 2);
-    textEl.setAttribute("y", y + h / 2 + 4);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.style.fill = "#ffffff";
-    textEl.style.fontSize = "10px";
-    textEl.style.fontWeight = "800";
-    textEl.style.fontFamily = "var(--font-sans)";
-    textEl.textContent = t('landmark_dumpster');
-    svg.appendChild(textEl);
-  }
-
-  // Draw Central Tent
-  drawBox(546, 280, 70, 140, t('landmark_central_tent'));
-
-  // Draw Building
-  drawBox(225, 720, 70, 160, t('landmark_building'));
-
-  // Draw Office & Storage
-  drawBox(370, 780, 70, 50, t('landmark_office'));
-  drawBox(370, 840, 70, 50, t('landmark_storage'));
-
-  // Draw Pavilion
-  drawBox(470, 890, 100, 50, t('landmark_pavilion'));
-
-  // Draw Dumpsters (Orange boxes)
-  drawDumpster(780, 40, 65, 45);
-  drawDumpster(780, 640, 65, 45);
-
-  // Draw Fence (Right boundary line)
-  const fence = document.createElementNS(svgNS, "line");
-  fence.setAttribute("x1", "880");
-  fence.setAttribute("y1", "20");
-  fence.setAttribute("x2", "880");
-  fence.setAttribute("y2", "1000");
-  fence.setAttribute("stroke", "var(--text-muted)");
-  fence.setAttribute("stroke-width", "3");
-  fence.setAttribute("stroke-dasharray", "4,4");
-  svg.appendChild(fence);
-
-  const fenceText = document.createElementNS(svgNS, "text");
-  fenceText.setAttribute("x", "895");
-  fenceText.setAttribute("y", "460");
-  fenceText.classList.add("svg-landmark-text");
-  fenceText.style.fontSize = "14px";
-  fenceText.textContent = t('landmark_fence');
-  fenceText.setAttribute("transform", "rotate(90, 895, 460)");
-  svg.appendChild(fenceText);
-
-  // Draw Gate/Direction arrows (Vibrant blue matching PNG)
-  function drawArrow(x, y, text, isLeft = false) {
-    const arrowG = document.createElementNS(svgNS, "g");
-    
-    // Text label
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x);
-    textEl.setAttribute("y", y - 10);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.classList.add("svg-landmark-text");
-    textEl.style.fill = "#2563eb"; // Vibrant Blue
-    textEl.textContent = text;
-    arrowG.appendChild(textEl);
-    
-    // Arrow line
-    const line = document.createElementNS(svgNS, "line");
-    line.setAttribute("x1", x - 50);
-    line.setAttribute("y1", y + 10);
-    line.setAttribute("x2", x + 50);
-    line.setAttribute("y2", y + 10);
-    line.setAttribute("stroke", "#2563eb");
-    line.setAttribute("stroke-width", "3");
-    arrowG.appendChild(line);
-    
-    // Arrow tip
-    const poly = document.createElementNS(svgNS, "polygon");
-    if (isLeft) {
-      poly.setAttribute("points", `${x-55},${y+10} ${x-40},${y+3} ${x-40},${y+17}`);
-    } else {
-      poly.setAttribute("points", `${x+55},${y+10} ${x+40},${y+3} ${x+40},${y+17}`);
-    }
-    poly.setAttribute("fill", "#2563eb");
-    arrowG.appendChild(poly);
-    
-    svg.appendChild(arrowG);
-  }
-
-  drawArrow(130, 240, t('landmark_main_gate'), false);
-  drawArrow(130, 580, t('landmark_sports_field_arrow'), true);
-
-  // Directional Compass labels (Orange matching PNG)
-  function drawCompass(x, y, label) {
-    const tEl = document.createElementNS(svgNS, "text");
-    tEl.setAttribute("x", x);
-    tEl.setAttribute("y", y);
-    tEl.setAttribute("text-anchor", "middle");
-    tEl.classList.add("svg-landmark-text");
-    tEl.style.fontSize = "24px";
-    tEl.style.fontWeight = "900";
-    tEl.style.fill = "#ea580c"; // Solid Orange compass headings
-    tEl.textContent = label;
-    svg.appendChild(tEl);
-  }
-  
-  drawCompass(430, 25, t('compass_north'));
-  drawCompass(930, 320, t('compass_east')); // Right of fence
-  drawCompass(640, 990, t('compass_south'));
-  drawCompass(80, 380, t('compass_west')); // Moved WEST further left next to the entrance gate space
-
-  // Add (sport fields) underneath WEST compass heading
-  const westSub = document.createElementNS(svgNS, "text");
-  westSub.setAttribute("x", "80");
-  westSub.setAttribute("y", "405");
-  westSub.setAttribute("text-anchor", "middle");
-  westSub.classList.add("svg-landmark-text");
-  westSub.style.fontSize = "12px";
-  westSub.style.fontWeight = "700";
-  westSub.style.fill = "#ea580c";
-  westSub.textContent = t('compass_sport_fields');
-  svg.appendChild(westSub);
+// Put the keyboard focus back on a booth after the map is redrawn
+function focusBooth(boothId) {
+  const rect = elements.canvasContainer.querySelector(`[data-booth-id="${CSS.escape(boothId)}"]`);
+  if (rect && rect.focus) rect.focus();
 }
 
 // --- TOOLTIP INTERACTION ---
 function showTooltip(e, booth) {
-  const catMeta = CONFIG.categories[booth.category];
-  
-  let dispId = booth.id;
-  if (booth.id === "1-L" || booth.id === "1-R") dispId = "1";
-  elements.tipTitle.textContent = `Booth #${dispId}`;
-  
-  elements.tipDesc.textContent = `${t(`cat_${booth.category.toLowerCase()}`)} (${catMeta.size})`;
-  
-  // Show pricing options
-  if (catMeta.depositPrice === catMeta.fullPrice) {
-    elements.tipPrice.textContent = `$${catMeta.fullPrice}`;
-  } else {
-    elements.tipPrice.textContent = `$${catMeta.depositPrice} Dep / $${catMeta.fullPrice} Full`;
-  }
-  
+  const boothType = getBoothType(booth.type);
+
+  elements.tipTitle.textContent = `${t('tip_booth')}${boothLabel(booth.id)}`;
+  elements.tipDesc.textContent = `${boothTypeName(booth.type)} (${boothType.size})`;
+  elements.tipPrice.textContent = formatTypePriceLong(boothType);
+
   elements.tooltip.style.opacity = "1";
   moveTooltip(e);
 }
@@ -1168,12 +857,26 @@ function hideTooltip() {
 
 // --- SELECTION CONTROL ---
 function handleBoothSelect(booth) {
+  // While a payment is processing, the booth being paid for must not change
+  if (checkoutInProgress) return;
+  hideCheckoutMessage();
   selectedBooth = booth;
   // Reset payment option to deposit
   selectedPaymentMode = 'deposit';
   
   updateCheckoutPanel();
   renderMap(); // Redraw map to draw selection border
+  scrollCheckoutIntoView();
+}
+
+// On phones and tablets the checkout panel is below the map, so after a booth
+// is chosen, bring the form into view.
+function scrollCheckoutIntoView() {
+  if (!window.matchMedia || !window.matchMedia('(max-width: 1024px)').matches) return;
+  const panel = document.querySelector('.sidebar-checkout');
+  if (!panel || !panel.scrollIntoView) return;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  panel.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
 }
 
 function updateCheckoutPanel() {
@@ -1187,38 +890,20 @@ function updateCheckoutPanel() {
   elements.checkoutEmpty.style.display = "none";
   elements.checkoutActive.style.display = "flex";
 
-  // Reset payment method to paypal on booth change
-  selectedPaymentMethod = 'paypal';
-  const btnPayPaypal = document.getElementById('btn-pay-paypal');
-  const btnPayStripe = document.getElementById('btn-pay-stripe');
-  const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-  const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-  if (btnPayPaypal) btnPayPaypal.classList.add('active');
-  if (btnPayStripe) btnPayStripe.classList.remove('active');
-  if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-  if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-
-  // Clear Stripe form inputs
-  const inputStripeCard = document.getElementById('input-stripe-card');
-  const inputStripeExpiry = document.getElementById('input-stripe-expiry');
-  const inputStripeCvc = document.getElementById('input-stripe-cvc');
-  if (inputStripeCard) inputStripeCard.value = '';
-  if (inputStripeExpiry) inputStripeExpiry.value = '';
-  if (inputStripeCvc) inputStripeCvc.value = '';
-
-  const catMeta = CONFIG.categories[selectedBooth.category];
-  
-  let dispId = selectedBooth.id;
-  if (selectedBooth.id === "1-L" || selectedBooth.id === "1-R") dispId = "1";
+  const catMeta = getBoothType(selectedBooth.type);
+  const dispId = boothLabel(selectedBooth.id);
   elements.dispBoothId.textContent = `#${dispId}`;
-  
-  elements.dispBoothCategory.textContent = t(`cat_${selectedBooth.category.toLowerCase()}`);
-  elements.dispBoothCategory.className = `badge color-${selectedBooth.category.toLowerCase()}`;
+
+  elements.dispBoothCategory.textContent = boothTypeName(selectedBooth.type);
+  elements.dispBoothCategory.className = 'badge';
+  const badgeColor = mapDraw.typeColor(catMeta);
+  elements.dispBoothCategory.style.backgroundColor = badgeColor;
+  elements.dispBoothCategory.style.color = mapDraw.textColorFor(badgeColor);
   elements.dispBoothDimensions.textContent = catMeta.size;
 
   // Render prices in selector
-  elements.priceDeposit.textContent = `$${catMeta.depositPrice}`;
-  elements.priceFull.textContent = `$${catMeta.fullPrice}`;
+  elements.priceDeposit.textContent = formatMoney(catMeta.depositPrice);
+  elements.priceFull.textContent = formatMoney(catMeta.fullPrice);
 
   // If Deposit is equal to Full registration (e.g. General, Fruits)
   // we hide the dual selection options block and show a fixed amount info card
@@ -1227,7 +912,7 @@ function updateCheckoutPanel() {
     elements.paymentOptionsBlock.style.display = "none";
     if (fixedPriceBlock) {
       fixedPriceBlock.style.display = "flex";
-      document.getElementById("disp-fixed-price").textContent = `$${catMeta.fullPrice}`;
+      document.getElementById("disp-fixed-price").textContent = formatMoney(catMeta.fullPrice);
     }
     selectedPaymentMode = 'full'; // enforce full payment type
   } else {
@@ -1241,10 +926,11 @@ function updateCheckoutPanel() {
 
   // Load active price
   const currentPrice = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
-  const description = `Registration for Booth #${dispId} (${catMeta.name})`;
+  const description = `Registration for Booth #${dispId} (${catMeta.name.en})`;
 
-  // Render PayPal SDK Checkout buttons
-  renderPayPalButtons(currentPrice, description);
+  // Draw the payment buttons (demo buttons, or PayPal in live mode).
+  // Not while a payment is processing: redrawing would allow a second payment.
+  if (!checkoutInProgress) renderCheckoutPayment(currentPrice, description);
 }
 
 function updatePaymentOptionsUI() {
@@ -1259,17 +945,38 @@ function updatePaymentOptionsUI() {
 
 // --- EVENT HANDLERS ---
 function setupEventListeners() {
+  // The booking form is never sent anywhere directly (payment buttons save it),
+  // so pressing Enter must not reload the page.
+  elements.formBooking.addEventListener('submit', (e) => e.preventDefault());
+
+  // Escape closes the pop-up window that is open (same as its Close button)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const closeButtons = {
+      'modal-receipt': 'btn-close-receipt',
+      'modal-lookup': 'btn-lookup-close'
+    };
+    Object.keys(closeButtons).forEach(modalId => {
+      const modal = document.getElementById(modalId);
+      if (modal && modal.classList.contains('active')) {
+        document.getElementById(closeButtons[modalId]).click();
+      }
+    });
+  });
+
   // Language Switcher Toggle Click Event
   const btnLang = document.getElementById('btn-language-toggle');
   if (btnLang) {
     btnLang.addEventListener('click', () => {
       const nextLang = currentLang === 'en' ? 'hm' : 'en';
       setLanguage(nextLang);
+      updateLanguageInAddress(nextLang);
     });
   }
 
   // Payment Type button toggling
   elements.btnPayDeposit.addEventListener('click', () => {
+    if (checkoutInProgress) return;
     if (selectedPaymentMode !== 'deposit') {
       selectedPaymentMode = 'deposit';
       updatePaymentOptionsUI();
@@ -1278,144 +985,13 @@ function setupEventListeners() {
   });
 
   elements.btnPayFull.addEventListener('click', () => {
+    if (checkoutInProgress) return;
     if (selectedPaymentMode !== 'full') {
       selectedPaymentMode = 'full';
       updatePaymentOptionsUI();
       updateCheckoutPanel();
     }
   });
-
-  // Test Mode bypass registration
-  elements.btnTestBypass.addEventListener('click', () => {
-    const validation = validateForm();
-    if (validation.valid) {
-      const mockTxId = `MOCK-PAY-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
-      completeBooking(selectedPaymentMethod + ':' + mockTxId);
-    } else {
-      alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
-    }
-  });
-
-  // Stripe & PayPal selectors and handlers
-  const btnPayPaypal = document.getElementById('btn-pay-paypal');
-  const btnPayStripe = document.getElementById('btn-pay-stripe');
-  const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-  const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-
-  if (btnPayPaypal && btnPayStripe) {
-    btnPayPaypal.addEventListener('click', () => {
-      selectedPaymentMethod = 'paypal';
-      btnPayPaypal.classList.add('active');
-      btnPayStripe.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-    });
-
-    btnPayStripe.addEventListener('click', () => {
-      selectedPaymentMethod = 'stripe';
-      btnPayStripe.classList.add('active');
-      btnPayPaypal.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'none';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'block';
-    });
-  }
-
-  const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-  const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-  const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-  const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-
-  if (btnBalancePaypal && btnBalanceStripe) {
-    btnBalancePaypal.addEventListener('click', () => {
-      selectedBalancePaymentMethod = 'paypal';
-      btnBalancePaypal.classList.add('active');
-      btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-    });
-
-    btnBalanceStripe.addEventListener('click', () => {
-      selectedBalancePaymentMethod = 'stripe';
-      btnBalanceStripe.classList.add('active');
-      btnBalancePaypal.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'none';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'block';
-    });
-  }
-
-  // Stripe inputs auto-formatters
-  const formatCardInput = (e) => {
-    let value = e.target.value.replace(/\D/g, '');
-    let formatted = '';
-    for (let i = 0; i < value.length; i++) {
-      if (i > 0 && i % 4 === 0) formatted += ' ';
-      formatted += value[i];
-    }
-    e.target.value = formatted.substring(0, 19);
-  };
-  const inputStripeCard = document.getElementById('input-stripe-card');
-  if (inputStripeCard) inputStripeCard.addEventListener('input', formatCardInput);
-  const inputBalanceCard = document.getElementById('input-balance-card');
-  if (inputBalanceCard) inputBalanceCard.addEventListener('input', formatCardInput);
-
-  const formatExpiryInput = (e) => {
-    let value = e.target.value.replace(/\D/g, '');
-    let formatted = '';
-    if (value.length > 2) {
-      formatted = value.substring(0, 2) + '/' + value.substring(2, 4);
-    } else {
-      formatted = value;
-    }
-    e.target.value = formatted.substring(0, 5);
-  };
-  const inputStripeExpiry = document.getElementById('input-stripe-expiry');
-  if (inputStripeExpiry) inputStripeExpiry.addEventListener('input', formatExpiryInput);
-  const inputBalanceExpiry = document.getElementById('input-balance-expiry');
-  if (inputBalanceExpiry) inputBalanceExpiry.addEventListener('input', formatExpiryInput);
-
-  const formatCvcInput = (e) => {
-    e.target.value = e.target.value.replace(/\D/g, '').substring(0, 4);
-  };
-  const inputStripeCvc = document.getElementById('input-stripe-cvc');
-  if (inputStripeCvc) inputStripeCvc.addEventListener('input', formatCvcInput);
-  const inputBalanceCvc = document.getElementById('input-balance-cvc');
-  if (inputBalanceCvc) inputBalanceCvc.addEventListener('input', formatCvcInput);
-
-  // Stripe Checkout Pay button handler
-  const btnStripePay = document.getElementById('btn-stripe-pay');
-  if (btnStripePay) {
-    btnStripePay.addEventListener('click', () => {
-      const contactValidation = validateForm();
-      if (!contactValidation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + contactValidation.errors.join("\n- "));
-        return;
-      }
-      
-      const cardVal = document.getElementById('input-stripe-card').value;
-      const expiryVal = document.getElementById('input-stripe-expiry').value;
-      const cvcVal = document.getElementById('input-stripe-cvc').value;
-      
-      const cardValidation = validateStripeCard(cardVal, expiryVal, cvcVal);
-      if (!cardValidation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + cardValidation.errors.join("\n- "));
-        return;
-      }
-      
-      btnStripePay.disabled = true;
-      const textEl = document.getElementById('stripe-pay-btn-text');
-      if (textEl) textEl.innerHTML = '<span class="spinner"></span> Processing...';
-      
-      setTimeout(() => {
-        btnStripePay.disabled = false;
-        if (textEl) textEl.textContent = t('btn_pay_stripe');
-        
-        const randomHex = Math.random().toString(36).substring(2, 11).toUpperCase();
-        const stripeTxId = `stripe:ch_${randomHex}`;
-        
-        completeBooking(stripeTxId);
-      }, 1500);
-    });
-  }
 
   // Receipt printing
   elements.btnPrintReceipt.addEventListener('click', () => {
@@ -1528,50 +1104,6 @@ function setupEventListeners() {
     });
   }
 
-  // --- ADMIN LOGBOOK EVENTS ---
-  const btnAdminOpen = document.getElementById('btn-admin-dashboard');
-  const btnAdminClose = document.getElementById('btn-admin-close');
-  const btnAdminCloseX = document.getElementById('btn-admin-close-x');
-  const modalAdmin = document.getElementById('modal-admin-logbook');
-  const adminSearch = document.getElementById('admin-search-input');
-  const btnAdminExport = document.getElementById('btn-admin-export');
-  const btnAdminPrint = document.getElementById('btn-admin-print');
-
-  if (btnAdminOpen) {
-    btnAdminOpen.addEventListener('click', () => {
-      // Re-load reservations to get fresh database changes from Supabase
-      loadReservations();
-      renderAdminTable();
-      if (modalAdmin) modalAdmin.classList.add('active');
-    });
-  }
-
-  const closeAdmin = () => {
-    if (modalAdmin) modalAdmin.classList.remove('active');
-    if (adminSearch) adminSearch.value = '';
-  };
-
-  if (btnAdminClose) btnAdminClose.addEventListener('click', closeAdmin);
-  if (btnAdminCloseX) btnAdminCloseX.addEventListener('click', closeAdmin);
-
-  if (adminSearch) {
-    adminSearch.addEventListener('input', (e) => {
-      renderAdminTable(e.target.value);
-    });
-  }
-
-  if (btnAdminExport) {
-    btnAdminExport.addEventListener('click', () => {
-      exportCSV();
-    });
-  }
-
-  if (btnAdminPrint) {
-    btnAdminPrint.addEventListener('click', () => {
-      window.print();
-    });
-  }
-
   // --- RESERVATION LOOKUP EVENTS ---
   const linkLookup = document.getElementById('link-lookup-booking');
   const modalLookup = document.getElementById('modal-lookup');
@@ -1645,8 +1177,8 @@ function setupEventListeners() {
 function applyZoom() {
   const svgElement = elements.canvasContainer.querySelector('svg');
   if (svgElement) {
-    const zoomWidth = CONFIG.svgWidth * currentZoom;
-    const zoomHeight = CONFIG.svgHeight * currentZoom;
+    const zoomWidth = SETTINGS.map.width * currentZoom;
+    const zoomHeight = SETTINGS.map.height * currentZoom;
     
     elements.canvasContainer.style.width = `${zoomWidth}px`;
     elements.canvasContainer.style.height = `${zoomHeight}px`;
@@ -1690,118 +1222,179 @@ function validateForm() {
   return { valid: true };
 }
 
-// Stripe card details validation
-function validateStripeCard(cardNumber, expiry, cvc) {
-  const cleanCard = cardNumber.replace(/\s+/g, '');
-  const cleanExpiry = expiry.trim();
-  const cleanCvc = cvc.trim();
-
-  const errors = [];
-  if (!/^\d{16}$/.test(cleanCard)) {
-    errors.push(t('error_card_invalid'));
-  }
-  
-  if (!/^\d{2}\/\d{2}$/.test(cleanExpiry)) {
-    errors.push(t('error_expiry_invalid'));
-  } else {
-    const mm = parseInt(cleanExpiry.substring(0, 2), 10);
-    if (mm < 1 || mm > 12) {
-      errors.push(t('error_expiry_invalid'));
-    }
-  }
-
-  if (!/^\d{3,4}$/.test(cleanCvc)) {
-    errors.push(t('error_cvc_invalid'));
-  }
-
-  return {
-    valid: errors.length === 0,
-    errors: errors
-  };
-}
-
-// Render dynamic PayPal button
-function renderPayPalButtons(price, description) {
-  const container = document.getElementById("paypal-button-container");
-  container.innerHTML = ""; // Clear existing script output
-
-  // Check if SDK has loaded
-  if (typeof paypal === 'undefined') {
-    container.innerHTML = "<p style='color: var(--color-warning); font-size: 0.85rem;'>PayPal SDK failed to load. Please check your internet connection or use Test Mode.</p>";
-    return;
-  }
-
-  paypal.Buttons({
-    style: {
-      layout: 'vertical',
-      color:  'gold',
-      shape:  'rect',
-      label:  'paypal'
-    },
-    // Form verification before payment popup opens
-    onClick: function(data, actions) {
+// --- PAYMENT BUTTONS ---
+// Ask payments.js to draw the checkout payment buttons. The form is checked
+// before any payment starts; a successful payment saves the booking.
+function renderCheckoutPayment(price, description) {
+  payments.renderPaymentOptions(document.getElementById('payment-container'), {
+    amount: price,
+    amountText: formatMoney(price),
+    description: description,
+    translate: t,
+    validate: () => {
       const validation = validateForm();
       if (!validation.valid) {
         alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
-        return actions.reject();
-      } else {
-        return actions.resolve();
       }
+      return validation.valid;
     },
-    createOrder: function(data, actions) {
-      return actions.order.create({
-        purchase_units: [{
-          amount: {
-            value: price.toString(),
-            currency_code: 'USD'
-          },
-          description: description
-        }]
-      });
-    },
-    onApprove: function(data, actions) {
-      return actions.order.capture().then(function(details) {
-        // Successful payment captures
-        completeBooking('paypal:' + details.id);
-      });
-    },
-    onCancel: function(data) {
-      console.log("User cancelled PayPal checkout flow.");
-    },
-    onError: function(err) {
-      console.error("PayPal integration error: ", err);
-      alert(t('alert_paypal_error'));
+    onStart: startCheckoutPayment,
+    onPaid: (transactionId, checkout) => completeBooking(transactionId, checkout),
+    onCancel: () => endCheckoutPayment()
+  });
+}
+
+// Called when a payment begins: remember exactly what is being bought (booth,
+// payment mode, amount, contact details) and lock the booth selection, so
+// clicking another booth or the background refresh cannot change it.
+// Returns false (and shows a message) if the booth is no longer free.
+function startCheckoutPayment() {
+  if (!selectedBooth) return false;
+  if (localReservations[selectedBooth.id] || isPrereserved(selectedBooth.id)) {
+    showBoothTakenMessage(selectedBooth.id);
+    return false;
+  }
+  const type = getBoothType(selectedBooth.type);
+  const payMode = selectedPaymentMode;
+  checkoutInProgress = {
+    booth: selectedBooth,
+    type: type,
+    payMode: payMode,
+    amount: payMode === 'deposit' ? type.depositPrice : type.fullPrice,
+    contact: {
+      name: elements.inputName.value.trim(),
+      email: elements.inputEmail.value.trim(),
+      phone: elements.inputPhone.value.trim(),
+      business: elements.inputBusiness.value.trim()
     }
-  }).render('#paypal-button-container');
+  };
+  document.body.classList.add('payment-processing');
+  return checkoutInProgress;
+}
+
+// Unlock the booth selection after a payment finished or was abandoned
+function endCheckoutPayment() {
+  checkoutInProgress = null;
+  document.body.classList.remove('payment-processing');
+  if (settingsReloadWaiting) reloadSettings().catch(err => console.error("Could not load the new settings:", err));
+}
+
+// --- CHECKOUT MESSAGES ---
+// A message box at the top of the checkout panel (read out by screen readers)
+function showCheckoutMessage(text) {
+  const box = document.getElementById('checkout-message');
+  if (!box) return;
+  box.textContent = text;
+  box.hidden = false;
+}
+
+function hideCheckoutMessage() {
+  const box = document.getElementById('checkout-message');
+  if (box) box.hidden = true;
+}
+
+// "Booth #X was just reserved by someone else" in the active language
+function showBoothTakenMessage(boothId) {
+  showCheckoutMessage(t('alert_booth_taken').replace('{booth}', boothLabel(boothId)));
+}
+
+// Draw the payment buttons for paying a remaining balance (lookup window)
+function renderBalancePayment(booking, balanceDue) {
+  payments.renderPaymentOptions(document.getElementById('balance-payment-container'), {
+    amount: balanceDue,
+    amountText: formatMoney(balanceDue),
+    description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`,
+    translate: t,
+    idSuffix: '-balance',
+    // The booking and amount are fixed when the buttons are drawn
+    onStart: () => {
+      balanceInProgress = true;
+      return { booking: Object.assign({}, booking), balanceDue: balanceDue };
+    },
+    onPaid: (transactionId, paid) => completeBalancePayment(paid.booking, paid.balanceDue, transactionId),
+    onCancel: () => { balanceInProgress = false; }
+  });
+}
+
+// --- PAYMENT RECORDS ---
+// One payment for the store from an online payment's transaction id, e.g.
+// { amount: 1000, method: 'card', demo: true, txId: 'demo-card:DEMO-...' }
+function paymentFor(amount, transactionId) {
+  return Object.assign({ amount: amount, txId: transactionId }, store.paymentFromTxId(transactionId));
+}
+
+// --- PAYMENT MODE LABELS ---
+// Bookings store the payment mode as English text ("Deposit Payment Only" or
+// "Full Registration Fee"). This returns the translation key to display it.
+function payModeKey(payMode) {
+  if (payMode === "Deposit Payment Only") return 'lookup_status_deposit';
+  if (payMode === "Full Registration Fee") return 'lookup_status_paid';
+  return null;
+}
+
+// Set an element's text from a translation key and remember the key, so
+// setLanguage() re-translates it when the language changes.
+function setTranslatedText(el, key) {
+  if (!el) return;
+  if (key) {
+    el.setAttribute('data-i18n', key);
+    el.textContent = t(key);
+  } else {
+    el.removeAttribute('data-i18n');
+  }
 }
 
 // --- BOOKING COMPLETION & RECEIPT GENERATOR ---
-function completeBooking(transactionId) {
-  const catMeta = CONFIG.categories[selectedBooth.category];
-  const pricePaid = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
-  const payModeLabel = selectedPaymentMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
+// Saves the booking through the store, then shows the receipt.
+// `checkout` is the snapshot taken when the payment started, so the booking
+// is always for the booth and amount that were actually paid.
+async function completeBooking(transactionId, checkout) {
+  if (!checkout) {
+    console.error("Payment finished without checkout details; nothing saved.", transactionId);
+    showCheckoutMessage(t('alert_booking_failed'));
+    endCheckoutPayment();
+    return;
+  }
+  const booth = checkout.booth;
+  const catMeta = checkout.type;
 
-  // Create booking object
+  // Create booking object. The prices of the booth type are saved with the
+  // booking, so a later price change does not change what this vendor owes.
+  // The store works out pricePaid, payMode and transactionId from `payments`.
   const booking = {
-    boothId: selectedBooth.id,
-    boothCategory: catMeta.name,
+    boothId: booth.id,
+    boothType: booth.type,
+    boothCategory: catMeta.name.en, // saved in English so records stay consistent
     boothDimensions: catMeta.size,
-    name: elements.inputName.value.trim(),
-    email: elements.inputEmail.value.trim(),
-    phone: elements.inputPhone.value.trim(),
-    business: elements.inputBusiness.value.trim(),
-    pricePaid: `$${pricePaid}`,
-    payMode: payModeLabel,
-    transactionId: transactionId,
-    date: new Date().toLocaleString()
+    fullPrice: catMeta.fullPrice,
+    depositPrice: catMeta.depositPrice,
+    name: checkout.contact.name,
+    email: checkout.contact.email,
+    phone: checkout.contact.phone,
+    business: checkout.contact.business,
+    payments: [paymentFor(checkout.amount, transactionId)]
   };
 
-  // Save in local storage
-  localReservations[selectedBooth.id] = booking;
-  localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
-
-  // Sync with Supabase centralized database in background
-  saveBookingToSupabase(booking);
+  // Save through the store (browser storage in demo mode, database in live mode)
+  let saved;
+  try {
+    saved = await store.addBooking(booking);
+  } catch (err) {
+    console.error("Could not save the booking:", err);
+    endCheckoutPayment();
+    selectedBooth = null;
+    updateCheckoutPanel();
+    if (err.code === 'booth_taken') {
+      showBoothTakenMessage(booth.id);
+    } else {
+      showCheckoutMessage(t('alert_booking_failed'));
+    }
+    await loadReservations();
+    return;
+  }
+  endCheckoutPayment();
+  localReservations[saved.boothId] = saved;
+  renderMap();
 
   // Populate Receipt fields
   elements.recBusiness.textContent = booking.business;
@@ -1809,17 +1402,18 @@ function completeBooking(transactionId) {
   elements.recEmail.textContent = booking.email;
   elements.recPhone.textContent = booking.phone;
   
-  let dispId = selectedBooth.id;
-  if (selectedBooth.id === "1-L" || selectedBooth.id === "1-R") dispId = "1";
-  elements.recBoothId.textContent = `#${dispId}`;
-  
-  elements.recBoothCategory.textContent = booking.boothCategory;
-  elements.recBoothDimensions.textContent = booking.boothDimensions;
-  elements.recPayMode.textContent = booking.payMode;
-  elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
-  elements.recTransactionId.textContent = booking.transactionId.replace(/^(paypal:|stripe:)/, '');
-  elements.recDate.textContent = booking.date;
-  elements.recTotalPaid.textContent = booking.pricePaid;
+  elements.recBoothId.textContent = `#${boothLabel(booth.id)}`;
+
+  // Booth type and payment mode are re-translated when the language changes
+  elements.recBoothCategory.setAttribute('data-type-key', booth.type);
+  elements.recBoothCategory.textContent = boothTypeName(booth.type);
+  elements.recBoothDimensions.textContent = saved.boothDimensions;
+  setTranslatedText(elements.recPayMode, payModeKey(saved.payMode));
+  elements.recPaymentMethod.setAttribute('data-txid-method', saved.transactionId);
+  elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(saved.transactionId);
+  elements.recTransactionId.textContent = payments.displayTxId(saved.transactionId);
+  elements.recDate.textContent = saved.date;
+  elements.recTotalPaid.textContent = formatMoney(checkout.amount);
 
   // Clear form fields
   elements.formBooking.reset();
@@ -1828,140 +1422,9 @@ function completeBooking(transactionId) {
   elements.modalReceipt.classList.add('active');
 }
 
-// --- ADMIN LOGBOOK RENDERER & BOOKKEEPING HELPERS (Option A) ---
-// TODO/Reminder: Migrate this to Supabase Auth (Option B) for production and remove query param key!
-function renderAdminTable(searchQuery = '') {
-  const tbody = document.getElementById('admin-table-body');
-  const emptyState = document.getElementById('admin-table-empty-state');
-  const countEl = document.getElementById('admin-stat-count');
-  const revenueEl = document.getElementById('admin-stat-revenue');
-  
-  if (!tbody) return;
-
-  const query = searchQuery.toLowerCase().trim();
-  
-  // Filter active reservations matching search term
-  const bookings = Object.values(localReservations).filter(b => {
-    if (!query) return true;
-    return (
-      (b.boothId && b.boothId.toLowerCase().includes(query)) ||
-      (b.business && b.business.toLowerCase().includes(query)) ||
-      (b.name && b.name.toLowerCase().includes(query)) ||
-      (b.email && b.email.toLowerCase().includes(query)) ||
-      (b.transactionId && b.transactionId.toLowerCase().includes(query))
-    );
-  });
-
-  // Sort reservations by booth ID (numerical priority)
-  bookings.sort((a, b) => {
-    const aNum = parseInt(a.boothId.replace(/[^0-9]/g, '')) || 999;
-    const bNum = parseInt(b.boothId.replace(/[^0-9]/g, '')) || 999;
-    return aNum - bNum;
-  });
-
-  // Calculate statistics
-  let totalRevenue = 0;
-  bookings.forEach(b => {
-    const priceStr = b.pricePaid ? b.pricePaid.replace(/[^0-9.]/g, '') : '0';
-    totalRevenue += parseFloat(priceStr) || 0;
-  });
-
-  // Update Stats UI elements
-  if (countEl) countEl.textContent = bookings.length;
-  if (revenueEl) {
-    revenueEl.textContent = `$${totalRevenue.toLocaleString(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    })}`;
-  }
-
-  // Populate Table Body Rows
-  tbody.innerHTML = '';
-  if (bookings.length === 0) {
-    if (emptyState) emptyState.style.display = 'block';
-  } else {
-    if (emptyState) emptyState.style.display = 'none';
-    bookings.forEach(b => {
-      const tr = document.createElement('tr');
-      let dispId = b.boothId;
-      if (b.boothId === "1-L" || b.boothId === "1-R") dispId = "1";
-      
-      let payModeTranslated = b.payMode || '';
-      if (b.payMode === "Deposit Payment Only") {
-        payModeTranslated = t('payment_option_deposit');
-      } else if (b.payMode === "Full Registration Fee") {
-        payModeTranslated = t('payment_fixed_full');
-      }
-
-      const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
-      const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
-
-      tr.innerHTML = `
-        <td style="font-weight: 700; color: var(--color-booth-selected);">#${dispId}</td>
-        <td style="font-weight: 600; color: #ffffff;">${escapeHtml(b.business)}</td>
-        <td>${escapeHtml(b.name)}</td>
-        <td><a href="mailto:${escapeHtml(b.email)}" style="color: #60a5fa; text-decoration: none;">${escapeHtml(b.email)}</a></td>
-        <td><a href="tel:${escapeHtml(b.phone)}" style="color: var(--text-secondary); text-decoration: none;">${escapeHtml(b.phone)}</a></td>
-        <td style="font-weight: 700; color: #10b981;">${escapeHtml(b.pricePaid)}</td>
-        <td style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(payModeTranslated)}</td>
-        <td style="font-size: 0.8rem; font-weight: 600; color: #60a5fa;">${escapeHtml(payMethodVal)}</td>
-        <td style="font-size: 0.8rem;">${escapeHtml(b.date)}</td>
-        <td style="font-family: monospace; font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(cleanTxId)}</td>
-      `;
-      tbody.appendChild(tr);
-    });
-  }
-}
-
-// Generate CSV string and trigger browser file download (Excel spreadsheet format)
-function exportCSV() {
-  const headers = ["Booth #", "Business / Vendor", "Contact Name", "Email", "Phone", "Price Paid", "Payment Mode", "Payment Method", "Date", "Transaction ID"];
-  const csvRows = [headers.join(",")];
-  
-  // Sort by booth ID numerically before exporting
-  const sortedBookings = Object.values(localReservations).sort((a, b) => {
-    const aNum = parseInt(a.boothId.replace(/[^0-9]/g, '')) || 999;
-    const bNum = parseInt(b.boothId.replace(/[^0-9]/g, '')) || 999;
-    return aNum - bNum;
-  });
-
-  sortedBookings.forEach(b => {
-    let dispId = b.boothId;
-    if (b.boothId === "1-L" || b.boothId === "1-R") dispId = "1";
-    
-    const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
-    const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
-
-    const row = [
-      `"${dispId}"`,
-      `"${(b.business || '').replace(/"/g, '""')}"`,
-      `"${(b.name || '').replace(/"/g, '""')}"`,
-      `"${(b.email || '').replace(/"/g, '""')}"`,
-      `"${(b.phone || '').replace(/"/g, '""')}"`,
-      `"${(b.pricePaid || '').replace(/"/g, '""')}"`,
-      `"${(b.payMode || '').replace(/"/g, '""')}"`,
-      `"${payMethodVal}"`,
-      `"${(b.date || '').replace(/"/g, '""')}"`,
-      `"${cleanTxId.replace(/"/g, '""')}"`
-    ];
-    csvRows.push(row.join(","));
-  });
-  
-  const csvContent = csvRows.join("\n");
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  
-  const link = document.createElement("a");
-  link.setAttribute("href", url);
-  link.setAttribute("download", `hai_vendor_reservations_${new Date().toISOString().slice(0, 10)}.csv`);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-}
-
 // --- RESERVATION LOOKUP & BALANCE PAYMENT FLOW ---
 async function performLookup(email, transactionId, name, phone) {
+  if (balanceInProgress) return; // wait for the running balance payment
   const loading = document.getElementById('lookup-loading');
   const errorAlert = document.getElementById('lookup-error');
   const resultsDiv = document.getElementById('lookup-results');
@@ -1975,252 +1438,86 @@ async function performLookup(email, transactionId, name, phone) {
   if (successAlert) successAlert.style.display = 'none';
   if (form) form.style.display = 'none';
 
-  try {
-    let queryUrl = `${CONFIG.supabaseUrl}/rest/v1/bookings?email=ilike.${encodeURIComponent(email)}`;
-    if (transactionId) {
-      queryUrl += `&transaction_id=ilike.*${encodeURIComponent(transactionId)}*`;
-    } else {
-      queryUrl += `&contact_name=ilike.*${encodeURIComponent(name)}*&phone=ilike.*${encodeURIComponent(phone)}*`;
-    }
-
-    const response = await fetch(queryUrl, {
-      method: 'GET',
-      headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`
-      }
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      if (loading) loading.style.display = 'none';
-
-      if (data.length === 0) {
-        if (errorAlert) {
-          errorAlert.textContent = t('lookup_error');
-          errorAlert.style.display = 'block';
-        }
-        if (form) form.style.display = 'flex';
-        return;
-      }
-
-      // Found active reservation entry
-      const row = data[0];
-      if (resultsDiv) resultsDiv.style.display = 'flex';
-      displayLookupResults(row);
-    } else {
-      if (loading) loading.style.display = 'none';
-      if (errorAlert) {
-        errorAlert.textContent = `❌ Database query failed: ${response.statusText}`;
-        errorAlert.style.display = 'block';
-      }
-      if (form) form.style.display = 'flex';
-    }
-  } catch (err) {
+  const showError = (message) => {
     if (loading) loading.style.display = 'none';
-    
-    // Offline lookup fallback from local cache
-    let foundRow = null;
-    const bookingsList = Object.values(localReservations);
-    if (transactionId) {
-      foundRow = bookingsList.find(b => 
-        b.email.toLowerCase() === email.toLowerCase() && 
-        b.transactionId.toLowerCase().includes(transactionId.toLowerCase())
-      );
-    } else {
-      foundRow = bookingsList.find(b => 
-        b.email.toLowerCase() === email.toLowerCase() && 
-        b.name.toLowerCase().includes(name.toLowerCase()) && 
-        b.phone.toLowerCase().includes(phone.toLowerCase())
-      );
+    if (errorAlert) {
+      errorAlert.textContent = message;
+      errorAlert.style.display = 'block';
     }
+    if (form) form.style.display = 'flex';
+  };
 
-    if (foundRow) {
-      const mockRow = {
-        booth_id: foundRow.boothId,
-        booth_category: foundRow.boothCategory,
-        booth_dimensions: foundRow.boothDimensions,
-        contact_name: foundRow.name,
-        business_name: foundRow.business,
-        email: foundRow.email,
-        phone: foundRow.phone,
-        price_paid: foundRow.pricePaid,
-        payment_mode: foundRow.payMode,
-        transaction_id: foundRow.transactionId
-      };
-      
-      if (resultsDiv) resultsDiv.style.display = 'flex';
-      displayLookupResults(mockRow);
-    } else {
-      if (errorAlert) {
-        errorAlert.textContent = t('lookup_error');
-        errorAlert.style.display = 'block';
-      }
-      if (form) form.style.display = 'flex';
-    }
-    console.error("Supabase lookup failed: ", err);
+  let booking = null;
+  try {
+    const query = transactionId ? { email, transactionId } : { email, name, phone };
+    booking = await store.findBooking(query);
+  } catch (err) {
+    console.error("Reservation lookup failed: ", err);
+    showError(t('lookup_db_error'));
+    return;
   }
+
+  if (!booking) {
+    showError(t('lookup_error'));
+    return;
+  }
+
+  // Found active reservation entry
+  if (loading) loading.style.display = 'none';
+  if (resultsDiv) resultsDiv.style.display = 'flex';
+  displayLookupResults(booking);
 }
 
-function displayLookupResults(row) {
+function displayLookupResults(found) {
+  // Make sure amountPaid and balanceDue are filled in (older records)
+  const booking = store.normalizeBooking(found, SETTINGS);
   const balanceSection = document.getElementById('lookup-balance-due-section');
   const statusBadge = document.getElementById('lookup-res-status');
 
-  // Map row parameters to lookup results UI
-  document.getElementById('lookup-res-business').textContent = row.business_name || '--';
-  document.getElementById('lookup-res-name').textContent = row.contact_name || '--';
+  // Show the booking details
+  document.getElementById('lookup-res-business').textContent = booking.business || '--';
+  document.getElementById('lookup-res-name').textContent = booking.name || '--';
   
-  let dispId = row.booth_id;
-  if (row.booth_id === "1-L" || row.booth_id === "1-R") dispId = "1";
-  document.getElementById('lookup-res-booth').textContent = `#${dispId}`;
-  
-  let catTextTranslated = row.booth_category || '--';
-  const catKeys = ['General', 'Food', 'Boba', 'Fruits', 'Info', 'Reserved'];
-  for (const key of catKeys) {
-    if (catTextTranslated === CONFIG.categories[key].name) {
-      catTextTranslated = t(`cat_${key.toLowerCase()}`);
-      break;
-    }
-  }
-  document.getElementById('lookup-res-category').textContent = catTextTranslated;
-  document.getElementById('lookup-res-paid').textContent = row.price_paid || '--';
+  document.getElementById('lookup-res-booth').textContent = `#${boothLabel(booking.boothId)}`;
 
-  // Check reservation payment status
-  if (row.payment_mode === "Full Registration Fee") {
-    statusBadge.textContent = t('lookup_status_paid');
+  // Show the booth type in the active language (re-translated on language change)
+  const resCategory = document.getElementById('lookup-res-category');
+  const typeKey = typeKeyForBooking(booking.boothId, booking.boothCategory);
+  if (typeKey) {
+    resCategory.setAttribute('data-type-key', typeKey);
+    resCategory.textContent = boothTypeName(typeKey);
+  } else {
+    resCategory.removeAttribute('data-type-key');
+    resCategory.textContent = booking.boothCategory || '--';
+  }
+  document.getElementById('lookup-res-paid').textContent = formatMoney(booking.amountPaid);
+
+  // Check reservation payment status (balanceDue comes from the store)
+  const balanceDue = booking.balanceDue;
+  if (balanceDue <= 0) {
+    setTranslatedText(statusBadge, 'lookup_status_paid');
     statusBadge.style.background = "rgba(16, 185, 129, 0.15)";
     statusBadge.style.color = "#10b981";
     if (balanceSection) balanceSection.style.display = 'none';
   } else {
-    // Balance due details lookup & calculation
-    const booth = CONFIG.booths.find(b => b.id === row.booth_id);
-    const catMeta = booth ? CONFIG.categories[booth.category] : null;
-    const fullPrice = catMeta ? catMeta.fullPrice : 0;
-    const paidAmount = parseFloat(row.price_paid.replace('$', '')) || 0;
-    const balanceDue = Math.max(0, fullPrice - paidAmount);
-
-    statusBadge.textContent = t('lookup_status_deposit');
+    setTranslatedText(statusBadge, 'lookup_status_deposit');
     statusBadge.style.background = "rgba(245, 158, 11, 0.15)";
     statusBadge.style.color = "#f59e0b";
 
     if (balanceDue > 0) {
-      document.getElementById('lookup-balance-amount').textContent = `$${balanceDue}`;
+      document.getElementById('lookup-balance-amount').textContent = formatMoney(balanceDue);
       if (balanceSection) balanceSection.style.display = 'flex';
 
-      // Render PayPal button for remaining balance amount
-      renderPayPalBalanceButton(row, balanceDue);
-
-      // Reset balance payment selection on lookup show
-      selectedBalancePaymentMethod = 'paypal';
-      const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-      const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-      const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-      const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-      if (btnBalancePaypal) btnBalancePaypal.classList.add('active');
-      if (btnBalanceStripe) btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-
-      // Clear balance Stripe form inputs
-      const inputBalanceCard = document.getElementById('input-balance-card');
-      const inputBalanceExpiry = document.getElementById('input-balance-expiry');
-      const inputBalanceCvc = document.getElementById('input-balance-cvc');
-      if (inputBalanceCard) inputBalanceCard.value = '';
-      if (inputBalanceExpiry) inputBalanceExpiry.value = '';
-      if (inputBalanceCvc) inputBalanceCvc.value = '';
-
-      // Bind Stripe Balance Pay button handler
-      const btnStripeBalancePay = document.getElementById('btn-stripe-balance-pay');
-      if (btnStripeBalancePay) {
-        const newBtnStripeBalancePay = btnStripeBalancePay.cloneNode(true);
-        btnStripeBalancePay.parentNode.replaceChild(newBtnStripeBalancePay, btnStripeBalancePay);
-        newBtnStripeBalancePay.addEventListener('click', () => {
-          const cardVal = document.getElementById('input-balance-card').value;
-          const expiryVal = document.getElementById('input-balance-expiry').value;
-          const cvcVal = document.getElementById('input-balance-cvc').value;
-          
-          const cardValidation = validateStripeCard(cardVal, expiryVal, cvcVal);
-          if (!cardValidation.valid) {
-            alert(t('alert_correct_fields') + "\n\n- " + cardValidation.errors.join("\n- "));
-            return;
-          }
-
-          newBtnStripeBalancePay.disabled = true;
-          const textEl = document.getElementById('stripe-balance-pay-btn-text');
-          if (textEl) textEl.innerHTML = '<span class="spinner"></span> Processing...';
-
-          setTimeout(() => {
-            newBtnStripeBalancePay.disabled = false;
-            if (textEl) textEl.textContent = t('btn_pay_balance_stripe');
-            
-            const randomHex = Math.random().toString(36).substring(2, 11).toUpperCase();
-            const stripeTxId = `stripe:ch_${randomHex}`;
-            
-            completeBalancePayment(row, balanceDue, stripeTxId);
-          }, 1500);
-        });
-      }
-
-      // TEMP: Test bypass button (Remove before production release)
-      const btnBypass = document.getElementById('btn-bypass-balance');
-      if (btnBypass) {
-        // Recreate node to remove prior event listeners cleanly
-        const newBtnBypass = btnBypass.cloneNode(true);
-        btnBypass.parentNode.replaceChild(newBtnBypass, btnBypass);
-        newBtnBypass.addEventListener('click', () => {
-          const mockTxId = `MOCK-BAL-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
-          completeBalancePayment(row, balanceDue, selectedBalancePaymentMethod + ':' + mockTxId);
-        });
-      }
+      // Draw the balance payment buttons
+      renderBalancePayment(booking, balanceDue);
     } else {
       if (balanceSection) balanceSection.style.display = 'none';
     }
   }
 }
 
-// Render official PayPal SDK buttons for balance checkout inside lookup modal
-function renderPayPalBalanceButton(row, balanceDue) {
-  const container = document.getElementById('paypal-balance-button-container');
-  if (!container) return;
-  container.innerHTML = ''; // Reset container
-
-  if (typeof paypal === 'undefined') {
-    container.innerHTML = "<p style='color: var(--color-warning); font-size: 0.85rem;'>PayPal SDK failed to load. Please use Skip Payment (Test Mode).</p>";
-    return;
-  }
-
-  paypal.Buttons({
-    style: {
-      layout: 'vertical',
-      color:  'gold',
-      shape:  'rect',
-      label:  'paypal'
-    },
-    createOrder: function(data, actions) {
-      return actions.order.create({
-        purchase_units: [{
-          amount: {
-            value: balanceDue.toString(),
-            currency_code: 'USD'
-          },
-          description: `Remaining Balance for Booth #${row.booth_id} (${row.booth_category})`
-        }]
-      });
-    },
-    onApprove: function(data, actions) {
-      return actions.order.capture().then(function(details) {
-        completeBalancePayment(row, balanceDue, 'paypal:' + details.id);
-      });
-    },
-    onError: function(err) {
-      console.error("PayPal balance capture error: ", err);
-      alert(t('alert_paypal_error_balance'));
-    }
-  }).render('#paypal-balance-button-container');
-}
-
-// Complete balance updates and patch Supabase database record
-async function completeBalancePayment(row, balanceDue, balanceTxId) {
+// Record a paid balance: the booking becomes fully paid
+async function completeBalancePayment(booking, balanceDue, balanceTxId) {
   const resultsDiv = document.getElementById('lookup-results');
   const successAlert = document.getElementById('lookup-success');
   const loading = document.getElementById('lookup-loading');
@@ -2229,62 +1526,26 @@ async function completeBalancePayment(row, balanceDue, balanceTxId) {
   if (loading) {
     loading.style.display = 'block';
     const textEl = loading.querySelector('p');
-    if (textEl) textEl.textContent = "Processing balance payment & syncing database...";
+    if (textEl) textEl.textContent = t('lookup_processing_balance');
   }
 
-  // Calculate new total price paid values
-  const booth = CONFIG.booths.find(b => b.id === row.booth_id);
-  const catMeta = booth ? CONFIG.categories[booth.category] : null;
-  const fullPrice = catMeta ? catMeta.fullPrice : 0;
-  
-  const updatedPricePaid = `$${fullPrice}`;
-  const updatedPayMode = "Full Registration Fee";
-  const updatedTxId = `${row.transaction_id} / ${balanceTxId}`;
-
-  // Patch database via REST api
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (!isTestingMode) {
-    try {
-    const response = await fetch(`${CONFIG.supabaseUrl}/rest/v1/bookings?booth_id=eq.${encodeURIComponent(row.booth_id)}`, {
-      method: 'PATCH',
-      headers: {
-        'apikey': CONFIG.supabaseKey,
-        'Authorization': `Bearer ${CONFIG.supabaseKey}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({
-        price_paid: updatedPricePaid,
-        payment_mode: updatedPayMode,
-        transaction_id: updatedTxId
-      })
-    });
-
-    if (!response.ok) {
-      console.warn("Supabase PATCH failed: ", response.statusText);
-    } else {
-      console.log("Supabase booking updated to Fully Paid.");
-    }
+  // Add the balance as a new payment on the booking (the store works out
+  // the new total and status)
+  try {
+    const updated = await store.addPayment(booking.id, paymentFor(balanceDue, balanceTxId));
+    localReservations[booking.boothId] = updated;
   } catch (err) {
-    console.error("Failed to patch Supabase database: ", err);
+    console.error("Could not save the balance payment:", err);
+    balanceInProgress = false;
+    if (loading) loading.style.display = 'none';
+    const errorAlert = document.getElementById('lookup-error');
+    if (errorAlert) {
+      errorAlert.textContent = t('alert_booking_failed');
+      errorAlert.style.display = 'block';
+    }
+    return;
   }
-  }
-
-  // Sync with client state and localStorage
-  localReservations[row.booth_id] = {
-    boothId: row.booth_id,
-    boothCategory: row.booth_category,
-    boothDimensions: row.booth_dimensions,
-    name: row.contact_name,
-    email: row.email,
-    phone: row.phone,
-    business: row.business_name,
-    pricePaid: updatedPricePaid,
-    payMode: updatedPayMode,
-    transactionId: updatedTxId,
-    date: new Date().toLocaleString()
-  };
-  localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
+  balanceInProgress = false;
 
   // Redraw map with updated status
   renderMap();
@@ -2296,19 +1557,23 @@ async function completeBalancePayment(row, balanceDue, balanceTxId) {
   loadReservations();
 }
 
-// Standard security helper to escape HTML inputs and protect against XSS injection
-function escapeHtml(str) {
-  if (!str) return '';
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
 // --- EXPOSE GLOBALS FOR AUTOMATED TESTING ---
-window.CONFIG = CONFIG;
+Object.defineProperty(window, 'SETTINGS', {
+  get: () => SETTINGS,
+  set: (val) => { SETTINGS = val; },
+  configurable: true,
+  enumerable: true
+});
+window.TRANSLATIONS = TRANSLATIONS;
+window.renderLegend = renderLegend;
+window.renderEventInfo = renderEventInfo;
+window.setLanguage = setLanguage;
+window.displayLookupResults = displayLookupResults;
+Object.defineProperty(window, 'checkoutInProgress', {
+  get: () => checkoutInProgress,
+  configurable: true,
+  enumerable: true
+});
 window.elements = elements;
 window.validateForm = validateForm;
 window.loadReservations = loadReservations;
@@ -2343,7 +1608,7 @@ Object.defineProperty(window, 'currentLang', {
 });
 
 window.switchLookupTab = switchLookupTab;
-window.validateStripeCard = validateStripeCard;
+window.getPaymentMethodFromTxId = getPaymentMethodFromTxId;
 
 Object.defineProperty(window, 'activeLookupTab', {
   get: () => activeLookupTab,
@@ -2351,53 +1616,3 @@ Object.defineProperty(window, 'activeLookupTab', {
   configurable: true,
   enumerable: true
 });
-
-Object.defineProperty(window, 'selectedPaymentMethod', {
-  get: () => selectedPaymentMethod,
-  set: (val) => {
-    selectedPaymentMethod = val;
-    const btnPayPaypal = document.getElementById('btn-pay-paypal');
-    const btnPayStripe = document.getElementById('btn-pay-stripe');
-    const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-    const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-    if (val === 'paypal') {
-      if (btnPayPaypal) btnPayPaypal.classList.add('active');
-      if (btnPayStripe) btnPayStripe.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-    } else {
-      if (btnPayStripe) btnPayStripe.classList.add('active');
-      if (btnPayPaypal) btnPayPaypal.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'none';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'block';
-    }
-  },
-  configurable: true,
-  enumerable: true
-});
-
-Object.defineProperty(window, 'selectedBalancePaymentMethod', {
-  get: () => selectedBalancePaymentMethod,
-  set: (val) => {
-    selectedBalancePaymentMethod = val;
-    const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-    const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-    const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-    const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-    if (val === 'paypal') {
-      if (btnBalancePaypal) btnBalancePaypal.classList.add('active');
-      if (btnBalanceStripe) btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-    } else {
-      if (btnBalanceStripe) btnBalanceStripe.classList.add('active');
-      if (btnBalancePaypal) btnBalancePaypal.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'none';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'block';
-    }
-  },
-  configurable: true,
-  enumerable: true
-});
-
-

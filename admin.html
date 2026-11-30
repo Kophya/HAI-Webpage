@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Admin pages are private: ask search engines not to list them -->
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin – HAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin/admin.css">
+</head>
+<body class="admin-page">
+
+  <!-- DEMO BANNER: shown in demo mode, in both languages, cannot be closed -->
+  <div class="demo-banner" id="demo-banner" role="status" hidden>
+    <p class="demo-banner-line">
+      <strong class="demo-banner-tag">DEMO</strong>
+      <span id="demo-banner-en"></span>
+      <span class="demo-banner-sep" aria-hidden="true">·</span>
+      <span id="demo-banner-hm" lang="hmn"></span>
+    </p>
+    <details class="demo-banner-details">
+      <summary>More / Paub ntxiv</summary>
+      <p id="demo-banner-long-en"></p>
+      <p id="demo-banner-long-hm" lang="hmn"></p>
+    </details>
+  </div>
+
+  <!-- TOP BAR: who is signed in, language, sign out -->
+  <header class="admin-topbar">
+    <div class="brand">
+      <div class="logo-placeholder">HAI</div>
+      <div class="brand-text">
+        <h1 data-i18n="admin_page_title">Admin</h1>
+        <p data-i18n="admin_brand_subtitle">Booth reservations – admin pages</p>
+      </div>
+    </div>
+    <div class="admin-topbar-actions">
+      <p class="topbar-user" id="topbar-user" hidden>
+        <span id="topbar-user-name"></span>
+        <span class="role-badge" id="topbar-user-role"></span>
+      </p>
+      <button class="btn-secondary" id="btn-language-toggle" type="button" title="Switch Language / Hloov Lus">🌐 Hmoob</button>
+      <button class="btn-secondary" id="btn-sign-out" type="button" data-i18n="btn_sign_out" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <!-- SIGN-IN VIEW: shown until someone signs in -->
+  <main class="signin-view" id="view-signin" hidden>
+    <div class="admin-card signin-card">
+      <h2 data-i18n="signin_title">Admin sign-in</h2>
+      <p class="muted" data-i18n="signin_intro">Only people on the admin list can sign in.</p>
+
+      <!-- Demo mode only: one-click demo accounts -->
+      <div class="signin-demo" id="signin-demo" hidden>
+        <p class="signin-demo-note" data-i18n="signin_demo_note">Demo accounts: owner@example.com or staff@example.com, password: demo</p>
+        <div class="button-row">
+          <button class="btn-primary-admin" id="btn-demo-owner" type="button" data-i18n="btn_demo_owner">Sign in as demo owner</button>
+          <button class="btn-primary-admin" id="btn-demo-staff" type="button" data-i18n="btn_demo_staff">Sign in as demo staff</button>
+        </div>
+        <p class="muted signin-or" data-i18n="signin_or">or sign in with email and password</p>
+      </div>
+
+      <form id="form-signin" class="admin-form" novalidate>
+        <div class="field">
+          <label for="signin-email" data-i18n="label_email">Email</label>
+          <input id="signin-email" type="email" maxlength="254" autocomplete="username">
+          <p class="field-error" id="signin-email-error" hidden></p>
+        </div>
+        <div class="field">
+          <label for="signin-password" data-i18n="label_password">Password</label>
+          <input id="signin-password" type="password" maxlength="200" autocomplete="current-password">
+          <p class="field-error" id="signin-password-error" hidden></p>
+        </div>
+        <p class="form-message" id="signin-message" role="alert" hidden></p>
+        <div class="button-row">
+          <button class="btn-primary-admin" id="btn-signin" type="submit" data-i18n="btn_sign_in">Sign in</button>
+          <button class="btn-secondary" id="btn-magic-link" type="button" data-i18n="btn_magic_link" hidden>Email me a sign-in link</button>
+        </div>
+      </form>
+      <p><a class="back-link" href="index.html" data-i18n="link_back_public">← Back to the booth map</a></p>
+    </div>
+  </main>
+
+  <!-- SIGNED-IN VIEW: tabs and their sections -->
+  <div class="admin-app" id="view-app" hidden>
+    <nav class="admin-tabs" role="tablist" aria-label="Admin sections" data-i18n-aria-label="aria_tabs">
+      <button class="admin-tab" id="tab-bookings" type="button" role="tab" aria-controls="section-bookings" data-i18n="tab_bookings">Bookings</button>
+      <button class="admin-tab" id="tab-charts" type="button" role="tab" aria-controls="section-charts" data-i18n="tab_charts">Charts</button>
+      <button class="admin-tab" id="tab-map" type="button" role="tab" aria-controls="section-map" data-i18n="tab_map">Booth map</button>
+      <button class="admin-tab" id="tab-types" type="button" role="tab" aria-controls="section-types" data-i18n="tab_types">Booth types &amp; prices</button>
+      <button class="admin-tab" id="tab-event" type="button" role="tab" aria-controls="section-event" data-i18n="tab_event">Event details</button>
+      <button class="admin-tab" id="tab-admins" type="button" role="tab" aria-controls="section-admins" data-i18n="tab_admins" hidden>Admins</button>
+    </nav>
+
+    <main class="admin-main">
+      <!-- BOOKINGS (admin/bookings.js) -->
+      <section class="admin-section" id="section-bookings" role="tabpanel" aria-labelledby="tab-bookings" hidden>
+        <div class="admin-card">
+          <div class="section-head">
+            <h2 data-i18n="tab_bookings">Bookings</h2>
+            <div class="button-row" id="bookings-actions">
+              <button class="btn-primary-admin" id="btn-add-walkin" type="button" data-i18n="btn_add_walkin">+ Add walk-in booking</button>
+              <button class="btn-secondary" id="btn-export-csv" type="button" data-i18n="btn_export_csv">Export to Excel (CSV)</button>
+              <button class="btn-secondary" id="btn-export-payments" type="button" data-i18n="btn_export_payments">Export payments (CSV)</button>
+            </div>
+          </div>
+          <p class="muted" data-i18n="receipts_hint">Receipts are opened from a booking.</p>
+          <p class="form-message" id="bookings-message" role="alert" hidden></p>
+
+          <!-- Search and filters -->
+          <div class="bookings-filters">
+            <div class="field field-search">
+              <label for="bookings-search" data-i18n="label_search">Search</label>
+              <input id="bookings-search" type="search" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_search" placeholder="Name, business, email, phone, booth or transaction id">
+            </div>
+            <div class="field">
+              <label for="filter-status" data-i18n="label_filter_status">Status</label>
+              <select id="filter-status">
+                <option value="active" data-i18n="filter_active">Active (not cancelled)</option>
+                <option value="all" data-i18n="filter_all">All</option>
+                <option value="deposit" data-i18n="status_deposit">Deposit paid</option>
+                <option value="paid" data-i18n="status_paid">Paid in full</option>
+                <option value="unpaid" data-i18n="status_unpaid">Not paid yet</option>
+                <option value="cancelled" data-i18n="status_cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="filter-type" data-i18n="label_filter_type">Booth type</label>
+              <select id="filter-type"></select>
+            </div>
+            <label class="check-field" for="filter-balance">
+              <input id="filter-balance" type="checkbox">
+              <span data-i18n="filter_balance_due">Balance due only</span>
+            </label>
+          </div>
+
+          <!-- Bookings table (cards on phones) -->
+          <div class="table-scroll">
+            <table class="data-table bookings-table" id="bookings-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-sort="booth"><button type="button" class="sort-btn" data-i18n="th_booth">Booth</button></th>
+                  <th scope="col" data-sort="business"><button type="button" class="sort-btn" data-i18n="th_business">Business</button></th>
+                  <th scope="col" data-sort="name"><button type="button" class="sort-btn" data-i18n="th_contact">Contact</button></th>
+                  <th scope="col" data-sort="phone"><button type="button" class="sort-btn" data-i18n="th_phone">Phone</button></th>
+                  <th scope="col" data-sort="email"><button type="button" class="sort-btn" data-i18n="th_email">Email</button></th>
+                  <th scope="col" data-sort="type"><button type="button" class="sort-btn" data-i18n="th_type">Booth type</button></th>
+                  <th scope="col" data-sort="status"><button type="button" class="sort-btn" data-i18n="th_status">Status</button></th>
+                  <th scope="col" data-sort="paid" class="num"><button type="button" class="sort-btn" data-i18n="th_paid">Paid</button></th>
+                  <th scope="col" data-sort="balance" class="num"><button type="button" class="sort-btn" data-i18n="th_balance">Balance due</button></th>
+                  <th scope="col" data-sort="date"><button type="button" class="sort-btn" data-i18n="th_booked">Booked</button></th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="bookings-table-body"></tbody>
+              <tfoot id="bookings-table-foot"></tfoot>
+            </table>
+          </div>
+          <p class="muted" id="bookings-empty" data-i18n="bookings_empty" hidden>No bookings match the search and filters.</p>
+        </div>
+      </section>
+
+      <!-- CHARTS (admin/charts.js): summary cards and five charts -->
+      <section class="admin-section" id="section-charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
+        <div class="admin-card">
+          <div class="section-head">
+            <h2 data-i18n="charts_title">Income and bookings</h2>
+            <div class="button-row no-print">
+              <div class="field field-inline">
+                <label for="charts-range" data-i18n="charts_label_range">Show</label>
+                <select id="charts-range">
+                  <option value="all" data-i18n="charts_range_all">All time</option>
+                  <option value="30" data-i18n="charts_range_30">Last 30 days</option>
+                  <option value="7" data-i18n="charts_range_7">Last 7 days</option>
+                </select>
+              </div>
+              <button class="btn-secondary" id="btn-charts-print" type="button" data-i18n="btn_print_charts">Print charts</button>
+            </div>
+          </div>
+          <p class="print-only" id="charts-print-heading"></p>
+          <p class="muted" data-i18n="charts_intro">Voided payments are not counted.</p>
+          <p class="form-message" id="charts-message" role="alert" hidden></p>
+          <div class="summary-cards" id="charts-summary"></div>
+        </div>
+        <div class="charts-grid" id="charts-grid"></div>
+      </section>
+
+      <!-- BOOTH MAP: a draft until Publish -->
+      <section class="admin-section" id="section-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+        <!-- BOOTH MAP EDITOR (admin/map-editor.js): works on a draft until Publish -->
+        <div class="admin-card" id="map-editor-card">
+          <div class="section-head">
+            <h2 data-i18n="map_title">Booth map</h2>
+            <div class="button-row" id="map-toolbar">
+              <button class="btn-small" id="btn-map-undo" type="button" data-i18n="btn_undo" data-i18n-title="title_undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
+              <button class="btn-small" id="btn-map-redo" type="button" data-i18n="btn_redo" data-i18n-title="title_redo" title="Redo (Ctrl+Y)" aria-keyshortcuts="Control+Y">Redo</button>
+              <button class="btn-secondary" id="btn-map-preview" type="button" data-i18n="btn_preview">Preview</button>
+              <button class="btn-primary-admin" id="btn-map-publish" type="button" data-i18n="btn_publish">Publish</button>
+              <button class="btn-danger" id="btn-map-discard" type="button" data-i18n="btn_discard">Discard changes</button>
+            </div>
+          </div>
+          <p class="note-box note-strong" id="map-draft-note" data-i18n="map_draft_note">Changes are a draft until you press Publish.</p>
+          <p class="muted" id="map-intro" data-i18n="map_intro">Drag a booth to move it.</p>
+          <p class="note-box" id="map-small-screen" data-i18n="map_small_screen" hidden>The map editor needs a bigger screen.</p>
+          <p class="note-box" id="map-staff-note" data-i18n="map_staff_note" hidden>Only owners can change the map.</p>
+          <p class="map-status" id="map-status" role="status"></p>
+          <p class="form-message" id="map-message" role="alert" hidden></p>
+          <div class="checks-box" id="map-checks" hidden></div>
+
+          <div class="map-editor-layout">
+            <div class="map-editor-main">
+              <!-- Zoom: makes booths bigger, so they are easier to touch -->
+              <div class="editor-zoom" id="map-zoom" role="group" data-i18n-aria-label="map_zoom_group" aria-label="Map zoom">
+                <button class="zoom-btn" id="btn-map-zoom-in" type="button" data-i18n-title="zoom_in" data-i18n-aria-label="zoom_in" title="Zoom in" aria-label="Zoom in">＋</button>
+                <span class="zoom-level" id="map-zoom-level" aria-live="polite">100%</span>
+                <button class="zoom-btn" id="btn-map-zoom-out" type="button" data-i18n-title="zoom_out" data-i18n-aria-label="zoom_out" title="Zoom out" aria-label="Zoom out">－</button>
+                <button class="zoom-btn" id="btn-map-zoom-reset" type="button" data-i18n-title="zoom_reset" data-i18n-aria-label="zoom_reset" title="Reset zoom" aria-label="Reset zoom">⟲</button>
+                <span class="muted editor-zoom-hint" data-i18n="map_zoom_hint">Drag an empty part of the map to move around.</span>
+              </div>
+              <!-- The map; booths can be dragged (mouse, pen or finger) -->
+              <div class="map-editor-canvas" id="map-editor-canvas" tabindex="0" role="application" data-i18n-aria-label="aria_map_editor" aria-label="Booth map editor"></div>
+            </div>
+
+            <!-- Tools: add a booth, the chosen booth, map size, landmarks -->
+            <div class="map-editor-side" id="map-editor-tools">
+              <div class="detail-block">
+                <h3 data-i18n="map_add_title">Add a booth</h3>
+                <div class="field">
+                  <label for="new-booth-type" data-i18n="label_new_booth_type">Booth type</label>
+                  <select id="new-booth-type"></select>
+                </div>
+                <div class="button-row">
+                  <button class="btn-primary-admin" id="btn-add-booth" type="button" data-i18n="btn_add_booth">+ Add booth</button>
+                </div>
+              </div>
+
+              <div class="detail-block" id="booth-panel">
+                <h3 id="booth-panel-title"></h3>
+                <p class="muted" id="booth-panel-empty" data-i18n="map_no_selection">Choose a booth on the map to change it.</p>
+                <div id="booth-fields" hidden>
+                  <p class="note-box" id="booth-booked-note" data-i18n="map_booked_note" hidden>This booth has an active booking.</p>
+                  <p class="note-box" id="booth-history-note" data-i18n="map_has_bookings_note" hidden>This booth has bookings.</p>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="booth-id" data-i18n="label_booth_id">Booth number (id)</label>
+                      <input id="booth-id" type="text" maxlength="20" autocomplete="off">
+                      <p class="field-error" id="booth-id-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-label" data-i18n="label_booth_label">Number painted on the map</label>
+                      <input id="booth-label" type="text" maxlength="20" autocomplete="off">
+                      <p class="field-error" id="booth-label-error" hidden></p>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="booth-type" data-i18n="label_booth_type">Booth type</label>
+                    <select id="booth-type"></select>
+                    <p class="field-error" id="booth-type-error" hidden></p>
+                  </div>
+                  <div class="form-grid form-grid-4">
+                    <div class="field">
+                      <label for="booth-x" data-i18n="label_booth_x">Left (x)</label>
+                      <input id="booth-x" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="booth-x-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-y" data-i18n="label_booth_y">Top (y)</label>
+                      <input id="booth-y" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="booth-y-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-w" data-i18n="label_booth_w">Width</label>
+                      <input id="booth-w" type="number" step="1" min="4" inputmode="numeric">
+                      <p class="field-error" id="booth-w-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-h" data-i18n="label_booth_h">Height</label>
+                      <input id="booth-h" type="number" step="1" min="4" inputmode="numeric">
+                      <p class="field-error" id="booth-h-error" hidden></p>
+                    </div>
+                  </div>
+                  <label class="check-field" for="booth-prereserved">
+                    <input id="booth-prereserved" type="checkbox">
+                    <span data-i18n="label_prereserved">Pre-reserved by the organizer</span>
+                  </label>
+                  <div class="button-row">
+                    <button class="btn-small" id="btn-duplicate-booth" type="button" data-i18n="btn_duplicate">Duplicate</button>
+                    <button class="btn-danger" id="btn-delete-booth" type="button" data-i18n="btn_delete_booth">Delete booth</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="detail-block">
+                <h3 data-i18n="map_size_title">Map size</h3>
+                <div class="form-grid form-grid-2">
+                  <div class="field">
+                    <label for="map-width" data-i18n="label_map_width">Width</label>
+                    <input id="map-width" type="number" step="10" min="100" inputmode="numeric">
+                    <p class="field-error" id="map-width-error" hidden></p>
+                  </div>
+                  <div class="field">
+                    <label for="map-height" data-i18n="label_map_height">Height</label>
+                    <input id="map-height" type="number" step="10" min="100" inputmode="numeric">
+                    <p class="field-error" id="map-height-error" hidden></p>
+                  </div>
+                </div>
+              </div>
+
+              <details class="detail-block" id="landmarks-block">
+                <summary class="details-summary" data-i18n="map_landmarks_title">Landmarks</summary>
+                <div class="field">
+                  <label for="landmark-select" data-i18n="label_landmark">Landmark</label>
+                  <select id="landmark-select"></select>
+                </div>
+                <div id="landmark-fields" hidden>
+                  <div class="field">
+                    <label for="landmark-text-en" data-i18n="label_landmark_text_en">Text (English)</label>
+                    <input id="landmark-text-en" type="text" maxlength="200" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label for="landmark-text-hm" data-i18n="label_landmark_text_hm">Text (Hmong)</label>
+                    <input id="landmark-text-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                  </div>
+                  <div class="form-grid form-grid-2">
+                    <div class="field">
+                      <label for="landmark-x" data-i18n="label_booth_x">Left (x)</label>
+                      <input id="landmark-x" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="landmark-x-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="landmark-y" data-i18n="label_booth_y">Top (y)</label>
+                      <input id="landmark-y" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="landmark-y-error" hidden></p>
+                    </div>
+                  </div>
+                </div>
+                <div class="button-row">
+                  <button class="btn-small" id="btn-add-label" type="button" data-i18n="btn_add_label">+ Add text label</button>
+                  <button class="btn-danger" id="btn-delete-landmark" type="button" data-i18n="btn_delete_landmark" hidden>Delete landmark</button>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <!-- MAP PREVIEW: the draft as the public page will show it (nothing saved) -->
+        <div class="panel-overlay" id="map-preview" hidden>
+          <div class="preview-dialog" role="dialog" aria-modal="true" aria-labelledby="map-preview-title">
+            <div class="panel-head">
+              <h2 id="map-preview-title" data-i18n="map_preview_title">Preview of the public map</h2>
+              <button class="btn-small" id="btn-preview-close" type="button" data-i18n="btn_close">Close</button>
+            </div>
+            <p class="muted" data-i18n="map_preview_note">This is how vendors will see the map after you press Publish.</p>
+            <div class="legend-items" id="map-preview-legend"></div>
+            <div class="map-preview-canvas" id="map-preview-canvas"></div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- BOOTH TYPES AND PRICES (admin/booth-types.js): saves go live at once -->
+      <section class="admin-section" id="section-types" role="tabpanel" aria-labelledby="tab-types" hidden>
+        <!-- BOOTH TYPES AND PRICES (admin/booth-types.js) -->
+        <div class="admin-card" id="types-card">
+          <div class="section-head">
+            <h2 data-i18n="types_title">Booth types and prices</h2>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-add-type" type="button" data-i18n="btn_add_type" hidden>+ Add booth type</button>
+            </div>
+          </div>
+          <p class="note-box note-strong" id="types-live-note" data-i18n="types_live_note">Saving here changes the live website straight away. New prices apply to new bookings only.</p>
+          <p class="muted" data-i18n="types_intro">Each booth on the map has a booth type.</p>
+          <p class="muted" id="types-staff-note" data-i18n="types_staff_note" hidden>Only owners can change booth types.</p>
+          <p class="form-message" id="types-message" role="alert" hidden></p>
+          <div class="table-scroll">
+            <table class="data-table types-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="types_th_color">Colour</th>
+                  <th scope="col" data-i18n="types_th_name">Name</th>
+                  <th scope="col" data-i18n="types_th_size">Size</th>
+                  <th scope="col" class="num" data-i18n="types_th_deposit">Deposit</th>
+                  <th scope="col" class="num" data-i18n="types_th_full">Full price</th>
+                  <th scope="col" data-i18n="types_th_reservable">Online booking</th>
+                  <th scope="col" class="num" data-i18n="types_th_booths">Booths</th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="types-table-body"></tbody>
+            </table>
+          </div>
+
+          <!-- Add or edit one booth type (owners only) -->
+          <form class="admin-form detail-block" id="form-type" novalidate hidden>
+            <h3 id="type-form-title"></h3>
+            <p class="muted" id="type-key-note"></p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="type-name-en" data-i18n="label_type_name_en">Name (English)</label>
+                <input id="type-name-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-name-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-name-hm" data-i18n="label_type_name_hm">Name (Hmong)</label>
+                <input id="type-name-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="type-name-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-short-en" data-i18n="label_type_short_en">Short name (English)</label>
+                <input id="type-short-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-short-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-short-hm" data-i18n="label_type_short_hm">Short name (Hmong)</label>
+                <input id="type-short-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="type-short-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-size" data-i18n="label_type_size">Size</label>
+                <input id="type-size" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-size-error" hidden></p>
+              </div>
+              <div class="field field-wide">
+                <span class="field-label" id="type-color-label" data-i18n="label_type_color">Colour</span>
+                <!-- Suggested colours (easy to tell apart), filled in by booth-types.js -->
+                <p class="muted" id="type-palette-label" data-i18n="label_type_color_presets">Suggested colours</p>
+                <div class="color-palette" id="type-color-palette" role="group" aria-labelledby="type-palette-label"></div>
+                <div class="color-row">
+                  <label for="type-color" data-i18n="label_type_color_custom">Custom colour</label>
+                  <input id="type-color" type="color" value="#cbd5e1">
+                  <span class="color-sample" id="type-color-sample" aria-hidden="true">12</span>
+                </div>
+                <p class="muted" id="type-color-preview"></p>
+                <!-- Live checks: look-alike colours and readable booth numbers -->
+                <ul class="warning-list color-checks" id="type-color-checks" aria-live="polite" hidden></ul>
+                <p class="field-error" id="type-color-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-deposit" data-i18n="label_type_deposit">Deposit ($)</label>
+                <input id="type-deposit" type="number" min="0" step="0.01" inputmode="decimal">
+                <p class="field-error" id="type-deposit-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-full" data-i18n="label_type_full">Full price ($)</label>
+                <input id="type-full" type="number" min="0" step="0.01" inputmode="decimal">
+                <p class="field-error" id="type-full-error" hidden></p>
+              </div>
+            </div>
+            <label class="check-field" for="type-reservable">
+              <input id="type-reservable" type="checkbox">
+              <span data-i18n="label_type_reservable">Vendors can book this type online</span>
+            </label>
+            <p class="note-box" data-i18n="types_price_note">Price changes apply to new bookings only.</p>
+            <div class="checks-box" id="type-checks" hidden></div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-save-type" type="submit" data-i18n="btn_save_type">Save booth type</button>
+              <button class="btn-small" id="btn-cancel-type" type="button" data-i18n="btn_cancel">Cancel</button>
+            </div>
+          </form>
+
+          <div class="checks-box" id="types-checks" hidden></div>
+          <h3 data-i18n="types_legend_preview">Legend preview</h3>
+          <div class="legend-items legend-preview" id="types-legend-preview"></div>
+        </div>
+      </section>
+
+      <!-- EVENT DETAILS (Milestone 2 part B) -->
+      <section class="admin-section" id="section-event" role="tabpanel" aria-labelledby="tab-event" hidden>
+        <!-- EVENT DETAILS (admin/event-details.js): owners edit, staff look -->
+        <div class="admin-card" id="event-card">
+          <h2 data-i18n="event_title">Event details</h2>
+          <p class="muted" data-i18n="event_intro">Shown on the public page and on receipts.</p>
+          <p class="note-box" id="event-staff-note" data-i18n="event_staff_note" hidden>Only owners can change the event details.</p>
+          <p class="form-message" id="event-message" role="alert" hidden></p>
+          <form class="admin-form" id="form-event" novalidate>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_names"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-name-en" data-i18n="label_event_name_en"></label>
+                <input id="event-name-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-name-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-name-hm" data-i18n="label_event_name_hm"></label>
+                <input id="event-name-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="event-name-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-organizer-en" data-i18n="label_organizer_en"></label>
+                <input id="event-organizer-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-organizer-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-organizer-hm" data-i18n="label_organizer_hm"></label>
+                <input id="event-organizer-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="event-organizer-hm-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_dates"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-start" data-i18n="label_start_date"></label>
+                <input id="event-start" type="date" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-start-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-end" data-i18n="label_end_date"></label>
+                <input id="event-end" type="date" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-end-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_venue"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-venue-name" data-i18n="label_venue_name"></label>
+                <input id="event-venue-name" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-venue-name-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-venue-address" data-i18n="label_venue_address"></label>
+                <input id="event-venue-address" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-venue-address-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-venue-map" data-i18n="label_venue_map_url"></label>
+                <input id="event-venue-map" type="url" maxlength="200" autocomplete="off" inputmode="url">
+                <p class="field-error" id="event-venue-map-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_contact"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-contact-name" data-i18n="label_event_contact_name"></label>
+                <input id="event-contact-name" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-name-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-contact-email" data-i18n="label_event_contact_email"></label>
+                <input id="event-contact-email" type="email" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-email-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-contact-phone" data-i18n="label_event_contact_phone"></label>
+                <input id="event-contact-phone" type="tel" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-phone-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <div class="checks-box" id="event-checks" hidden></div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-save-event" type="submit" data-i18n="btn_save_event">Save event details</button>
+              <p class="save-live-note" id="event-live-note" data-i18n="event_live_note">Saving here changes the live website straight away.</p>
+            </div>
+          </form>
+        </div>
+
+        <!-- SETTINGS BACKUP (admin/export.js): download for everyone, restore for owners -->
+        <div class="admin-card" id="backup-card">
+          <h2 data-i18n="backup_title">Settings backup</h2>
+          <p class="muted" data-i18n="backup_intro">Download a copy of the event settings (booth types, prices, booth map, event details). Keep it somewhere safe.</p>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-backup-download" type="button" data-i18n="btn_backup_download">Download settings backup</button>
+          </div>
+          <div class="detail-block" id="backup-restore" hidden>
+            <h3 data-i18n="backup_restore_title">Restore settings backup (owners only)</h3>
+            <p class="muted" data-i18n="backup_restore_intro">Choose a backup file. It is checked first, and you are asked before the current settings are replaced.</p>
+            <div class="field">
+              <label for="backup-file" data-i18n="label_backup_file">Backup file (.json)</label>
+              <input id="backup-file" type="file" accept=".json,application/json">
+            </div>
+          </div>
+          <p class="form-message" id="backup-message" role="alert" hidden></p>
+          <ul class="problem-list" id="backup-problems" hidden></ul>
+        </div>
+      </section>
+
+      <!-- ADMINS (owners only, admin/admins.js) -->
+      <section class="admin-section" id="section-admins" role="tabpanel" aria-labelledby="tab-admins" hidden>
+        <div class="admin-card">
+          <h2 data-i18n="tab_admins">Admins</h2>
+          <p class="muted" data-i18n="admins_intro">People who can sign in to these admin pages.</p>
+          <p class="muted" id="admins-demo-note" data-i18n="admins_demo_note" hidden>Demo: new admins sign in with the password demo.</p>
+          <p class="form-message" id="admins-message" role="alert" hidden></p>
+          <div class="table-scroll">
+            <table class="data-table admins-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="admins_th_email">Email</th>
+                  <th scope="col" data-i18n="admins_th_name">Name</th>
+                  <th scope="col" data-i18n="admins_th_role">Role</th>
+                  <th scope="col" data-i18n="admins_th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admins-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="admin-card">
+          <h3 data-i18n="admins_add_title">Add an admin</h3>
+          <form id="form-add-admin" class="admin-form" novalidate>
+            <div class="field">
+              <label for="new-admin-email" data-i18n="label_email">Email</label>
+              <input id="new-admin-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="new-admin-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="new-admin-name" data-i18n="label_name">Name</label>
+              <input id="new-admin-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="new-admin-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="new-admin-role" data-i18n="label_role">Role</label>
+              <select id="new-admin-role">
+                <option value="staff" data-i18n="role_staff">Staff</option>
+                <option value="owner" data-i18n="role_owner">Owner</option>
+              </select>
+              <p class="field-error" id="new-admin-role-error" hidden></p>
+            </div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-add-admin" type="submit" data-i18n="btn_add_admin">Add admin</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <!-- BOOKING DETAILS PANEL (admin/bookings.js). Opens over the page. -->
+    <div class="panel-overlay" id="booking-panel" hidden>
+      <div class="side-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+        <div class="panel-head">
+          <h2 id="detail-title"></h2>
+          <button class="btn-small" id="btn-detail-close" type="button" data-i18n="btn_close">Close</button>
+        </div>
+        <p class="form-message" id="detail-message" role="alert" hidden></p>
+
+        <!-- Summary: status, prices, paid, balance -->
+        <dl class="detail-summary" id="detail-summary"></dl>
+        <div class="button-row" id="detail-actions">
+          <a class="btn-small btn-link" id="detail-receipt-link" href="receipt.html" data-i18n="btn_receipt_full">🧾 Receipt (print / PDF)</a>
+          <button class="btn-danger" id="btn-cancel-booking" type="button" data-i18n="btn_cancel_booking">Cancel booking</button>
+          <button class="btn-primary-admin" id="btn-restore-booking" type="button" data-i18n="btn_restore_booking">Restore booking</button>
+        </div>
+
+        <!-- Cancel confirmation (names the booth and business) -->
+        <div class="confirm-box" id="cancel-confirm" role="alertdialog" aria-labelledby="cancel-confirm-text" hidden>
+          <p id="cancel-confirm-text"></p>
+          <div class="field">
+            <label for="cancel-reason" data-i18n="label_cancel_reason">Reason (optional)</label>
+            <input id="cancel-reason" type="text" maxlength="500" autocomplete="off">
+            <p class="field-error" id="cancel-reason-error" hidden></p>
+          </div>
+          <div class="button-row">
+            <button class="btn-danger" id="btn-cancel-confirm" type="button" data-i18n="btn_cancel_confirm">Yes, cancel this booking</button>
+            <button class="btn-small" id="btn-cancel-keep" type="button" data-i18n="btn_cancel_keep">No, keep it</button>
+          </div>
+        </div>
+
+        <!-- Record a payment (cash, check or other) -->
+        <form class="admin-form detail-block" id="form-payment" novalidate>
+          <h3 data-i18n="payment_title">Record a payment</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="payment-amount" data-i18n="label_amount">Amount ($)</label>
+              <input id="payment-amount" type="number" min="0.01" step="0.01" inputmode="decimal">
+              <p class="field-error" id="payment-amount-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="payment-method" data-i18n="label_method">Method</label>
+              <select id="payment-method">
+                <option value="cash" data-i18n="method_cash">Cash</option>
+                <option value="check" data-i18n="method_check">Check</option>
+                <option value="other" data-i18n="method_other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="payment-reference" data-i18n="label_reference">Reference (optional)</label>
+              <input id="payment-reference" type="text" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_reference" placeholder="e.g. check number">
+              <p class="field-error" id="payment-reference-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="payment-date" data-i18n="label_date">Date</label>
+              <input id="payment-date" type="date">
+              <p class="field-error" id="payment-date-error" hidden></p>
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-record-payment" type="submit" data-i18n="btn_record_payment">Record payment</button>
+          </div>
+        </form>
+
+        <!-- Payments made so far -->
+        <div class="detail-block">
+          <h3 data-i18n="payments_title">Payments</h3>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="th_date">Date</th>
+                  <th scope="col" data-i18n="label_method">Method</th>
+                  <th scope="col" data-i18n="th_reference">Reference</th>
+                  <th scope="col" class="num" data-i18n="th_amount">Amount</th>
+                  <th scope="col" data-i18n="th_recorded_by">Recorded by</th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="detail-payments"></tbody>
+            </table>
+          </div>
+
+          <!-- Void confirmation: "Void $200 cash payment?" -->
+          <div class="confirm-box" id="void-confirm" role="alertdialog" aria-labelledby="void-confirm-text" hidden>
+            <p id="void-confirm-text"></p>
+            <p class="muted" data-i18n="void_explain">The payment stays in the list, marked as voided, and no longer counts as paid. Any refund is arranged separately.</p>
+            <div class="field">
+              <label for="void-reason" data-i18n="label_void_reason">Reason (optional)</label>
+              <input id="void-reason" type="text" maxlength="500" autocomplete="off">
+              <p class="field-error" id="void-reason-error" hidden></p>
+            </div>
+            <div class="button-row">
+              <button class="btn-danger" id="btn-void-confirm" type="button" data-i18n="btn_void_confirm">Yes, void this payment</button>
+              <button class="btn-small" id="btn-void-keep" type="button" data-i18n="btn_void_keep">No, keep it</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Edit contact details and notes -->
+        <form class="admin-form detail-block" id="form-edit-booking" novalidate>
+          <h3 data-i18n="edit_title">Contact details and notes</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="edit-name" data-i18n="label_contact_name">Contact name</label>
+              <input id="edit-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="edit-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-business" data-i18n="label_business">Business</label>
+              <input id="edit-business" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="edit-business-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-email" data-i18n="label_email">Email</label>
+              <input id="edit-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="edit-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-phone" data-i18n="label_phone">Phone</label>
+              <input id="edit-phone" type="tel" maxlength="30" autocomplete="off">
+              <p class="field-error" id="edit-phone-error" hidden></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="edit-notes" data-i18n="label_notes">Notes</label>
+            <textarea id="edit-notes" maxlength="1000"></textarea>
+            <p class="field-error" id="edit-notes-error" hidden></p>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-save-booking" type="submit" data-i18n="btn_save">Save changes</button>
+          </div>
+        </form>
+
+        <!-- History of this booking -->
+        <div class="detail-block">
+          <h3 data-i18n="history_title">History</h3>
+          <ul class="history-list" id="detail-history"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADD WALK-IN BOOKING PANEL (admin/bookings.js) -->
+    <div class="panel-overlay" id="walkin-panel" hidden>
+      <div class="side-panel" role="dialog" aria-modal="true" aria-labelledby="walkin-title">
+        <div class="panel-head">
+          <h2 id="walkin-title" data-i18n="walkin_title">Add a walk-in booking</h2>
+          <button class="btn-small" id="btn-walkin-close" type="button" data-i18n="btn_close">Close</button>
+        </div>
+        <p class="form-message" id="walkin-message" role="alert" hidden></p>
+        <form class="admin-form" id="form-walkin" novalidate>
+          <div class="field">
+            <label for="walkin-booth" data-i18n="label_booth">Booth</label>
+            <select id="walkin-booth"></select>
+            <p class="field-error" id="walkin-booth-error" hidden></p>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="walkin-name" data-i18n="label_contact_name">Contact name</label>
+              <input id="walkin-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="walkin-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-business" data-i18n="label_business">Business</label>
+              <input id="walkin-business" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="walkin-business-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-email" data-i18n="label_email_optional">Email (optional)</label>
+              <input id="walkin-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="walkin-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-phone" data-i18n="label_phone">Phone</label>
+              <input id="walkin-phone" type="tel" maxlength="30" autocomplete="off">
+              <p class="field-error" id="walkin-phone-error" hidden></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="walkin-notes" data-i18n="label_notes">Notes</label>
+            <textarea id="walkin-notes" maxlength="1000"></textarea>
+            <p class="field-error" id="walkin-notes-error" hidden></p>
+          </div>
+          <h3 data-i18n="walkin_payment_title">Payment now (optional)</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="walkin-amount" data-i18n="label_amount">Amount ($)</label>
+              <input id="walkin-amount" type="number" min="0" step="0.01" inputmode="decimal">
+              <p class="field-error" id="walkin-amount-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-method" data-i18n="label_method">Method</label>
+              <select id="walkin-method">
+                <option value="cash" data-i18n="method_cash">Cash</option>
+                <option value="check" data-i18n="method_check">Check</option>
+                <option value="other" data-i18n="method_other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="walkin-reference" data-i18n="label_reference">Reference (optional)</label>
+              <input id="walkin-reference" type="text" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_reference" placeholder="e.g. check number">
+              <p class="field-error" id="walkin-reference-error" hidden></p>
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-walkin-save" type="submit" data-i18n="btn_add_booking">Add booking</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared helpers, settings and data layer (same files as the public page) -->
+  <script src="shared.js"></script>
+  <script src="site-config.js"></script>
+  <script src="event-settings.default.js"></script>
+  <script src="store.js"></script>
+  <!-- Chart.js 4.4.9 (copied into vendor/, see vendor/README.md), for the Charts tab -->
+  <script src="vendor/chart.umd.min.js"></script>
+  <!-- Draws the booth map and legend (same file as the public page) -->
+  <script src="map-draw.js"></script>
+  <!-- Admin texts (English + Hmong), sign-in, then the admin tabs -->
+  <script src="admin/i18n.js"></script>
+  <script src="admin/auth.js"></script>
+  <script src="admin/admin.js"></script>
+  <script src="admin/admins.js"></script>
+  <script src="admin/receipt.js"></script>
+  <script src="admin/bookings.js"></script>
+  <script src="admin/export.js"></script>
+  <script src="admin/charts.js"></script>
+  <script src="admin/booth-types.js"></script>
+  <script src="admin/map-editor.js"></script>
+  <script src="admin/event-details.js"></script>
+</body>
+</html>

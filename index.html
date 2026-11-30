@@ -16,6 +16,23 @@
 </head>
 <body>
 
+  <!-- DEMO BANNER: shown by app.js on every page load in demo mode. It cannot be closed.
+       It always shows both languages so every visitor understands nothing here is real. -->
+  <div class="demo-banner" id="demo-banner" role="status" hidden>
+    <p class="demo-banner-line">
+      <strong class="demo-banner-tag">DEMO</strong>
+      <span id="demo-banner-en"></span>
+      <span class="demo-banner-sep" aria-hidden="true">·</span>
+      <span id="demo-banner-hm" lang="hmn"></span>
+    </p>
+    <!-- The longer explanation, opened on request so the banner stays one line -->
+    <details class="demo-banner-details">
+      <summary>More / Paub ntxiv</summary>
+      <p id="demo-banner-long-en"></p>
+      <p id="demo-banner-long-hm" lang="hmn"></p>
+    </details>
+  </div>
+
   <!-- PAGE HEADER -->
   <header>
     <div class="brand">
@@ -27,21 +44,15 @@
         <h1 id="brand-title" data-i18n="brand_title">Hmong Association, Inc</h1>
         <p id="brand-subtitle">
           <span data-i18n="brand_subtitle">Arkansas Merchandise/Vendors Layout & Reservations</span>
-          <span style="color: #ef4444; font-weight: 700; margin-left: 8px;" data-i18n="scale_note">(Note: Dimensions and layout are not to scale)</span>
+          <span class="scale-note" data-i18n="scale_note">(Note: Dimensions and layout are not to scale)</span>
         </p>
       </div>
     </div>
     <div class="header-actions">
       <!-- Language Switcher Toggle Button (English <-> Hmong) -->
-      <button class="btn-secondary" id="btn-language-toggle" title="Switch Language / Hloov Lus">
-        🌐 English
-      </button>
-      <!-- Hidden Admin Panel Button (revealed only via secret URL query param) -->
-      <button class="btn-secondary" id="btn-admin-dashboard" style="display: none; background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); font-weight: 600;" title="Open Bookkeeping Reservation Logbook" data-i18n="btn_admin_dashboard">
-        🔑 Admin Dashboard
-      </button>
+      <button class="btn-secondary" id="btn-language-toggle" title="Switch Language / Hloov Lus">🌐 Hmoob</button>
       <!-- Admin / Reset local bookings cache (useful for testing) -->
-      <button class="btn-secondary" id="btn-reset-cache" title="Reset all reservations back to default (local testing only)" data-i18n="btn_reset_cache">
+      <button class="btn-secondary" id="btn-reset-cache" title="Reset the demo bookings" data-i18n-title="title_reset" data-i18n="btn_reset_cache">
         Reset Map
       </button>
     </div>
@@ -51,41 +62,21 @@
   <main class="app-container">
     
     <!-- LEFT SIDE: MAP WORKSPACE -->
-    <section class="map-workspace" aria-label="Interactive Layout Map">
+    <section class="map-workspace" aria-label="Interactive booth map" data-i18n-aria-label="aria_map">
       
       <!-- Interactive Legend -->
       <div class="legend-card">
-        <div class="legend-items">
-          <div class="legend-item" title="General Merchandise booths ($350)">
-            <div class="legend-color color-general"></div>
-            <span data-i18n="legend_general">General ($350)</span>
-          </div>
-          <div class="legend-item" title="Hot Food/Cooking booths ($1,000 Deposit / $1,500 Full)">
-            <div class="legend-color color-food"></div>
-            <span data-i18n="legend_food">Food ($1,000 / $1,500)</span>
-          </div>
-          <div class="legend-item" title="Boba/Specialty Drinks booths ($500 Deposit / $750 Full)">
-            <div class="legend-color color-boba"></div>
-            <span data-i18n="legend_boba">Boba ($500 / $750)</span>
-          </div>
-          <div class="legend-item" title="Fruits booths ($500)">
-            <div class="legend-color color-fruits"></div>
-            <span data-i18n="legend_fruits">Fruits ($500)</span>
-          </div>
-          <div class="legend-item" title="Information & Non-profit booths (Organization Use Only)">
-            <div class="legend-color color-info"></div>
-            <span data-i18n="legend_info">Info (Org Use)</span>
-          </div>
-          <div class="legend-item" title="Booths already reserved by organizer or other vendors">
+        <div class="legend-items" id="legend-items">
+          <!-- One entry per booth type (name and price) is added here by app.js from the event settings -->
+          <div class="legend-item" id="legend-status-reserved" title="Booths already reserved by the organizer or other vendors" data-i18n-title="title_legend_reserved">
             <div class="legend-color color-reserved"></div>
             <span data-i18n="legend_reserved">Reserved/Sold</span>
           </div>
-        </div>
-        
-        <!-- Selection Hint -->
-        <div class="legend-item" style="margin-left: auto;">
-          <div class="legend-color color-selected"></div>
-          <span style="font-weight: 600; color: #fff;" data-i18n="legend_selected">Selected</span>
+          <!-- Selection Hint -->
+          <div class="legend-item" id="legend-status-selected">
+            <div class="legend-color color-selected"></div>
+            <span data-i18n="legend_selected">Selected</span>
+          </div>
         </div>
       </div>
 
@@ -105,10 +96,10 @@
 
           <!-- Floating Zoom Controls -->
           <div class="zoom-controls">
-            <button class="zoom-btn" id="btn-zoom-in" type="button" title="Zoom In">＋</button>
+            <button class="zoom-btn" id="btn-zoom-in" type="button" title="Zoom in" aria-label="Zoom in" data-i18n-title="zoom_in" data-i18n-aria-label="zoom_in">＋</button>
             <span class="zoom-level" id="zoom-level-text">100%</span>
-            <button class="zoom-btn" id="btn-zoom-out" type="button" title="Zoom Out">－</button>
-            <button class="zoom-btn" id="btn-zoom-reset" type="button" title="Reset Zoom">⟲</button>
+            <button class="zoom-btn" id="btn-zoom-out" type="button" title="Zoom out" aria-label="Zoom out" data-i18n-title="zoom_out" data-i18n-aria-label="zoom_out">－</button>
+            <button class="zoom-btn" id="btn-zoom-reset" type="button" title="Reset zoom" aria-label="Reset zoom" data-i18n-title="zoom_reset" data-i18n-aria-label="zoom_reset">⟲</button>
           </div>
 
         </div>
@@ -119,11 +110,14 @@
 
 
     <!-- RIGHT SIDE: CHECKOUT SIDEBAR -->
-    <aside class="sidebar-checkout" aria-label="Booth Reservation Checkout">
+    <aside class="sidebar-checkout" aria-label="Reserve Spot" data-i18n-aria-label="sidebar_title">
       <div class="checkout-title">
         <h2 data-i18n="sidebar_title">Reserve Spot</h2>
         <p data-i18n="sidebar_subtitle">Select an available booth on the layout to begin</p>
       </div>
+
+      <!-- Messages such as "this booth was just taken" (filled in by app.js) -->
+      <div class="checkout-message" id="checkout-message" role="alert" hidden></div>
 
       <!-- State 1: No booth selected -->
       <div class="checkout-empty-state" id="checkout-empty">
@@ -177,65 +171,30 @@
         </div>
 
         <!-- Customer Form details -->
-        <form class="booking-form" id="form-booking" onsubmit="return false;">
+        <form class="booking-form" id="form-booking">
           <div class="form-group">
             <label for="input-name" data-i18n="label_contact_name">Contact Full Name *</label>
-            <input type="text" id="input-name" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name" required>
+            <input type="text" id="input-name" maxlength="100" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name" required>
           </div>
           <div class="form-group">
             <label for="input-email" data-i18n="label_email">Email Address *</label>
-            <input type="email" id="input-email" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
+            <input type="email" id="input-email" maxlength="254" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
           </div>
           <div class="form-group">
             <label for="input-phone" data-i18n="label_phone">Phone Number *</label>
-            <input type="tel" id="input-phone" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone" required>
+            <input type="tel" id="input-phone" maxlength="30" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone" required>
           </div>
           <div class="form-group">
             <label for="input-business" data-i18n="label_business">Business / Vendor Name *</label>
-            <input type="text" id="input-business" class="form-control" placeholder="ABC Merchandise Co." data-i18n-placeholder="placeholder_business" required>
+            <input type="text" id="input-business" maxlength="100" class="form-control" placeholder="ABC Merchandise Co." data-i18n-placeholder="placeholder_business" required>
           </div>
 
-          <!-- Payment Method Selector & Containers -->
+          <!-- Payment buttons are drawn here by payments.js (demo buttons, or PayPal in live mode).
+               Card numbers are never typed into this page. -->
           <div class="form-group" style="margin-top: 10px;">
             <label data-i18n="label_payment_method">Payment Method</label>
-            <div class="payment-method-selector">
-              <button type="button" class="pay-method-btn active" id="btn-pay-paypal">PayPal</button>
-              <button type="button" class="pay-method-btn" id="btn-pay-stripe">Stripe (Card)</button>
-            </div>
+            <div id="payment-container" class="payment-container"></div>
           </div>
-
-          <!-- PayPal Wrapper -->
-          <div id="wrapper-pay-paypal" style="display: block; margin-top: 12px;">
-            <div id="paypal-button-container"></div>
-          </div>
-
-          <!-- Stripe Wrapper -->
-          <div id="wrapper-pay-stripe" style="display: none; margin-top: 12px;">
-            <div class="stripe-card-form">
-              <div class="form-group">
-                <label for="input-stripe-card" data-i18n="label_stripe_card_number">Card Number *</label>
-                <input type="text" id="input-stripe-card" class="form-control" placeholder="4111 2222 3333 4444" maxlength="19">
-              </div>
-              <div class="form-row" style="display: flex; gap: 12px;">
-                <div class="form-group" style="flex: 1;">
-                  <label for="input-stripe-expiry" data-i18n="label_stripe_card_expiry">Expiry (MM/YY) *</label>
-                  <input type="text" id="input-stripe-expiry" class="form-control" placeholder="12/28" maxlength="5">
-                </div>
-                <div class="form-group" style="flex: 1;">
-                  <label for="input-stripe-cvc" data-i18n="label_stripe_card_cvc">CVC *</label>
-                  <input type="text" id="input-stripe-cvc" class="form-control" placeholder="123" maxlength="4">
-                </div>
-              </div>
-              <button type="button" class="stripe-pay-btn" id="btn-stripe-pay">
-                <span id="stripe-pay-btn-text" data-i18n="btn_pay_stripe">Pay with Card</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Sandbox Test mode bypass button -->
-          <button class="test-bypass-btn" id="btn-test-bypass" type="button" data-i18n="btn_bypass_test">
-            ⚡ Skip Payment (Test Booking)
-          </button>
         </form>
 
       </div>
@@ -243,7 +202,7 @@
       <!-- Lookup reservation footer link -->
       <div class="sidebar-lookup-footer" style="margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-color); text-align: center;">
         <p style="font-size: 0.8rem; color: var(--text-secondary); margin: 0;">
-          <span data-i18n="link_lookup_prefix">Already reserved?</span> <a href="#" id="link-lookup-booking" style="color: #60a5fa; text-decoration: none; font-weight: 600;" data-i18n="link_lookup_action">Look Up / Pay Balance</a>
+          <span data-i18n="link_lookup_prefix">Already reserved?</span> <a href="#" id="link-lookup-booking" class="lookup-link" data-i18n="link_lookup_action">Look Up / Pay Balance</a>
         </p>
       </div>
     </aside>
@@ -260,32 +219,54 @@
           <p data-i18n="location_directions_subtitle">View the venue location on Google Maps / Satellite view</p>
         </div>
       </div>
-      <div class="location-map-wrapper">
-        <iframe 
-          src="https://maps.google.com/maps?q=24283+N+Hwy+244,Summers,AR+72769&t=k&z=17&output=embed" 
-          width="100%" 
-          height="280" 
-          style="border:0;" 
-          allowfullscreen="" 
+      <!-- Venue map, address and links are filled in by app.js from the event settings -->
+      <div class="location-map-wrapper" id="venue-map-wrapper">
+        <iframe
+          id="venue-map"
+          title="Venue map"
+          data-i18n-title="title_venue_map"
+          width="100%"
+          height="280"
+          style="border:0;"
+          allowfullscreen=""
           loading="lazy">
         </iframe>
       </div>
       <div class="location-details" style="display: flex; flex-direction: column; gap: 10px; padding: 4px 0;">
-        <p style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
-          <span>📍</span> <span data-i18n="location_address">Address:</span> <span style="font-weight: normal; color: var(--text-secondary);">24283 N Hwy 244, Summers, AR 72769</span>
+        <!-- Optional event details: each row is hidden while its setting is empty -->
+        <div id="event-info" class="event-info" style="display: none; flex-direction: column; gap: 6px;">
+          <p class="event-info-row" id="event-name-row" style="display: none;">
+            <strong id="event-name"></strong>
+          </p>
+          <p class="event-info-row" id="event-dates-row" style="display: none;">
+            <span>📅</span> <span data-i18n="location_dates">Date:</span> <span class="event-info-value" id="event-dates"></span>
+          </p>
+          <p class="event-info-row" id="venue-name-row" style="display: none;">
+            <span>🏠</span> <span data-i18n="location_venue">Venue:</span> <span class="event-info-value" id="venue-name"></span>
+          </p>
+          <p class="event-info-row" id="event-contact-row" style="display: none;">
+            <span>☎️</span> <span data-i18n="location_contact">Questions? Contact:</span> <span class="event-info-value" id="event-contact"></span>
+          </p>
+        </div>
+        <p id="venue-address-row" style="font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 8px;">
+          <span>📍</span> <span data-i18n="location_address">Address:</span> <span id="venue-address" style="font-weight: normal; color: var(--text-secondary);"></span>
         </p>
-        <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px;">
-          <a href="https://www.google.com/maps/dir/?api=1&destination=24283+N+Hwy+244,Summers,AR+72769" 
-             target="_blank" 
+        <div id="venue-links" style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px;">
+          <a href="#"
+             id="btn-directions"
+             target="_blank"
+             rel="noopener noreferrer" 
              class="btn-primary" 
-             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);"
+             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; min-height: 44px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);"
              data-i18n="btn_directions">
             🚗 Get Directions
           </a>
-          <a href="https://maps.google.com/maps?q=24283+N+Hwy+244,Summers,AR+72769" 
-             target="_blank" 
+          <a href="#"
+             id="btn-open-gmaps"
+             target="_blank"
+             rel="noopener noreferrer" 
              class="btn-secondary" 
-             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md);"
+             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); min-height: 44px;"
              data-i18n="btn_open_gmaps">
             🌐 Open in Google Maps
           </a>
@@ -383,81 +364,6 @@
     </div>
   </div>
 
-  <!-- ADMIN LOGBOOK MODAL OVERLAY -->
-  <div class="modal-overlay" id="modal-admin-logbook">
-    <div class="admin-modal">
-      <div class="admin-header">
-        <div class="admin-header-title">
-          <span class="admin-icon">📊</span>
-          <div>
-            <h3 data-i18n="admin_title">Bookkeeping Reservation Logbook</h3>
-            <p data-i18n="admin_subtitle">View, print, and export all active booth reservations logged in Supabase</p>
-          </div>
-        </div>
-        <button class="admin-btn-close-x" id="btn-admin-close-x">&times;</button>
-      </div>
-
-      <div class="admin-content">
-        <!-- Stats Summary Section -->
-        <div class="admin-stats-grid">
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_total">Total Reservations</span>
-            <span class="admin-stat-value" id="admin-stat-count">0</span>
-          </div>
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_revenue">Total Revenue Collected</span>
-            <span class="admin-stat-value" id="admin-stat-revenue">$0.00</span>
-          </div>
-          <div class="admin-stat-card">
-            <span class="admin-stat-label" data-i18n="admin_label_db">Database Status</span>
-            <span class="admin-stat-value" id="admin-stat-db" style="color: var(--color-success); font-size: 1.1rem;" data-i18n="admin_db_connected">Connected</span>
-          </div>
-        </div>
-
-        <!-- Filters Section -->
-        <div class="admin-filters-bar">
-          <div class="search-input-wrapper">
-            <span class="search-icon">🔍</span>
-            <input type="text" id="admin-search-input" placeholder="Search by Business, Contact Name, Booth ID, or Transaction ID..." data-i18n-placeholder="admin_placeholder_search" />
-          </div>
-        </div>
-
-        <!-- Table Container -->
-        <div class="admin-table-wrapper">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th style="width: 80px;" data-i18n="admin_th_booth">Booth #</th>
-                <th data-i18n="admin_th_business">Business / Vendor</th>
-                <th data-i18n="admin_th_contact">Contact Name</th>
-                <th data-i18n="admin_th_email">Email Address</th>
-                <th data-i18n="admin_th_phone">Phone Number</th>
-                <th style="width: 110px;" data-i18n="admin_th_price">Price Paid</th>
-                <th data-i18n="admin_th_mode">Payment Mode</th>
-                <th data-i18n="admin_th_paymethod">Payment Method</th>
-                <th data-i18n="admin_th_date">Date & Time</th>
-                <th data-i18n="admin_th_txid">Transaction ID</th>
-              </tr>
-            </thead>
-            <tbody id="admin-table-body">
-              <!-- Dynamically populated rows -->
-            </tbody>
-          </table>
-          <div class="admin-table-empty" id="admin-table-empty-state" style="display: none;">
-            <p data-i18n="admin_empty">No bookings matching your search query were found.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Footer Actions -->
-      <div class="admin-footer">
-        <button class="admin-btn-export" id="btn-admin-export" data-i18n="btn_admin_export">📥 Export to Excel (CSV)</button>
-        <button class="admin-btn-print" id="btn-admin-print" data-i18n="btn_admin_print">🖨 Print Logbook</button>
-        <button class="admin-btn-close" id="btn-admin-close" data-i18n="btn_admin_close">Close</button>
-      </div>
-    </div>
-  </div>
-
   <!-- LOOKUP RESERVATION MODAL OVERLAY -->
   <div class="modal-overlay" id="modal-lookup">
     <div class="lookup-modal">
@@ -469,7 +375,7 @@
             <p data-i18n="lookup_subtitle">Search by registered email and transaction ID to pay remaining balance</p>
           </div>
         </div>
-        <button class="lookup-btn-close-x" id="btn-lookup-close-x">&times;</button>
+        <button class="lookup-btn-close-x" id="btn-lookup-close-x" type="button" aria-label="Close" data-i18n-aria-label="btn_close">&times;</button>
       </div>
       
       <div class="lookup-content">
@@ -480,25 +386,25 @@
         </div>
 
         <!-- Search form -->
-        <form id="form-lookup" onsubmit="return false;" style="display: flex; flex-direction: column; gap: 14px;">
+        <form id="form-lookup" style="display: flex; flex-direction: column; gap: 14px;">
           <div class="form-group">
             <label for="input-lookup-email" data-i18n="lookup_label_email">Registered Email Address *</label>
-            <input type="email" id="input-lookup-email" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
+            <input type="email" id="input-lookup-email" maxlength="254" class="form-control" placeholder="johndoe@example.com" data-i18n-placeholder="placeholder_email" required>
           </div>
           
           <div class="form-group" id="group-lookup-txid">
             <label for="input-lookup-txid" data-i18n="lookup_label_txid">Original Transaction ID *</label>
-            <input type="text" id="input-lookup-txid" class="form-control" placeholder="MOCK-PAY-XXXXXX or PAYID-XXXXXX" data-i18n-placeholder="lookup_placeholder_txid" required>
+            <input type="text" id="input-lookup-txid" maxlength="100" class="form-control" placeholder="DEMO-XXXXXXXX or PAYID-XXXXXX"data-i18n-placeholder="lookup_placeholder_txid" required>
           </div>
 
           <div id="group-lookup-details" style="display: none; flex-direction: column; gap: 14px;">
             <div class="form-group">
               <label for="input-lookup-name" data-i18n="label_contact_name">Contact Full Name *</label>
-              <input type="text" id="input-lookup-name" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name">
+              <input type="text" id="input-lookup-name" maxlength="100" class="form-control" placeholder="John Doe" data-i18n-placeholder="placeholder_name">
             </div>
             <div class="form-group">
               <label for="input-lookup-phone" data-i18n="label_phone">Phone Number *</label>
-              <input type="tel" id="input-lookup-phone" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone">
+              <input type="tel" id="input-lookup-phone" maxlength="30" class="form-control" placeholder="(555) 000-0000" data-i18n-placeholder="placeholder_phone">
             </div>
           </div>
 
@@ -513,7 +419,7 @@
         </div>
 
         <!-- Error state -->
-        <div id="lookup-error" class="lookup-alert-error" style="display: none; background: #fef2f2; border: 1px solid #ef4444; color: #991b1b; padding: 14px; border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.4; margin-top: 16px;" data-i18n="lookup_error">
+        <div id="lookup-error" class="lookup-alert-error" style="display: none; background: #fef2f2; border: 1px solid #b91c1c; color: #991b1b; padding: 14px; border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.4; margin-top: 16px;" data-i18n="lookup_error">
           ❌ No reservation matching those details was found. Please check your spelling and try again.
         </div>
 
@@ -557,46 +463,11 @@
               <p style="font-size: 0.8rem; margin-top: 4px; color: #78350f;" data-i18n="lookup_balance_note">You previously paid the deposit. The remaining registration balance must be paid to secure your reserved booth.</p>
             </div>
             
+            <!-- Balance payment buttons are drawn here by payments.js -->
             <div class="form-group" style="margin-top: 4px;">
               <label data-i18n="lookup_label_payment_method">Select Payment Method</label>
-              <div class="payment-method-selector" style="margin-bottom: 12px;">
-                <button type="button" class="pay-method-btn active" id="btn-balance-paypal">PayPal</button>
-                <button type="button" class="pay-method-btn" id="btn-balance-stripe">Stripe (Card)</button>
-              </div>
-              
-              <!-- PayPal Balance Wrapper -->
-              <div id="wrapper-balance-paypal" style="display: block;">
-                <div id="paypal-balance-button-container" style="margin-top: 8px;"></div>
-              </div>
-
-              <!-- Stripe Balance Wrapper -->
-              <div id="wrapper-balance-stripe" style="display: none;">
-                <div class="stripe-card-form">
-                  <div class="form-group">
-                    <label for="input-balance-card" data-i18n="label_stripe_card_number">Card Number *</label>
-                    <input type="text" id="input-balance-card" class="form-control" placeholder="4111 2222 3333 4444" maxlength="19">
-                  </div>
-                  <div class="form-row" style="display: flex; gap: 12px;">
-                    <div class="form-group" style="flex: 1;">
-                      <label for="input-balance-expiry" data-i18n="label_stripe_card_expiry">Expiry (MM/YY) *</label>
-                      <input type="text" id="input-balance-expiry" class="form-control" placeholder="12/28" maxlength="5">
-                    </div>
-                    <div class="form-group" style="flex: 1;">
-                      <label for="input-balance-cvc" data-i18n="label_stripe_card_cvc">CVC *</label>
-                      <input type="text" id="input-balance-cvc" class="form-control" placeholder="123" maxlength="4">
-                    </div>
-                  </div>
-                  <button type="button" class="stripe-pay-btn" id="btn-stripe-balance-pay">
-                    <span id="stripe-balance-pay-btn-text" data-i18n="btn_pay_balance_stripe">Pay Balance with Card</span>
-                  </button>
-                </div>
-              </div>
+              <div id="balance-payment-container" class="payment-container"></div>
             </div>
-
-            <!-- TEMP: Test bypass button (Remove before production) -->
-            <button class="test-bypass-btn" id="btn-bypass-balance" type="button" style="width: 100%; padding: 10px;" data-i18n="btn_bypass_balance">
-              ⚡ Skip Payment (Test Balance Payment)
-            </button>
           </div>
         </div>
 
@@ -620,10 +491,25 @@
     <span id="tip-price" style="font-weight: 600; color: #a855f7;">$0.00</span>
   </div>
 
-  <!-- PayPal JavaScript SDK (v5) -->
-  <!-- Note: Standard Sandbox Client ID = "test" is imported. This is secure and enables the sandbox portal popup -->
-  <script src="https://www.paypal.com/sdk/js?client-id=test&currency=USD"></script>
   
+  <!-- PAGE FOOTER: link to the admin pages (admin.html has its own sign-in) -->
+  <footer class="site-footer">
+    <a href="admin.html" id="link-admin-signin" class="site-footer-link" data-i18n="link_admin_signin">Admin sign-in</a>
+  </footer>
+
+  <!-- Shared helpers (safe text, money, languages) used by every page -->
+  <script src="shared.js"></script>
+  <!-- Deployment settings (demo/live mode, database address, payment IDs) -->
+  <script src="site-config.js"></script>
+  <!-- Event settings template: booth types, prices, booths, venue -->
+  <script src="event-settings.default.js"></script>
+  <!-- Data layer: bookings and settings (browser storage in demo, Supabase in live) -->
+  <script src="store.js"></script>
+  <!-- Payment layer: demo buttons, or PayPal (loaded only in live mode) -->
+  <script src="payments.js"></script>
+  <!-- Draws the booth map and legend (shared with the admin map editor) -->
+  <script src="map-draw.js"></script>
+
   <!-- Application JS Logic -->
   <script src="app.js"></script>
 </body>
