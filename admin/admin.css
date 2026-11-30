@@ -783,6 +783,98 @@ body.panel-open {
   margin-top: 8px;
 }
 
+/* --- BOOTH MAP EDITOR (admin/map-editor.js) --- */
+.map-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.map-editor-canvas {
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.map-editor-canvas:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.map-editor-canvas svg,
+.map-preview-canvas svg {
+  display: block;
+  width: 100%;
+}
+
+/* Booths and landmarks can be dragged with a finger without scrolling */
+.editor-booth,
+.resize-handle,
+.editor-landmark,
+.editor-landmark * {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: move;
+}
+
+.resize-handle {
+  fill: #d97706;
+  stroke: #ffffff;
+  stroke-width: 1px;
+  cursor: nwse-resize;
+}
+
+.landmark-selected {
+  filter: drop-shadow(0 0 3px #d97706) drop-shadow(0 0 3px #d97706);
+}
+
+.map-status {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 4px 0;
+}
+
+.map-status-dirty {
+  color: #92400e;
+  font-weight: 700;
+}
+
+.form-grid-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.details-summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* Preview of the draft map, over the page */
+#map-preview {
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.preview-dialog {
+  background: var(--bg-card);
+  margin: 16px auto;
+  width: calc(100% - 32px);
+  max-width: 1100px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border-radius: var(--border-radius-lg);
+  padding: 16px;
+}
+
+.map-preview-canvas {
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md);
+  margin-top: 12px;
+}
+
 /* --- RECEIPT PAGE (receipt.html) --- */
 body.receipt-page {
   background: #ffffff;
@@ -1025,5 +1117,16 @@ body.receipt-page {
 @media (min-width: 1000px) {
   .charts-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Map editor: map and tools side by side on computers */
+@media (min-width: 1100px) {
+  .map-editor-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .map-editor-side .form-grid {
+    grid-template-columns: 1fr 1fr;
   }
 }

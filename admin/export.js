@@ -205,7 +205,7 @@
 
   async function saveRestored(data, fileName) {
     try {
-      app.settings = await store.saveSettings(data.settings);
+      app.settingsSaved(await store.saveSettings(data.settings)); // tells the other tabs too
       const file = String(fileName).slice(0, 100);
       await store.logHistory('settings_restored', '', `Settings restored from ${file} (exported ${String(data.exportedAt || 'unknown').slice(0, 40)})`,
         { file: file });

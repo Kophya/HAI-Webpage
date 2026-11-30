@@ -221,6 +221,105 @@ async function waitFor(check, timeoutMs, message) {
   throw new Error(message || "Timed out waiting for condition");
 }
 
+// The steps of the map editor test (the test sets the screen size first)
+async function mapEditorSteps() {
+  await openAdmin('owner', 'admin.html#map', { beforeLoad: () => seedBookings(adminTestBookings()) });
+  const { win, doc } = getApp();
+  const canvas = doc.getElementById('map-editor-canvas');
+  await waitFor(() => canvas.querySelectorAll('rect.svg-booth').length === 59, 3000, "The editor should draw all 59 booths");
+  const rect = (id) => canvas.querySelector(`rect.svg-booth[data-booth-id="${id}"]`);
+  const draftBooth = (id) => win.adminMapEditor.draft.booths.find(b => b.id === id);
+  const savedBefore = JSON.stringify((await win.store.getSettings()).booths);
+  const setInput = (id, value) => { const el = doc.getElementById(id); el.value = value; el.dispatchEvent(new Event('change')); };
+  win.confirm = () => true;
+
+  // Choose booth 39 and drag it (pointer events, like a finger or mouse)
+  rect('39').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  assert(doc.getElementById('booth-id').value === '39', "Clicking a booth shows it in the form");
+  const box = rect('39').getBoundingClientRect();
+  const at = (dx, dy) => ({ clientX: box.left + box.width / 2 + dx, clientY: box.top + box.height / 2 + dy, bubbles: true, pointerId: 1, button: 0 });
+  rect('39').dispatchEvent(new win.PointerEvent('pointerdown', at(0, 0)));
+  win.dispatchEvent(new win.PointerEvent('pointermove', at(37, 23)));
+  win.dispatchEvent(new win.PointerEvent('pointerup', at(37, 23)));
+  const moved = draftBooth('39');
+  assert(moved.x > 66 && moved.x % 2 === 0 && moved.y % 2 === 0, `Dragging moves the booth and snaps to the grid of 2: ${moved.x},${moved.y}`);
+  assert(doc.getElementById('map-status').textContent.includes('unpublished'), "The page says there are unpublished changes");
+  assert(JSON.stringify((await win.store.getSettings()).booths) === savedBefore, "Nothing is saved before Publish");
+  win.adminMapEditor.undo();
+  assert(draftBooth('39').x === 66 && draftBooth('39').y === 60, "Undo puts it back");
+  win.adminMapEditor.redo();
+  assert(draftBooth('39').x === moved.x, "Redo moves it again");
+
+  // Arrow keys and number inputs
+  const x = draftBooth('39').x;
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+  assert(draftBooth('39').x === x + 2 && draftBooth('39').y === moved.y + 10, "Arrow keys move by 2 (Shift: 10)");
+  setInput('booth-w', '30');
+  assert(draftBooth('39').w === 30, "Width can be typed in");
+  setInput('booth-w', '1');
+  assert(isShown(doc.getElementById('booth-w-error')) && draftBooth('39').w === 30, "Too small a width is refused with a message");
+
+  // At least 20 undo steps
+  for (let i = 0; i < 25; i++) canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  for (let i = 0; i < 25; i++) win.adminMapEditor.undo();
+  assert(draftBooth('39').x === x + 2, `25 steps can be undone (x ${draftBooth('39').x}, expected ${x + 2})`);
+
+  // Add a Food booth: new number, at a free spot
+  setInput('new-booth-type', 'Food');
+  doc.getElementById('btn-add-booth').dispatchEvent(new MouseEvent('click'));
+  const added = draftBooth('58');
+  assert(added && added.type === 'Food' && doc.getElementById('booth-id').value === '58', "A new Food booth 58 is added and chosen");
+  assert(!win.adminMapEditor.draft.booths.some(b => b.id !== '58' && win.mapDraw.boxesOverlap(b, added)), "The new booth is placed at a free spot");
+  doc.getElementById('btn-duplicate-booth').dispatchEvent(new MouseEvent('click'));
+  assert(draftBooth('59') && draftBooth('59').type === 'Food', "Duplicate makes booth 59");
+  setInput('booth-x', String(added.x));
+  setInput('booth-y', String(added.y));
+  assert(/Booth (58 overlaps booth 59|59 overlaps booth 58)/.test(doc.getElementById('map-checks').textContent), `Overlap warning expected: ${doc.getElementById('map-checks').textContent}`);
+  setInput('booth-id', '58');
+  assert(isShown(doc.getElementById('booth-id-error')) && doc.getElementById('booth-id-error').textContent.includes('already exists'), "Duplicate booth numbers are refused");
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  assert(!draftBooth('59'), "The Delete key removes the chosen booth (after asking)");
+
+  // Booked booth 14: can move, can't change type or be deleted
+  win.adminMapEditor.selectBooth('14');
+  assert(doc.getElementById('booth-type').disabled && doc.getElementById('btn-delete-booth').disabled && isShown(doc.getElementById('booth-booked-note')), "Booked booth: type and delete are blocked");
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  assert(draftBooth('14') && doc.getElementById('map-message').textContent.includes('active booking'), "Deleting a booked booth is refused");
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  assert(draftBooth('14').y === 328, "A booked booth can be moved");
+
+  // Landmarks: change a text and add a label
+  setInput('landmark-select', '0');
+  setInput('landmark-text-en', 'Big Tent');
+  doc.getElementById('btn-add-label').dispatchEvent(new MouseEvent('click'));
+  assert(win.adminMapEditor.draft.landmarks.some(m => m.text && m.text.en === 'New label' && m.text.hm), "A text label can be added (English and Hmong)");
+
+  // Preview shows the draft without saving
+  doc.getElementById('btn-map-preview').dispatchEvent(new MouseEvent('click'));
+  assert(isShown(doc.getElementById('map-preview')) && doc.querySelector('#map-preview-canvas rect[data-booth-id="58"]'), "Preview shows the new booth");
+  assert(doc.querySelector('#map-preview-legend [data-legend-type="Food"]'), "Preview shows the legend");
+  doc.getElementById('btn-preview-close').dispatchEvent(new MouseEvent('click'));
+  assert(!(await win.store.getSettings()).booths.some(b => b.id === '58'), "Preview does not save");
+
+  // Publish
+  doc.getElementById('btn-map-publish').dispatchEvent(new MouseEvent('click'));
+  await waitFor(() => doc.getElementById('map-message').textContent.includes('Map published'), 3000, `Publish should succeed: ${doc.getElementById('map-message').textContent}`);
+  const saved = await win.store.getSettings();
+  assert(saved.booths.find(b => b.id === '58').type === 'Food' && saved.landmarks[0].text.en === 'Big Tent' && saved.booths.find(b => b.id === '14').y === 328,
+    "The published map is saved");
+  assert((await win.store.listHistory()).some(e => e.action === 'settings_saved' && e.details && e.details.part === 'map'), "Publishing is logged in the history");
+  assert(!win.adminMapEditor.isDirty(), "After publishing there are no unpublished changes");
+
+  // Publishing is refused if a booked booth was deleted; Discard reverts
+  win.adminMapEditor.draft.booths = win.adminMapEditor.draft.booths.filter(b => b.id !== '21');
+  win.adminMapEditor.render();
+  await win.adminMapEditor.publish();
+  assert(doc.getElementById('map-message').textContent.includes('#21'), `Publishing must be refused, naming booth #21: ${doc.getElementById('map-message').textContent}`);
+  doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+  assert(draftBooth('21') && !win.adminMapEditor.isDirty(), "Discard changes goes back to the published map");
+}
+
 // Test definitions
 const testCases = [
   {
@@ -1534,7 +1633,7 @@ const testCases = [
       const extra = Object.keys(hm).filter(key => !(key in en));
       assert(extra.length === 0, `Only in the Hmong admin table: ${extra.join(', ')}`);
       // Texts that are meant to be the same in both languages (names, codes)
-      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo', 'void_method_paypal', 'field_email'];
+      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo', 'void_method_paypal', 'field_email', 'map_booth_title'];
       const same = Object.keys(en).filter(key => en[key] === hm[key] && !SAME_ON_PURPOSE.includes(key));
       assert(same.length === 0, `These Hmong admin texts are still English: ${same.join(', ')}`);
 
@@ -2288,6 +2387,39 @@ const testCases = [
       let error = null;
       try { await win.store.saveSettings(await win.store.getSettings(), 'types'); } catch (err) { error = err; }
       assert(error && error.code === 'owner_only', "The store refuses settings changes from staff");
+    }
+  },
+  {
+    id: "admin-map-editor",
+    name: "Map editor: drag with snap, arrow keys, resize, add, duplicate, delete (with confirm), undo/redo 20+ steps, warnings, preview and publish; booked booths protected",
+    fn: async () => {
+      iframe.style.width = "1200px"; // the editor needs at least 768px
+      try {
+        await mapEditorSteps();
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "admin-map-editor-small-screens",
+    name: "Map editor: phones get a 'bigger screen' message and a view-only map; staff can only look",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await openAdmin('owner', 'admin.html#map');
+      let { doc } = getApp();
+      await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map is shown on phones");
+      assert(isShown(doc.getElementById('map-small-screen')) && doc.getElementById('map-small-screen').textContent.includes('bigger screen'), "Phones get the bigger-screen message");
+      assert(!isShown(doc.getElementById('map-editor-tools')) && !isShown(doc.getElementById('map-toolbar')), "No editing tools on phones");
+      assert(!doc.querySelector('#map-editor-canvas .editor-booth'), "Booths can't be dragged on phones");
+      iframe.style.width = "800px";
+      await openAdmin('staff', 'admin.html?as=staff#map');
+      ({ doc } = getApp());
+      await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "Staff see the map");
+      assert(isShown(doc.getElementById('map-staff-note')) && !isShown(doc.getElementById('map-editor-tools')), "Staff only look");
+      iframe.style.width = "100%";
+      iframe.style.height = "100%";
     }
   },
   {

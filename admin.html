@@ -189,6 +189,163 @@
 
       <!-- MAP & BOOTH TYPES -->
       <section class="admin-section" id="section-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+        <!-- BOOTH MAP EDITOR (admin/map-editor.js): works on a draft until Publish -->
+        <div class="admin-card" id="map-editor-card">
+          <div class="section-head">
+            <h2 data-i18n="map_title">Booth map</h2>
+            <div class="button-row" id="map-toolbar">
+              <button class="btn-small" id="btn-map-undo" type="button" data-i18n="btn_undo">Undo</button>
+              <button class="btn-small" id="btn-map-redo" type="button" data-i18n="btn_redo">Redo</button>
+              <button class="btn-secondary" id="btn-map-preview" type="button" data-i18n="btn_preview">Preview</button>
+              <button class="btn-primary-admin" id="btn-map-publish" type="button" data-i18n="btn_publish">Publish</button>
+              <button class="btn-danger" id="btn-map-discard" type="button" data-i18n="btn_discard">Discard changes</button>
+            </div>
+          </div>
+          <p class="muted" id="map-intro" data-i18n="map_intro">Changes are made on a draft.</p>
+          <p class="note-box" id="map-small-screen" data-i18n="map_small_screen" hidden>The map editor needs a bigger screen.</p>
+          <p class="note-box" id="map-staff-note" data-i18n="map_staff_note" hidden>Only owners can change the map.</p>
+          <p class="map-status" id="map-status" role="status"></p>
+          <p class="form-message" id="map-message" role="alert" hidden></p>
+          <div class="checks-box" id="map-checks" hidden></div>
+
+          <div class="map-editor-layout">
+            <!-- The map; booths can be dragged (mouse, pen or finger) -->
+            <div class="map-editor-canvas" id="map-editor-canvas" tabindex="0" role="application" data-i18n-aria-label="aria_map_editor" aria-label="Booth map editor"></div>
+
+            <!-- Tools: add a booth, the chosen booth, map size, landmarks -->
+            <div class="map-editor-side" id="map-editor-tools">
+              <div class="detail-block">
+                <h3 data-i18n="map_add_title">Add a booth</h3>
+                <div class="field">
+                  <label for="new-booth-type" data-i18n="label_new_booth_type">Booth type</label>
+                  <select id="new-booth-type"></select>
+                </div>
+                <div class="button-row">
+                  <button class="btn-primary-admin" id="btn-add-booth" type="button" data-i18n="btn_add_booth">+ Add booth</button>
+                </div>
+              </div>
+
+              <div class="detail-block" id="booth-panel">
+                <h3 id="booth-panel-title"></h3>
+                <p class="muted" id="booth-panel-empty" data-i18n="map_no_selection">Choose a booth on the map to change it.</p>
+                <div id="booth-fields" hidden>
+                  <p class="note-box" id="booth-booked-note" data-i18n="map_booked_note" hidden>This booth has an active booking.</p>
+                  <div class="form-grid">
+                    <div class="field">
+                      <label for="booth-id" data-i18n="label_booth_id">Booth number (id)</label>
+                      <input id="booth-id" type="text" maxlength="20" autocomplete="off">
+                      <p class="field-error" id="booth-id-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-label" data-i18n="label_booth_label">Number painted on the map</label>
+                      <input id="booth-label" type="text" maxlength="20" autocomplete="off">
+                      <p class="field-error" id="booth-label-error" hidden></p>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="booth-type" data-i18n="label_booth_type">Booth type</label>
+                    <select id="booth-type"></select>
+                    <p class="field-error" id="booth-type-error" hidden></p>
+                  </div>
+                  <div class="form-grid form-grid-4">
+                    <div class="field">
+                      <label for="booth-x" data-i18n="label_booth_x">Left (x)</label>
+                      <input id="booth-x" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="booth-x-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-y" data-i18n="label_booth_y">Top (y)</label>
+                      <input id="booth-y" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="booth-y-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-w" data-i18n="label_booth_w">Width</label>
+                      <input id="booth-w" type="number" step="1" min="4" inputmode="numeric">
+                      <p class="field-error" id="booth-w-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="booth-h" data-i18n="label_booth_h">Height</label>
+                      <input id="booth-h" type="number" step="1" min="4" inputmode="numeric">
+                      <p class="field-error" id="booth-h-error" hidden></p>
+                    </div>
+                  </div>
+                  <label class="check-field" for="booth-prereserved">
+                    <input id="booth-prereserved" type="checkbox">
+                    <span data-i18n="label_prereserved">Pre-reserved by the organizer</span>
+                  </label>
+                  <div class="button-row">
+                    <button class="btn-small" id="btn-duplicate-booth" type="button" data-i18n="btn_duplicate">Duplicate</button>
+                    <button class="btn-danger" id="btn-delete-booth" type="button" data-i18n="btn_delete_booth">Delete booth</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="detail-block">
+                <h3 data-i18n="map_size_title">Map size</h3>
+                <div class="form-grid form-grid-2">
+                  <div class="field">
+                    <label for="map-width" data-i18n="label_map_width">Width</label>
+                    <input id="map-width" type="number" step="10" min="100" inputmode="numeric">
+                    <p class="field-error" id="map-width-error" hidden></p>
+                  </div>
+                  <div class="field">
+                    <label for="map-height" data-i18n="label_map_height">Height</label>
+                    <input id="map-height" type="number" step="10" min="100" inputmode="numeric">
+                    <p class="field-error" id="map-height-error" hidden></p>
+                  </div>
+                </div>
+              </div>
+
+              <details class="detail-block" id="landmarks-block">
+                <summary class="details-summary" data-i18n="map_landmarks_title">Landmarks</summary>
+                <div class="field">
+                  <label for="landmark-select" data-i18n="label_landmark">Landmark</label>
+                  <select id="landmark-select"></select>
+                </div>
+                <div id="landmark-fields" hidden>
+                  <div class="field">
+                    <label for="landmark-text-en" data-i18n="label_landmark_text_en">Text (English)</label>
+                    <input id="landmark-text-en" type="text" maxlength="200" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label for="landmark-text-hm" data-i18n="label_landmark_text_hm">Text (Hmong)</label>
+                    <input id="landmark-text-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                  </div>
+                  <div class="form-grid form-grid-2">
+                    <div class="field">
+                      <label for="landmark-x" data-i18n="label_booth_x">Left (x)</label>
+                      <input id="landmark-x" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="landmark-x-error" hidden></p>
+                    </div>
+                    <div class="field">
+                      <label for="landmark-y" data-i18n="label_booth_y">Top (y)</label>
+                      <input id="landmark-y" type="number" step="1" inputmode="numeric">
+                      <p class="field-error" id="landmark-y-error" hidden></p>
+                    </div>
+                  </div>
+                </div>
+                <div class="button-row">
+                  <button class="btn-small" id="btn-add-label" type="button" data-i18n="btn_add_label">+ Add text label</button>
+                  <button class="btn-danger" id="btn-delete-landmark" type="button" data-i18n="btn_delete_landmark" hidden>Delete landmark</button>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <!-- MAP PREVIEW: the draft as the public page will show it (nothing saved) -->
+        <div class="panel-overlay" id="map-preview" hidden>
+          <div class="preview-dialog" role="dialog" aria-modal="true" aria-labelledby="map-preview-title">
+            <div class="panel-head">
+              <h2 id="map-preview-title" data-i18n="map_preview_title">Preview of the public map</h2>
+              <button class="btn-small" id="btn-preview-close" type="button" data-i18n="btn_close">Close</button>
+            </div>
+            <p class="muted" data-i18n="map_preview_note">This is how vendors will see the map after you press Publish.</p>
+            <div class="legend-items" id="map-preview-legend"></div>
+            <div class="map-preview-canvas" id="map-preview-canvas"></div>
+          </div>
+        </div>
+
         <!-- BOOTH TYPES AND PRICES (admin/booth-types.js) -->
         <div class="admin-card" id="types-card">
           <div class="section-head">
@@ -592,5 +749,6 @@
   <script src="admin/export.js"></script>
   <script src="admin/charts.js"></script>
   <script src="admin/booth-types.js"></script>
+  <script src="admin/map-editor.js"></script>
 </body>
 </html>
