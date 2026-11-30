@@ -52,6 +52,37 @@ def load_site_headers():
 
 SITE_HEADERS = load_site_headers()
 
+
+def check_vendor_files():
+    """Check that every third-party file in vendor/ is exactly the pinned
+    version: its SHA-256 checksum must match the table in vendor/README.md.
+    Returns a list of problems in plain words ([] = all good)."""
+    import hashlib
+    import re
+    vendor_dir = os.path.join(ROOT_DIR, 'vendor')
+    readme = os.path.join(vendor_dir, 'README.md')
+    if not os.path.exists(readme):
+        return ['vendor/README.md is missing, so the vendor files cannot be checked.']
+    with open(readme, encoding='utf-8') as f:
+        # Table rows look like: | `chart.umd.min.js` | ... | `de3157...` |
+        listed = dict(re.findall(r'^\|\s*`([^`]+)`\s*\|.*`([0-9a-f]{64})`\s*\|\s*$', f.read(), re.M))
+    problems = []
+    for path in sorted(glob.glob(os.path.join(vendor_dir, '*.js'))):
+        name = os.path.basename(path)
+        with open(path, 'rb') as f:
+            actual = hashlib.sha256(f.read()).hexdigest()
+        if name not in listed:
+            problems.append(f'vendor/{name} has no SHA-256 checksum in vendor/README.md. Add a table row for it '
+                            f'(its checksum is {actual}).')
+        elif listed[name] != actual:
+            problems.append(f'vendor/{name} is not the pinned version: its SHA-256 checksum is {actual}, '
+                            f'but vendor/README.md says {listed[name]}. Put the original file back, or update '
+                            f'the table if you upgraded it on purpose.')
+    for name in sorted(listed):
+        if name.endswith('.js') and not os.path.exists(os.path.join(vendor_dir, name)):
+            problems.append(f'vendor/{name} is listed in vendor/README.md but the file is missing.')
+    return problems
+
 # Common browser installations on Windows
 CHROME_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -167,6 +198,14 @@ def main():
     print("="*60)
     print("         HAI RESERVATION WEB PAGE - AUTOMATED DIAGNOSTICS")
     print("="*60)
+
+    # Third-party files must be exactly the pinned versions
+    vendor_problems = check_vendor_files()
+    if vendor_problems:
+        for problem in vendor_problems:
+            print(f"[FAIL] | {problem}")
+    else:
+        print("[*] vendor/ files match the SHA-256 checksums in vendor/README.md.")
     print(f"[*] Starting local HTTP test server on port {args.port}...")
     
     # Start server thread
@@ -246,6 +285,10 @@ def main():
             passed_all = False
         else:
             print("No Content-Security-Policy violations.")
+
+        if vendor_problems:
+            print(f"[FAIL] | {len(vendor_problems)} problem(s) with the files in vendor/ (see the top of this report).")
+            passed_all = False
 
         if passed_all:
             print("Success: All diagnostics passed!")

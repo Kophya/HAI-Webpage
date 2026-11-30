@@ -2929,6 +2929,152 @@ const testCases = [
     }
   },
   {
+    id: "security-settings-bad-values",
+    name: "Security: colours, text turns and map links with tricks in them are refused by checkSettings",
+    fn: async () => {
+      const { win } = getApp();
+      const base = () => JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS));
+      const codes = (s) => win.store.checkSettings(s).problems.map(p => p.code);
+      const textIndex = base().landmarks.findIndex(m => m.kind === 'text');
+      assert(textIndex >= 0, "(test setup) the template has a text landmark");
+      ['red;}</style>', 'url(javascript:alert(1))', '#fff\n', '#ffffff\n', '#ffffff;', 'red', ' #ffffff'].forEach(color => {
+        let s = base();
+        s.boothTypes.Food.color = color;
+        assert(codes(s).includes('type_color'), `Booth type colour ${JSON.stringify(color)} must be refused`);
+        s = base();
+        s.landmarks[textIndex].color = color;
+        assert(codes(s).includes('landmark'), `Landmark colour ${JSON.stringify(color)} must be refused`);
+      });
+      ['45', '45deg', '1e3', null, {}, NaN].forEach(rotate => {
+        const s = base();
+        s.landmarks[textIndex].rotate = rotate;
+        assert(codes(s).includes('landmark'), `Text turn ${JSON.stringify(rotate)} must be refused`);
+      });
+      ['javascript:alert(1)', ' javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,<script>alert(1)</script>', 'https://evil.example/'].forEach(url => {
+        const s = base();
+        s.event.venue.mapUrl = url;
+        assert(codes(s).includes('map_url'), `Map link ${JSON.stringify(url)} must be refused`);
+      });
+    }
+  },
+  {
+    id: "security-settings-parts-owner-only",
+    name: "Security: signed-out visitors and staff can't save any part of the settings (map, types, event)",
+    fn: async () => {
+      const tryAll = async (win) => {
+        const codes = [];
+        for (const part of ['map', 'types', 'event', undefined]) {
+          const settings = await win.store.getSettings();
+          settings.boothTypes.Food.fullPrice = 9999;
+          settings.event.name.en = 'Hacked';
+          settings.booths[0].x += 10;
+          try { await win.store.saveSettings(settings, part); codes.push('saved'); } catch (err) { codes.push(err.code); }
+        }
+        return codes;
+      };
+      let { win } = getApp();
+      const signedOut = await tryAll(win);
+      assert(signedOut.every(c => c === 'not_signed_in'), `Signed out: every part must be refused with not_signed_in, got ${signedOut}`);
+      await openAdmin('staff', 'admin.html');
+      ({ win } = getApp());
+      const staff = await tryAll(win);
+      assert(staff.every(c => c === 'owner_only'), `Staff: every part must be refused with owner_only, got ${staff}`);
+      for (const part of ['map', 'types', 'event']) {
+        let error = null;
+        try { await win.adminApp.saveSettingsPart(part, s => { s.event.name.en = 'Hacked'; }); } catch (err) { error = err; }
+        assert(error && error.code === 'owner_only', `Staff saving the ${part} part through the page must be refused, got ${error && error.code}`);
+      }
+      const saved = await win.store.getSettings();
+      assert(saved.boothTypes.Food.fullPrice === 1500 && saved.event.name.en !== 'Hacked', "Nothing was saved");
+    }
+  },
+  {
+    id: "security-void-other-booking",
+    name: "Security: a payment id from another booking can't void anything (payment_not_found)",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win } = getApp();
+      const fromB = (await win.store.getBooking('39')).payments[0].id;
+      let error = null;
+      try { await win.store.voidPayment('14', fromB, 'wrong booking'); } catch (err) { error = err; }
+      assert(error && error.code === 'payment_not_found', `Expected payment_not_found, got ${error && error.code}`);
+      assert(!(await win.store.getBooking('39')).payments[0].voided && !(await win.store.getBooking('14')).payments.some(p => p.voided), "Nothing is voided");
+    }
+  },
+  {
+    id: "security-settings-html-escaped",
+    name: "Security: HTML in every text setting is shown as plain text on the public page, every admin tab and the receipt",
+    fn: async () => {
+      const evil = (where) => `<img src=x id=xss-${where}><svg id=xss-svg-${where}></svg><script id=xss-script-${where}>window.xssRan=1</script>`.slice(0, 200);
+      const s = JSON.parse(JSON.stringify(getApp().win.HAI_DEFAULT_SETTINGS));
+      s.event = {
+        organizer: { en: evil('org-en'), hm: evil('org-hm') }, name: { en: evil('name-en'), hm: evil('name-hm') },
+        dates: { start: '2027-06-05', end: '2027-06-06' },
+        venue: { name: evil('venue'), address: evil('address'), mapUrl: 'https://maps.google.com/?q=<img/id=xss-url>' },
+        contact: { name: evil('contact'), email: '<img/src=x/id=xss-email>@x.co', phone: evil('phone') }
+      };
+      Object.keys(s.boothTypes).forEach(key => {
+        const t = s.boothTypes[key];
+        t.name = { en: evil(`type-${key}`), hm: evil(`typehm-${key}`) };
+        t.shortName = { en: evil(`short-${key}`), hm: evil(`shorthm-${key}`) };
+        t.size = evil(`size-${key}`);
+      });
+      s.booths.find(b => b.id === '14').label = evil('label');
+      s.landmarks.forEach((m, i) => { if (m.kind !== 'line') m.text = { en: evil(`mark${i}`), hm: evil(`markhm${i}`) }; });
+      const settingsText = JSON.stringify(s);
+      const prepare = () => { localStorage.setItem('hai_demo_settings', settingsText); seedBookings(adminTestBookings()); };
+      const noInjected = (doc, where) => {
+        const found = doc.querySelectorAll('[id^="xss-"]');
+        assert(found.length === 0, `${where}: HTML from the settings became elements: ${Array.from(found).map(e => e.id).join(', ')}`);
+        assert(!doc.defaultView.xssRan, `${where}: a script from the settings ran`);
+      };
+
+      await reloadApp('index.html', { beforeLoad: prepare });
+      let { win, doc } = getApp();
+      assert(win.SETTINGS.event.name.en.includes('<img'), "(test setup) the settings with HTML were accepted");
+      assert(doc.body.textContent.includes('xss-name-en'), "The text is shown as plain text");
+      noInjected(doc, 'Public page (English)');
+      win.setLanguage('hm');
+      noInjected(doc, 'Public page (Hmong)');
+
+      await openAdmin('owner', 'admin.html', { beforeLoad: prepare });
+      ({ win, doc } = getApp());
+      for (const tab of ['bookings', 'charts', 'map', 'event']) {
+        win.adminApp.showSection(tab);
+        await new Promise(r => setTimeout(r, 150));
+        noInjected(doc, `Admin ${tab} tab`);
+      }
+      if (win.adminMapEditor) {
+        doc.getElementById('btn-map-preview').dispatchEvent(new MouseEvent('click'));
+        noInjected(doc, 'Admin map preview');
+      }
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=14'); });
+      ({ win, doc } = getApp());
+      await waitFor(() => doc.getElementById('receipt-root').textContent.includes('xss-'), 3000, "The receipt shows the settings texts");
+      noInjected(doc, 'Receipt');
+    }
+  },
+  {
+    id: "security-storage-bad-settings",
+    name: "Security: an open public page keeps its map and an https map link when the stored settings become broken or harmful",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const boothCount = () => doc.querySelectorAll('rect.svg-booth').length;
+      assert(boothCount() === 59, "(test setup) the map is drawn");
+      localStorage.setItem('hai_demo_settings', '{"booths": [1, 2,');                 // not JSON
+      await new Promise(r => setTimeout(r, 400));
+      assert(boothCount() === 59, `Bad JSON: the map must stay drawn, got ${boothCount()} booths`);
+      const harmful = JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS));
+      harmful.event.venue.address = 'Somewhere 1';
+      harmful.event.venue.mapUrl = 'javascript:alert(1)';
+      localStorage.setItem('hai_demo_settings', JSON.stringify(harmful));
+      await new Promise(r => setTimeout(r, 400));
+      assert(boothCount() === 59, "Harmful settings: the map must stay drawn");
+      const link = doc.getElementById('btn-open-gmaps');
+      assert(!link.getAttribute('href') || link.href.startsWith('https:'), `The map link must stay https: ${link.href}`);
+    }
+  },
+  {
     id: "settings-odd-but-valid",
     name: "Public and admin pages work with unusual but valid settings (missing optional texts, labels, no short names)",
     fn: async () => {

@@ -2,6 +2,8 @@
 
 Files here are copied in at a pinned version so the site never depends on an outside CDN.
 Do not edit them. To upgrade, replace the file with the new version and update this table.
+`python3 run_tests.py` checks every `*.js` file here against the SHA-256 in this table and fails if one is different, missing or not listed.
+(Work out a checksum with `sha256sum file` on Linux, `shasum -a 256 file` on a Mac, or `certutil -hashfile file SHA256` on Windows.)
 
 | File | Library | Version | Source | License | SHA-256 |
 |---|---|---|---|---|---|
