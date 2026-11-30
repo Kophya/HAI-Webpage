@@ -423,13 +423,19 @@
                 <input id="type-size" type="text" maxlength="200" autocomplete="off">
                 <p class="field-error" id="type-size-error" hidden></p>
               </div>
-              <div class="field">
-                <label for="type-color" data-i18n="label_type_color">Colour</label>
+              <div class="field field-wide">
+                <span class="field-label" id="type-color-label" data-i18n="label_type_color">Colour</span>
+                <!-- Suggested colours (easy to tell apart), filled in by booth-types.js -->
+                <p class="muted" id="type-palette-label" data-i18n="label_type_color_presets">Suggested colours</p>
+                <div class="color-palette" id="type-color-palette" role="group" aria-labelledby="type-palette-label"></div>
                 <div class="color-row">
+                  <label for="type-color" data-i18n="label_type_color_custom">Custom colour</label>
                   <input id="type-color" type="color" value="#cbd5e1">
                   <span class="color-sample" id="type-color-sample" aria-hidden="true">12</span>
                 </div>
                 <p class="muted" id="type-color-preview"></p>
+                <!-- Live checks: look-alike colours and readable booth numbers -->
+                <ul class="warning-list color-checks" id="type-color-checks" aria-live="polite" hidden></ul>
                 <p class="field-error" id="type-color-error" hidden></p>
               </div>
               <div class="field">

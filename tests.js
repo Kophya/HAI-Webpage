@@ -2628,6 +2628,52 @@ const testCases = [
     }
   },
   {
+    id: "admin-type-colors",
+    name: "Booth type colours: suggested colours are easy to tell apart (also colour-blind); the form warns at once about look-alike colours (Delta E, colour-blind check) and hard-to-read booth numbers",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#types');
+      const { win, doc } = getApp();
+      // The colour tools (shared.js)
+      assert(win.colorDifference('#90caf9', '#90caf8').normal < 2 && win.colorDifference('#ffffff', '#000000').normal > 90, "Delta E: tiny for near-identical colours, large for black/white");
+      assert(win.colorsLookAlike('#90caf9', '#e1bee7') === 'color_blind', "Light blue and lavender are hard to tell apart for colour-blind people");
+      assert(win.colorsLookAlike('#ffcc80', '#ffcd80') === 'same' && win.colorsLookAlike('#ffffff', '#1e3a8a') === '', "Look-alike levels");
+      const palette = win.adminBoothTypes.palette;
+      assert(palette.length >= 8 && palette.length <= 10, `8 to 10 suggested colours, got ${palette.length}`);
+      palette.forEach((a, i) => {
+        assert(win.bestTextContrast(a) >= 4.5 && win.colorContrast(a, '#0f172a') >= 4.5, `Dark booth numbers are readable on ${a}`);
+        palette.slice(i + 1).forEach(b => assert(win.colorsLookAlike(a, b) === '', `Suggested colours ${a} and ${b} must be easy to tell apart`));
+      });
+
+      // Store warnings use the same checks
+      const s = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      s.boothTypes.Food.color = '#7a7a7a';
+      const codes = win.store.settingsWarnings(s, '2026-01-01').map(w => w.code);
+      assert(codes.includes('type_low_contrast') && codes.includes('colors_color_blind'), `Store warnings for low contrast and colour-blind look-alikes: ${codes}`);
+
+      // The form: suggested colours and live checks next to the swatch
+      doc.getElementById('btn-add-type').dispatchEvent(new MouseEvent('click'));
+      const swatches = doc.querySelectorAll('#type-color-palette .palette-swatch');
+      assert(swatches.length === palette.length && swatches[0].getAttribute('aria-label').startsWith('Use the colour'), "Suggested colours are buttons with names");
+      swatches[2].dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('type-color').value === palette[2] && swatches[2].getAttribute('aria-pressed') === 'true', "Pressing a suggested colour chooses it");
+      const checks = doc.getElementById('type-color-checks');
+      const setColor = (value) => { const input = doc.getElementById('type-color'); input.value = value; input.dispatchEvent(new Event('input')); };
+      setColor('#ffcd80');
+      assert(isShown(checks) && checks.textContent.includes('Looks almost the same as "Food Vendor"'), `A look-alike colour is flagged before saving: ${checks.textContent}`);
+      const swatchBox = doc.getElementById('type-color-sample').getBoundingClientRect();
+      assert(Math.abs(checks.getBoundingClientRect().top - swatchBox.bottom) < 80, "The check is shown right under the colour");
+      setColor('#7a7a7a');
+      assert(checks.textContent.includes('hard to read on this colour') && checks.textContent.includes('needs 4.5:1'), `Low contrast is flagged: ${checks.textContent}`);
+      setColor('#1e3a8a');
+      assert(!isShown(checks), "A clear, readable colour has no warnings");
+      doc.getElementById('btn-cancel-type').dispatchEvent(new MouseEvent('click'));
+      doc.querySelector('#types-table-body tr[data-type-key="Fruits"] [data-type-action="edit"]').dispatchEvent(new MouseEvent('click'));
+      assert(checks.textContent.includes('colour-blind') && checks.textContent.includes('Information'), `Fruits (light blue) vs Information (lavender) is flagged for colour-blind people: ${checks.textContent}`);
+      win.adminApp.setLanguage('hm');
+      assert(checks.textContent.includes(win.fillText(win.ADMIN_TEXT.hm.types_color_color_blind, { type: '' }).split('""')[0]), "The check is shown in Hmong too");
+    }
+  },
+  {
     id: "admin-event-details",
     name: "Event details: owners edit name, dates, venue and contact with inline checks (https map link, dates in order, email); the public page shows them; staff read only",
     fn: async () => {

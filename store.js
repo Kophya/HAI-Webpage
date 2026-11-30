@@ -499,8 +499,6 @@
   //   code    the admin page shows the text "warning_<code>"
   // Warnings never stop saving; problems from checkSettings do.
   // ===========================================================================
-  const SIMILAR_COLOR_DISTANCE = 40; // colours closer than this look the same
-
   function typeLabel(settings, key) {
     const type = settings.boothTypes[key];
     return (type && type.name && type.name.en) || key;
@@ -533,12 +531,6 @@
     }).filter(Boolean);
   }
 
-  function colorDistance(a, b) {
-    const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-    const [x, y] = [rgb(a), rgb(b)];
-    return Math.sqrt(x.reduce((sum, v, i) => sum + (v - y[i]) * (v - y[i]), 0));
-  }
-
   function typeWarnings(settings) {
     const list = [];
     const keys = Object.keys(settings.boothTypes);
@@ -549,10 +541,13 @@
       if (!type.name.hm || !type.shortName.hm) list.push({ area: 'types', code: 'type_no_hmong', values });
       if (!used.has(key)) list.push({ area: 'types', code: 'type_unused', values });
       if (type.reservable && type.fullPrice === 0) list.push({ area: 'types', code: 'type_free', values });
+      if (bestTextContrast(typeColor(type)) < 4.5) list.push({ area: 'types', code: 'type_low_contrast', values });
+      // Colours that look alike (shared.js: colorsLookAlike), for everyone
+      // or for colour-blind people
       keys.slice(i + 1).forEach(other => {
-        if (colorDistance(typeColor(type), typeColor(settings.boothTypes[other])) < SIMILAR_COLOR_DISTANCE) {
-          list.push({ area: 'types', code: 'colors_similar', values: { type: values.type, other: typeLabel(settings, other) } });
-        }
+        const alike = colorsLookAlike(typeColor(type), typeColor(settings.boothTypes[other]));
+        if (!alike) return;
+        list.push({ area: 'types', code: alike === 'same' ? 'colors_similar' : 'colors_color_blind', values: { type: values.type, other: typeLabel(settings, other) } });
       });
     });
     return list;

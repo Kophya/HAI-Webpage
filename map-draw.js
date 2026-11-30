@@ -31,28 +31,11 @@
     return /^#[0-9a-fA-F]{6}$/.test(color) ? color.toLowerCase() : FALLBACK_COLOR;
   }
 
-  // "#ffcc80" -> [255, 204, 128]
-  function hexToRgb(hex) {
-    const value = parseInt(String(hex).slice(1), 16);
-    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-  }
-
-  // How bright a colour looks, from 0 (black) to 1 (white) (the WCAG formula)
-  function luminance(hex) {
-    const [r, g, b] = hexToRgb(hex).map(v => {
-      const c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  }
-
-  // Contrast between two colours, from 1 (same) to 21 (black on white).
-  // Text needs at least 4.5 to be easy to read.
-  function contrastRatio(hexA, hexB) {
-    const a = luminance(hexA);
-    const b = luminance(hexB);
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  }
+  // How bright a colour looks, from 0 (black) to 1 (white); and the
+  // contrast between two colours (from 1 to 21, text needs 4.5).
+  // The formulas are in shared.js.
+  const luminance = colorLuminance;
+  const contrastRatio = colorContrast;
 
   // Dark or white booth number text, whichever is easier to read on `fill`
   function textColorFor(fill) {

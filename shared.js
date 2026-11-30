@@ -3,7 +3,7 @@
    ===============================================
    The public page (app.js), the admin pages (admin/*.js) and the receipt page
    all load this file first. Keep only general helpers here (safe text, money,
-   dates, languages, spreadsheet cells), never event data.
+   dates, languages, spreadsheet cells, colours), never event data.
 */
 
 // --- SAFE TEXT ---
@@ -24,6 +24,82 @@ function makeEl(tag, className, text) {
   if (className) el.className = className;
   if (text !== undefined && text !== null) el.textContent = String(text);
   return el;
+}
+
+// --- COLOURS ---
+// Colours are written like "#ffcc80". These helpers say how bright a colour
+// is, how easy text on it is to read, and how different two colours look,
+// also to people with red-green colour blindness (the most common kind).
+
+// "#ffcc80" -> [255, 204, 128]
+function hexToRgb(hex) {
+  const value = parseInt(String(hex).slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+// "#ffcc80" -> red, green, blue as light strengths from 0 to 1
+function linearRgb(hex) {
+  return hexToRgb(hex).map(v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+}
+
+// How bright a colour looks, from 0 (black) to 1 (white) (the WCAG formula)
+function colorLuminance(hex) {
+  const [r, g, b] = linearRgb(hex);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// Contrast between two colours, from 1 (same) to 21 (black on white).
+// Text needs at least 4.5 to be easy to read.
+function colorContrast(hexA, hexB) {
+  const a = colorLuminance(hexA);
+  const b = colorLuminance(hexB);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+// Light strengths -> "Lab" numbers, where distances match what people see
+function labColor([r, g, b]) {
+  const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+// The colour as seen with deuteranopia (red-green colour blindness;
+// Machado 2009)
+const COLOR_BLIND_MATRIX = [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]];
+function colorBlindRgb(rgb) {
+  return COLOR_BLIND_MATRIX.map(row => Math.min(1, Math.max(0, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2])));
+}
+
+// How different two colours look ("Delta E", CIE76): about 2 is barely
+// visible, under 20 is easy to mix up on a map. `colorBlind` is the same
+// after simulating red-green colour blindness.
+function colorDifference(hexA, hexB) {
+  const a = linearRgb(hexA);
+  const b = linearRgb(hexB);
+  const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  return {
+    normal: distance(labColor(a), labColor(b)),
+    colorBlind: distance(labColor(colorBlindRgb(a)), labColor(colorBlindRgb(b)))
+  };
+}
+
+// Do two colours look alike? 'same' (for everyone), 'color_blind' (only
+// for colour-blind people) or '' (easy to tell apart)
+const COLOR_LOOK_ALIKE = 20;
+function colorsLookAlike(hexA, hexB) {
+  const difference = colorDifference(hexA, hexB);
+  if (difference.normal < COLOR_LOOK_ALIKE) return 'same';
+  return difference.colorBlind < COLOR_LOOK_ALIKE ? 'color_blind' : '';
+}
+
+// The contrast of the more readable of dark or white text on a colour
+function bestTextContrast(hex) {
+  return Math.max(colorContrast(hex, '#0f172a'), colorContrast(hex, '#ffffff'));
 }
 
 // --- MONEY ---

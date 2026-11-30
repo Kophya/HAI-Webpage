@@ -13,6 +13,10 @@
      cannot be retired (store.saveSettings refuses it too).
    - Booth numbers are shown black or white, whichever reads better on
      the chosen colour (map-draw.js decides).
+   - Colours: a row of suggested colours that are easy to tell apart (also
+     for colour-blind people), or any custom colour. While choosing, the
+     form says at once if the colour looks like another type's colour, or
+     if booth numbers would be hard to read on it (shared.js colour tools).
    Saving goes through adminApp.saveSettingsPart -> store.saveSettings,
    which checks that an owner is signed in and checks every field.
    Saving changes the live website at once (there is no draft here,
@@ -25,6 +29,22 @@
 
   // --- STATE ---
   let editingKey = null; // key of the type in the form, or '' for a new one
+
+  // Suggested light colours: every pair differs by a Delta E of 20 or more,
+  // also when seen with red-green colour blindness, and dark booth numbers
+  // read well on all of them. `name` is the text name of the colour.
+  const PALETTE = [
+    { color: '#ffffff', name: 'color_name_white' },
+    { color: '#fef08a', name: 'color_name_pale_yellow' },
+    { color: '#fbbf24', name: 'color_name_gold' },
+    { color: '#fed7aa', name: 'color_name_peach' },
+    { color: '#f87171', name: 'color_name_coral' },
+    { color: '#6ee7b7', name: 'color_name_mint' },
+    { color: '#c4b5fd', name: 'color_name_lavender' },
+    { color: '#a78bfa', name: 'color_name_purple' },
+    { color: '#94a3b8', name: 'color_name_grey' }
+  ];
+  const READABLE_CONTRAST = 4.5;
 
   const isOwner = () => !!app.user && app.user.role === 'owner';
   const types = () => app.settings.boothTypes;
@@ -167,6 +187,7 @@
     setField('type-full', type.fullPrice);
     setField('type-color', mapDraw.typeColor(type));
     document.getElementById('type-reservable').checked = !!type.reservable;
+    renderPalette();
     updateColorPreview();
     form.hidden = false;
     document.getElementById('type-name-en').focus();
@@ -181,15 +202,68 @@
     if (isOwner()) openForm(key);
   }
 
-  // Show a sample booth number in the chosen colour, and say black or white
+  // ===========================================================================
+  // COLOUR: suggested colours, preview and live checks
+  // ===========================================================================
+  // One button per suggested colour; pressing it chooses that colour
+  function renderPalette() {
+    const box = document.getElementById('type-color-palette');
+    box.innerHTML = '';
+    PALETTE.forEach(item => {
+      const button = makeEl('button', 'palette-swatch');
+      button.type = 'button';
+      button.style.backgroundColor = item.color;
+      button.setAttribute('data-color', item.color);
+      button.setAttribute('aria-label', app.t('aria_color_preset', { color: app.t(item.name) }));
+      button.title = app.t(item.name);
+      button.addEventListener('click', () => {
+        document.getElementById('type-color').value = item.color;
+        updateColorPreview();
+      });
+      box.appendChild(button);
+    });
+  }
+
+  // Show a sample booth number in the chosen colour, say black or white,
+  // mark the suggested colour that is chosen, and run the live checks
   function updateColorPreview() {
-    const color = document.getElementById('type-color').value;
+    const color = document.getElementById('type-color').value.toLowerCase();
     const sample = document.getElementById('type-color-sample');
     const textColor = mapDraw.textColorFor(color);
     sample.style.backgroundColor = color;
     sample.style.color = textColor;
     app.setText(document.getElementById('type-color-preview'), 'types_color_preview',
       { color: app.t(textColor === '#ffffff' ? 'types_color_white' : 'types_color_dark') });
+    document.querySelectorAll('#type-color-palette .palette-swatch').forEach(button => {
+      button.setAttribute('aria-pressed', button.getAttribute('data-color') === color ? 'true' : 'false');
+    });
+    showColorChecks(colorChecks(color));
+  }
+
+  // Problems with a colour before saving: [{ key, values }]
+  //   - it looks like another type's colour (for everyone, or for
+  //     colour-blind people)
+  //   - neither dark nor white booth numbers are easy to read on it
+  function colorChecks(color) {
+    const checks = [];
+    Object.keys(types()).filter(key => key !== editingKey).forEach(key => {
+      const alike = colorsLookAlike(color, mapDraw.typeColor(types()[key]));
+      if (alike) checks.push({ key: alike === 'same' ? 'types_color_same' : 'types_color_color_blind', values: { type: typeName(key) } });
+    });
+    const contrast = bestTextContrast(color);
+    if (contrast < READABLE_CONTRAST) checks.push({ key: 'types_color_low_contrast', values: { ratio: contrast.toFixed(1) } });
+    return checks;
+  }
+
+  function showColorChecks(checks) {
+    const list = document.getElementById('type-color-checks');
+    list.innerHTML = '';
+    checks.forEach(check => {
+      const item = makeEl('li');
+      app.setText(item, check.key, check.values);
+      list.appendChild(item);
+    });
+    list.hidden = !checks.length;
   }
 
   // A price from an input, or null if it is not a valid price
@@ -300,7 +374,10 @@
   app.onSettings(render);
   app.onLanguage(() => {
     render();
-    if (editingKey !== null && !document.getElementById('form-type').hidden) updateColorPreview();
+    if (editingKey !== null && !document.getElementById('form-type').hidden) {
+      renderPalette();
+      updateColorPreview();
+    }
   });
 
   // Tools for the map editor and the tests
@@ -309,6 +386,8 @@
     openForm: openForm,
     retireType: retireType,
     shortPrice: shortPrice,
-    longPrice: longPrice
+    longPrice: longPrice,
+    colorChecks: colorChecks,
+    palette: PALETTE.map(item => item.color)
   };
 })();

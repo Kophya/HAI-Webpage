@@ -804,6 +804,46 @@ body.panel-open {
   padding: 2px;
 }
 
+/* A field label that is not a <label> (a group of controls) */
+.field-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* A field across the whole width of a two-column form */
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+/* Suggested booth colours: one 44px button each */
+.color-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.palette-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 2px solid #64748b;
+  cursor: pointer;
+}
+
+.palette-swatch[aria-pressed="true"] {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.color-row label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.color-checks {
+  margin: 4px 0 0;
+}
+
 /* A pretend booth showing the booth number on the chosen colour */
 .color-sample {
   display: inline-flex;
