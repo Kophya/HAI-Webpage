@@ -28,11 +28,7 @@
   --color-warning: #c2410c;    /* Dark Orange (readable on white) */
   
   /* Booth Category Colors (Directly matched to PNG colors) */
-  --color-booth-general: #ffffff;      /* General: Pure White with slate border */
-  --color-booth-food: #ffcc80;         /* Food: Peach/Orange */
-  --color-booth-boba: #a5d6a7;         /* Boba/Drink: Soft Green */
-  --color-booth-fruits: #90caf9;       /* Fruits: Sky Blue */
-  --color-booth-info: #e1bee7;         /* Info/Non-profit: Soft Purple */
+  /* Booth type colours come from the settings ("color" of each booth type) */
   --color-booth-reserved: #64748b;     /* Reserved/Sold: Charcoal Slate */
   --color-booth-selected: #facc15;     /* Selected: Glowing Neon Yellow */
 
@@ -307,15 +303,7 @@ header {
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
 }
 
-/* Color assignments for Legend items */
-.color-general { 
-  background-color: var(--color-booth-general);
-  border: 2px solid #64748b;
-}
-.color-food { background-color: var(--color-booth-food); }
-.color-boba { background-color: var(--color-booth-boba); }
-.color-fruits { background-color: var(--color-booth-fruits); }
-.color-info { background-color: var(--color-booth-info); }
+/* Status entries of the legend (booth type colours are set by map-draw.js) */
 .color-reserved { 
   background-color: var(--color-booth-reserved);
   background-image: repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(255,255,255,0.25) 3px, rgba(255,255,255,0.25) 6px);

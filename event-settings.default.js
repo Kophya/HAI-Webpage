@@ -6,8 +6,10 @@
 
    How it is used:
    - In "demo" mode the site starts from these settings.
-   - In "live" mode these are the starting settings until the admin page can
-     save settings to the database (planned for Milestone 2).
+   - Owners change the settings on the admin page (Map & booth types, Event
+     details). Those changes are saved through store.js; this file is not
+     changed by them. In "live" mode these are the settings until saving
+     settings to the database is added (Milestone 4).
    - Nothing else in the code should contain prices, booth numbers or venue
      details. If you need to change one of those, change it here.
 
@@ -76,8 +78,10 @@ window.HAI_DEFAULT_SETTINGS = {
   //                deposit, vendors simply pay the one price.
   //   size         Booth size as text, e.g. "20' x 30'".
   //   reservable   true = vendors can book it online; false = organizer use only.
-  //   colorClass   Colour used on the map and legend (a style name from
-  //                styles.css, e.g. "color-food").
+  //   color        Colour used on the map, legend and charts, written as
+  //                "#" and 6 letters/digits, e.g. "#ffcc80" (peach). The
+  //                booth number is shown in black or white, whichever is
+  //                easier to read on it.
   // The word before each { (General, Food, ...) is the type's key. Booths below
   // refer to their type by this key, so do not rename a key that booths use.
   // ---------------------------------------------------------------------------
@@ -89,7 +93,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 350,
       size: "20' x 30'",
       reservable: true,
-      colorClass: "color-general"
+      color: "#ffffff"
     },
     Food: {
       name: { en: "Food Vendor", hm: "Muag Zaub Mov" },
@@ -98,7 +102,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 1500,
       size: "20' x 30'",
       reservable: true,
-      colorClass: "color-food"
+      color: "#ffcc80"
     },
     Boba: {
       name: { en: "Boba/Specialty Drink", hm: "Dej Qab Zib Boba" },
@@ -107,7 +111,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 750,
       size: "20' x 30'",
       reservable: true,
-      colorClass: "color-boba"
+      color: "#a5d6a7"
     },
     Fruits: {
       name: { en: "Fruits Vendor", hm: "Txiv Hnyev / Txiv Ntoo" },
@@ -116,7 +120,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 500,
       size: "20' x 30'",
       reservable: true,
-      colorClass: "color-fruits"
+      color: "#90caf9"
     },
     Info: {
       name: { en: "Information / Non-profit", hm: "Chaw Qhia Ntawv" },
@@ -125,7 +129,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 0,
       size: "10' x 10'",
       reservable: false,
-      colorClass: "color-info"
+      color: "#e1bee7"
     },
     Reserved: {
       name: { en: "Reserved by Organizer", hm: "Ceev los ntawm Koom Txoos" },
@@ -134,7 +138,7 @@ window.HAI_DEFAULT_SETTINGS = {
       fullPrice: 0,
       size: "20' x 30'",
       reservable: false,
-      colorClass: "color-reserved"
+      color: "#64748b"
     }
   },
 
@@ -218,6 +222,36 @@ window.HAI_DEFAULT_SETTINGS = {
     { id: "5",   type: "General", x: 596, y: 580, w: 26, h: 42 },
     { id: "6",   type: "General", x: 626, y: 580, w: 26, h: 42 }
 
+  ],
+
+  // ---------------------------------------------------------------------------
+  // LANDMARKS - things drawn on the map that are not booths. Kinds:
+  //   box       grey box with a label:        x, y, w, h, text
+  //   dumpster  orange box with white label:  x, y, w, h, text
+  //   line      dashed line (e.g. a fence):   x, y (start), x2, y2 (end)
+  //   arrow     blue arrow with a label:      x, y, text, direction "left"/"right"
+  //   text      a text label:                 x, y, text, and optionally
+  //             size (letter size), color ("#ea580c"), bold (true/false),
+  //             rotate (degrees, e.g. 90 to write downwards)
+  // "text" is { en: "...", hm: "..." } like the other texts.
+  // ---------------------------------------------------------------------------
+  landmarks: [
+    { kind: "box", x: 546, y: 280, w: 70, h: 140, text: { en: "Central Tent (50' x 100')", hm: "Tsev Pheeb Suab Nruab Nrab (50' x 100')" } },
+    { kind: "box", x: 225, y: 720, w: 70, h: 160, text: { en: "Building (50' x 120')", hm: "Lub Tsev Loj (50' x 120')" } },
+    { kind: "box", x: 370, y: 780, w: 70, h: 50, text: { en: "Office", hm: "Chaw Ua Haujlwm" } },
+    { kind: "box", x: 370, y: 840, w: 70, h: 50, text: { en: "Storage", hm: "Chaw Khaws Khoom" } },
+    { kind: "box", x: 470, y: 890, w: 100, h: 50, text: { en: "Pavilion", hm: "Tsev Pavilion" } },
+    { kind: "dumpster", x: 780, y: 40, w: 65, h: 45, text: { en: "Dumpster", hm: "Thawv Khib Nyiab" } },
+    { kind: "dumpster", x: 780, y: 640, w: 65, h: 45, text: { en: "Dumpster", hm: "Thawv Khib Nyiab" } },
+    { kind: "line", x: 880, y: 20, x2: 880, y2: 1000 },
+    { kind: "text", x: 895, y: 460, size: 14, rotate: 90, text: { en: "FENCE", hm: "LAJ KAB" } },
+    { kind: "arrow", x: 130, y: 240, direction: "right", text: { en: "From Main Gate", hm: "Ntawm Qhov Rooj Loj" } },
+    { kind: "arrow", x: 130, y: 580, direction: "left", text: { en: "To the Sports Field", hm: "Mus rau Chaw Ncaws Pob" } },
+    { kind: "text", x: 430, y: 25, size: 24, color: "#ea580c", bold: true, text: { en: "NORTH", hm: "QAUM TEB" } },
+    { kind: "text", x: 930, y: 320, size: 24, color: "#ea580c", bold: true, text: { en: "EAST", hm: "HNUB TUAJ" } },
+    { kind: "text", x: 640, y: 990, size: 24, color: "#ea580c", bold: true, text: { en: "SOUTH", hm: "QAB TEB" } },
+    { kind: "text", x: 80, y: 380, size: 24, color: "#ea580c", bold: true, text: { en: "WEST", hm: "HNUB POOB" } },
+    { kind: "text", x: 80, y: 405, size: 12, color: "#ea580c", text: { en: "(sport fields)", hm: "(chaw ncaws pob)" } }
   ],
 
   // ---------------------------------------------------------------------------

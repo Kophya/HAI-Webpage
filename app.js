@@ -169,20 +169,6 @@ const TRANSLATIONS = {
     
     // Map labels
     
-    landmark_central_tent: "Central Tent (50' x 100')",
-    landmark_building: "Building (50' x 120')",
-    landmark_office: "Office",
-    landmark_storage: "Storage",
-    landmark_pavilion: "Pavilion",
-    landmark_dumpster: "Dumpster",
-    landmark_fence: "FENCE",
-    landmark_main_gate: "From Main Gate",
-    landmark_sports_field_arrow: "To the Sports Field",
-    compass_north: "NORTH",
-    compass_east: "EAST",
-    compass_south: "SOUTH",
-    compass_west: "WEST",
-    compass_sport_fields: "(sport fields)",
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Please correct the following fields before proceeding:",
@@ -326,20 +312,6 @@ const TRANSLATIONS = {
     
     // Map labels
     
-    landmark_central_tent: "Tsev Pheeb Suab Nruab Nrab (50' x 100')",
-    landmark_building: "Lub Tsev Loj (50' x 120')",
-    landmark_office: "Chaw Ua Haujlwm",
-    landmark_storage: "Chaw Khaws Khoom",
-    landmark_pavilion: "Tsev Pavilion",
-    landmark_dumpster: "Thawv Khib Nyiab",
-    landmark_fence: "LAJ KAB",
-    landmark_main_gate: "Ntawm Qhov Rooj Loj",
-    landmark_sports_field_arrow: "Mus rau Chaw Ncaws Pob",
-    compass_north: "QAUM TEB",
-    compass_east: "HNUB TUAJ",
-    compass_south: "QAB TEB",
-    compass_west: "HNUB POOB",
-    compass_sport_fields: "(chaw ncaws pob)",
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Thov kho cov chaw hauv qab no ua ntej yuav mus ntxiv:",
@@ -473,12 +445,6 @@ function boothTypeName(typeKey) {
   return type ? localized(type.name) : (typeKey || '');
 }
 
-// CSS colour variable for a booth type, e.g. "color-food" -> var(--color-booth-food)
-function boothTypeFill(type) {
-  const colorName = (type.colorClass || 'color-general').replace(/^color-/, '');
-  return `var(--color-booth-${colorName})`;
-}
-
 // Work out the booth type key of a saved booking: first from its booth id,
 // then by matching the saved category name against the type names.
 function typeKeyForBooking(boothId, categoryName) {
@@ -520,25 +486,7 @@ function renderLegend() {
 
   container.querySelectorAll('[data-legend-type]').forEach(el => el.remove());
   const statusItem = document.getElementById('legend-status-reserved');
-  const typesOnMap = new Set(SETTINGS.booths.map(b => b.type));
-
-  Object.keys(SETTINGS.boothTypes).forEach(key => {
-    if (!typesOnMap.has(key)) return;
-    const type = SETTINGS.boothTypes[key];
-
-    const item = document.createElement('div');
-    item.className = 'legend-item';
-    item.setAttribute('data-legend-type', key);
-    item.title = `${localized(type.name)} (${type.size}): ${formatTypePriceLong(type)}`;
-
-    const swatch = document.createElement('div');
-    swatch.className = `legend-color ${type.colorClass || ''}`;
-    item.appendChild(swatch);
-
-    const label = document.createElement('span');
-    label.textContent = `${localized(type.shortName || type.name)} (${formatTypePrice(type)})`;
-    item.appendChild(label);
-
+  mapDraw.legendItems(SETTINGS, currentLang, formatTypePrice, formatTypePriceLong).forEach(item => {
     container.insertBefore(item, statusItem || null);
   });
 }
@@ -794,157 +742,36 @@ elements.btnResetCache.addEventListener('click', async () => {
 });
 
 // --- RENDER LAYOUT ENGINE ---
+// The map itself is drawn by map-draw.js (shared with the admin map
+// editor). This adds what the public page needs: clicking, the keyboard
+// and the tooltip on free booths.
 function renderMap() {
-  const svgNS = "http://www.w3.org/2000/svg";
-  
-  // Create the main SVG element
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${SETTINGS.map.width} ${SETTINGS.map.height}`);
-  svg.classList.add("layout-svg");
-  
-  // SVG width and height will occupy 100% of the canvas wrapper
-  svg.style.width = "100%";
-  svg.style.height = "100%";
-
-  // Define patterns (e.g. hatched pattern overlay for Reserved/Sold booths)
-  const defs = document.createElementNS(svgNS, "defs");
-  const pattern = document.createElementNS(svgNS, "pattern");
-  pattern.setAttribute("id", "hatched-pattern");
-  pattern.setAttribute("width", "10");
-  pattern.setAttribute("patternTransform", "rotate(45)");
-  pattern.setAttribute("height", "10");
-  pattern.setAttribute("patternUnits", "userSpaceOnUse");
-  
-  const patternLine = document.createElementNS(svgNS, "line");
-  patternLine.setAttribute("x1", "0");
-  patternLine.setAttribute("y1", "0");
-  patternLine.setAttribute("x2", "0");
-  patternLine.setAttribute("y2", "10");
-  patternLine.setAttribute("stroke", "rgba(71, 85, 105, 0.45)"); // Distinct dark slate diagonal lines
-  patternLine.setAttribute("stroke-width", "2.5");
-  
-  pattern.appendChild(patternLine);
-  defs.appendChild(pattern);
-  svg.appendChild(defs);
-
-  // Draw Landmarks (Walkways, Buildings, Tents, Gates)
-  drawLandmarks(svg, svgNS);
-
-  // Draw Booths
-  SETTINGS.booths.forEach(booth => {
-    const boothType = getBoothType(booth.type);
-    if (!boothType) {
-      console.warn(`Booth ${booth.id} has an unknown booth type "${booth.type}" in the settings; it is not drawn.`);
-      return;
-    }
-    const isBooked = localReservations[booth.id] ? true : false;
-    const isReserved = isPrereserved(booth.id);
-    const isOrgUseOnly = !boothType.reservable;
-    const fill = boothTypeFill(boothType);
-    
-    // Group element for each booth
-    const g = document.createElementNS(svgNS, "g");
-    
-    // Rectangle
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", booth.x);
-    rect.setAttribute("y", booth.y);
-    rect.setAttribute("width", booth.w);
-    rect.setAttribute("height", booth.h);
-    rect.setAttribute("rx", "3");
-    rect.classList.add("svg-booth");
-    rect.setAttribute("data-booth-id", booth.id);
-
-    // Styling assignments based on status
-    if (isBooked || isReserved) {
-      // Keep original category color but disable it and apply diagonal striped overlay on top
-      rect.style.fill = fill;
-      rect.style.stroke = "#64748b";
-      rect.classList.add("disabled");
-      g.appendChild(rect);
-      
-      // overlay hatched pattern
-      const hatchOverlay = document.createElementNS(svgNS, "rect");
-      hatchOverlay.setAttribute("x", booth.x);
-      hatchOverlay.setAttribute("y", booth.y);
-      hatchOverlay.setAttribute("width", booth.w);
-      hatchOverlay.setAttribute("height", booth.h);
-      hatchOverlay.setAttribute("rx", "3");
-      hatchOverlay.style.fill = "url(#hatched-pattern)";
-      hatchOverlay.style.pointerEvents = "none";
-      g.appendChild(hatchOverlay);
-      rect.setAttribute("role", "img");
-      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_taken'));
-    } else if (isOrgUseOnly) {
-      // Organizer-only booth types (e.g. Info) are shown but cannot be clicked
-      rect.setAttribute("role", "img");
-      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_taken'));
-      rect.style.fill = fill;
-      rect.style.fillOpacity = "0.75";
-      rect.style.stroke = "#7c3aed";
-      rect.classList.add("disabled");
-      g.appendChild(rect);
-    } else {
-      // Available / interactive
-      rect.style.fill = fill;
-      rect.style.stroke = boothType.colorClass === 'color-general' ? "#64748b" : "rgba(0, 0, 0, 0.35)";
-      
-      if (selectedBooth && selectedBooth.id === booth.id) {
-        rect.style.stroke = "#d97706"; // Amber border for selection
-        rect.style.strokeWidth = "3px";
-        rect.style.filter = "drop-shadow(0 0 6px rgba(250, 204, 21, 0.4))";
-      }
-
-      // Keyboard and screen readers: each free booth is a button
-      rect.setAttribute("tabindex", "0");
-      rect.setAttribute("role", "button");
-      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_available'));
-      if (selectedBooth && selectedBooth.id === booth.id) rect.setAttribute("aria-pressed", "true");
-      rect.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleBoothSelect(booth);
-          focusBooth(booth.id); // the map was redrawn; keep the keyboard focus
-        }
-      });
-
-      // Click event
-      rect.addEventListener('click', () => handleBoothSelect(booth));
-      
-      // Hover events (Tooltip)
-      rect.addEventListener('mouseenter', (e) => showTooltip(e, booth));
-      rect.addEventListener('mousemove', (e) => moveTooltip(e));
-      rect.addEventListener('mouseleave', () => hideTooltip());
-
-      g.appendChild(rect);
-    }
-
-    // Number text overlay
-    const text = document.createElementNS(svgNS, "text");
-    text.setAttribute("x", booth.x + booth.w / 2);
-    text.setAttribute("y", booth.y + booth.h / 2 + 4);
-    text.setAttribute("text-anchor", "middle");
-    text.classList.add("svg-text");
-    
-    // Booth number (a booth may show a different label than its id)
-    text.textContent = booth.label || booth.id;
-
-    // Style text color depending on status
-    if (isBooked || isReserved) {
-      text.style.fill = "#475569"; // slate-gray text for reserved
-      text.style.textDecoration = "line-through";
-    } else {
-      text.style.fill = "#0f172a"; // High contrast text
-    }
-
-    g.appendChild(text);
-    svg.appendChild(g);
+  const svg = mapDraw.createMapSvg(SETTINGS, {
+    lang: currentLang,
+    takenIds: Object.keys(localReservations),
+    selectedId: selectedBooth ? selectedBooth.id : null,
+    ariaLabel: (booth, boothType, status) => boothAriaLabel(booth, boothType, `booth_aria_${status}`),
+    onBooth: addBoothEvents
   });
-
-  // Clear container and inject SVG
   elements.canvasContainer.innerHTML = '';
   elements.canvasContainer.appendChild(svg);
   applyZoom();
+}
+
+// Click, keyboard and tooltip for a booth that can be booked
+function addBoothEvents(rect, booth, state) {
+  if (state !== 'free') return;
+  rect.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleBoothSelect(booth);
+      focusBooth(booth.id); // the map was redrawn; keep the keyboard focus
+    }
+  });
+  rect.addEventListener('click', () => handleBoothSelect(booth));
+  rect.addEventListener('mouseenter', (e) => showTooltip(e, booth));
+  rect.addEventListener('mousemove', (e) => moveTooltip(e));
+  rect.addEventListener('mouseleave', () => hideTooltip());
 }
 
 // Screen-reader text for a booth, e.g. "Booth 39, General Merchandise, $350, available"
@@ -960,169 +787,6 @@ function boothAriaLabel(booth, boothType, statusKey) {
 function focusBooth(boothId) {
   const rect = elements.canvasContainer.querySelector(`[data-booth-id="${CSS.escape(boothId)}"]`);
   if (rect && rect.focus) rect.focus();
-}
-
-// Draw static landmarks for visual placement mapping
-function drawLandmarks(svg, svgNS) {
-  // Helpers to draw rects with text labels
-  function drawBox(x, y, w, h, text, isDotted = false, labelRotation = 0) {
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", x);
-    rect.setAttribute("y", y);
-    rect.setAttribute("width", w);
-    rect.setAttribute("height", h);
-    rect.setAttribute("rx", "6");
-    rect.classList.add("svg-landmark");
-    if (isDotted) {
-      rect.style.strokeDasharray = "5,5";
-      rect.style.fill = "rgba(255,255,255,0.01)";
-    }
-    svg.appendChild(rect);
-
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x + w / 2);
-    textEl.setAttribute("y", y + h / 2 + 5);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.classList.add("svg-landmark-text");
-    textEl.textContent = text;
-    if (labelRotation !== 0) {
-      textEl.setAttribute("transform", `rotate(${labelRotation}, ${x + w / 2}, ${y + h / 2})`);
-    }
-    svg.appendChild(textEl);
-  }
-
-  // Helper to draw orange dumpsters from the PNG sheet
-  function drawDumpster(x, y, w, h) {
-    const rect = document.createElementNS(svgNS, "rect");
-    rect.setAttribute("x", x);
-    rect.setAttribute("y", y);
-    rect.setAttribute("width", w);
-    rect.setAttribute("height", h);
-    rect.setAttribute("rx", "4");
-    rect.style.fill = "#ea580c"; // Vibrant Orange
-    rect.style.stroke = "#9a3412";
-    rect.style.strokeWidth = "2px";
-    svg.appendChild(rect);
-
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x + w / 2);
-    textEl.setAttribute("y", y + h / 2 + 4);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.style.fill = "#ffffff";
-    textEl.style.fontSize = "10px";
-    textEl.style.fontWeight = "800";
-    textEl.style.fontFamily = "var(--font-sans)";
-    textEl.textContent = t('landmark_dumpster');
-    svg.appendChild(textEl);
-  }
-
-  // Draw Central Tent
-  drawBox(546, 280, 70, 140, t('landmark_central_tent'));
-
-  // Draw Building
-  drawBox(225, 720, 70, 160, t('landmark_building'));
-
-  // Draw Office & Storage
-  drawBox(370, 780, 70, 50, t('landmark_office'));
-  drawBox(370, 840, 70, 50, t('landmark_storage'));
-
-  // Draw Pavilion
-  drawBox(470, 890, 100, 50, t('landmark_pavilion'));
-
-  // Draw Dumpsters (Orange boxes)
-  drawDumpster(780, 40, 65, 45);
-  drawDumpster(780, 640, 65, 45);
-
-  // Draw Fence (Right boundary line)
-  const fence = document.createElementNS(svgNS, "line");
-  fence.setAttribute("x1", "880");
-  fence.setAttribute("y1", "20");
-  fence.setAttribute("x2", "880");
-  fence.setAttribute("y2", "1000");
-  fence.setAttribute("stroke", "var(--text-muted)");
-  fence.setAttribute("stroke-width", "3");
-  fence.setAttribute("stroke-dasharray", "4,4");
-  svg.appendChild(fence);
-
-  const fenceText = document.createElementNS(svgNS, "text");
-  fenceText.setAttribute("x", "895");
-  fenceText.setAttribute("y", "460");
-  fenceText.classList.add("svg-landmark-text");
-  fenceText.style.fontSize = "14px";
-  fenceText.textContent = t('landmark_fence');
-  fenceText.setAttribute("transform", "rotate(90, 895, 460)");
-  svg.appendChild(fenceText);
-
-  // Draw Gate/Direction arrows (Vibrant blue matching PNG)
-  function drawArrow(x, y, text, isLeft = false) {
-    const arrowG = document.createElementNS(svgNS, "g");
-    
-    // Text label
-    const textEl = document.createElementNS(svgNS, "text");
-    textEl.setAttribute("x", x);
-    textEl.setAttribute("y", y - 10);
-    textEl.setAttribute("text-anchor", "middle");
-    textEl.classList.add("svg-landmark-text");
-    textEl.style.fill = "#2563eb"; // Vibrant Blue
-    textEl.textContent = text;
-    arrowG.appendChild(textEl);
-    
-    // Arrow line
-    const line = document.createElementNS(svgNS, "line");
-    line.setAttribute("x1", x - 50);
-    line.setAttribute("y1", y + 10);
-    line.setAttribute("x2", x + 50);
-    line.setAttribute("y2", y + 10);
-    line.setAttribute("stroke", "#2563eb");
-    line.setAttribute("stroke-width", "3");
-    arrowG.appendChild(line);
-    
-    // Arrow tip
-    const poly = document.createElementNS(svgNS, "polygon");
-    if (isLeft) {
-      poly.setAttribute("points", `${x-55},${y+10} ${x-40},${y+3} ${x-40},${y+17}`);
-    } else {
-      poly.setAttribute("points", `${x+55},${y+10} ${x+40},${y+3} ${x+40},${y+17}`);
-    }
-    poly.setAttribute("fill", "#2563eb");
-    arrowG.appendChild(poly);
-    
-    svg.appendChild(arrowG);
-  }
-
-  drawArrow(130, 240, t('landmark_main_gate'), false);
-  drawArrow(130, 580, t('landmark_sports_field_arrow'), true);
-
-  // Directional Compass labels (Orange matching PNG)
-  function drawCompass(x, y, label) {
-    const tEl = document.createElementNS(svgNS, "text");
-    tEl.setAttribute("x", x);
-    tEl.setAttribute("y", y);
-    tEl.setAttribute("text-anchor", "middle");
-    tEl.classList.add("svg-landmark-text");
-    tEl.style.fontSize = "24px";
-    tEl.style.fontWeight = "900";
-    tEl.style.fill = "#ea580c"; // Solid Orange compass headings
-    tEl.textContent = label;
-    svg.appendChild(tEl);
-  }
-  
-  drawCompass(430, 25, t('compass_north'));
-  drawCompass(930, 320, t('compass_east')); // Right of fence
-  drawCompass(640, 990, t('compass_south'));
-  drawCompass(80, 380, t('compass_west')); // Moved WEST further left next to the entrance gate space
-
-  // Add (sport fields) underneath WEST compass heading
-  const westSub = document.createElementNS(svgNS, "text");
-  westSub.setAttribute("x", "80");
-  westSub.setAttribute("y", "405");
-  westSub.setAttribute("text-anchor", "middle");
-  westSub.classList.add("svg-landmark-text");
-  westSub.style.fontSize = "12px";
-  westSub.style.fontWeight = "700";
-  westSub.style.fill = "#ea580c";
-  westSub.textContent = t('compass_sport_fields');
-  svg.appendChild(westSub);
 }
 
 // --- TOOLTIP INTERACTION ---
@@ -1202,7 +866,10 @@ function updateCheckoutPanel() {
   elements.dispBoothId.textContent = `#${dispId}`;
 
   elements.dispBoothCategory.textContent = boothTypeName(selectedBooth.type);
-  elements.dispBoothCategory.className = `badge ${catMeta.colorClass || ''}`;
+  elements.dispBoothCategory.className = 'badge';
+  const badgeColor = mapDraw.typeColor(catMeta);
+  elements.dispBoothCategory.style.backgroundColor = badgeColor;
+  elements.dispBoothCategory.style.color = mapDraw.textColorFor(badgeColor);
   elements.dispBoothDimensions.textContent = catMeta.size;
 
   // Render prices in selector

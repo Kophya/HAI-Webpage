@@ -208,9 +208,17 @@
   //   settings  a clean copy built only from the fields listed below, so
   //             unknown or harmful extra fields are never saved
   // ===========================================================================
-  const SETTINGS_LIMITS = { text: 200, booths: 1000, types: 50, price: 100000, mapSize: 100000 };
+  const SETTINGS_LIMITS = { text: 200, booths: 1000, types: 50, landmarks: 200, price: 100000, mapSize: 100000 };
   const ID_PATTERN = /^[A-Za-z0-9_~-]{1,20}$/;          // booth ids and booth type keys
-  const COLOR_PATTERN = /^color-[a-z0-9-]{1,30}$/;       // style names like "color-food"
+  const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;                // colours like "#ffcc80"
+  // Older settings named a colour style ("color-food") instead of a colour.
+  // These are the colours those styles had.
+  const OLD_COLOR_STYLES = {
+    'color-general': '#ffffff', 'color-food': '#ffcc80', 'color-boba': '#a5d6a7',
+    'color-fruits': '#90caf9', 'color-info': '#e1bee7', 'color-reserved': '#64748b'
+  };
+  const DEFAULT_TYPE_COLOR = '#cbd5e1';                  // light grey, for types without a colour
+  const LANDMARK_KINDS = ['box', 'dumpster', 'line', 'arrow', 'text'];
   const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;             // dates like 2027-06-05
   // Key names that change how every object behaves; never allowed anywhere
   const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
@@ -274,7 +282,21 @@
     ['start', 'end'].forEach(key => {
       if (clean.dates[key] && !DAY_PATTERN.test(clean.dates[key])) problems.push({ code: 'date', values: { field: `event.dates.${key}` } });
     });
+    if (DAY_PATTERN.test(clean.dates.start) && DAY_PATTERN.test(clean.dates.end) && clean.dates.end < clean.dates.start) {
+      problems.push({ code: 'date_order' });
+    }
+    if (clean.venue.mapUrl && !isHttpsAddress(clean.venue.mapUrl)) problems.push({ code: 'map_url' });
     return clean;
+  }
+
+  // A web address that starts with https:// (links on the public page may
+  // never be "javascript:" or other tricks)
+  function isHttpsAddress(text) {
+    try {
+      return /^https:\/\//i.test(text) && new URL(text).protocol === 'https:';
+    } catch (err) {
+      return false;
+    }
   }
 
   function isPrice(value) {
@@ -293,14 +315,24 @@
       fullPrice: type.fullPrice,
       size: cleanText(type.size, `boothTypes.${key}.size`, problems),
       reservable: type.reservable === true,
-      colorClass: typeof type.colorClass === 'string' && COLOR_PATTERN.test(type.colorClass) ? type.colorClass : 'color-general'
+      color: typeColor(type)
     };
+    if (type.color !== undefined && !(typeof type.color === 'string' && HEX_COLOR.test(type.color))) {
+      problems.push({ code: 'type_color', values: { type: key } });
+    }
     if (!clean.name.en) problems.push({ code: 'type_name', values: { type: key } });
     if (!isPrice(type.depositPrice) || !isPrice(type.fullPrice)) problems.push({ code: 'type_price', values: { type: key, limit: SETTINGS_LIMITS.price } });
     else if (type.depositPrice > type.fullPrice) problems.push({ code: 'type_deposit', values: { type: key } });
     if (type.reservable !== undefined && typeof type.reservable !== 'boolean') problems.push({ code: 'type_reservable', values: { type: key } });
     if (!clean.shortName.en) clean.shortName = { en: clean.name.en, hm: clean.shortName.hm || clean.name.hm };
     return clean;
+  }
+
+  // A booth type's colour: its "color", or the colour of its older colour
+  // style name, or light grey
+  function typeColor(type) {
+    if (typeof type.color === 'string' && HEX_COLOR.test(type.color)) return type.color.toLowerCase();
+    return OLD_COLOR_STYLES[type.colorClass] || DEFAULT_TYPE_COLOR;
   }
 
   function cleanBoothTypes(types, problems) {
@@ -365,6 +397,56 @@
     return ids.filter(id => typeof id === 'string' && known.has(id));
   }
 
+  // --- LANDMARKS (tents, arrows, text labels on the map) ---
+  // Each kind keeps only its own fields. Missing landmarks (older settings)
+  // get the ones from the starting template.
+  const LANDMARK_FIELDS = {
+    box: ['x', 'y', 'w', 'h'], dumpster: ['x', 'y', 'w', 'h'], line: ['x', 'y', 'x2', 'y2'],
+    arrow: ['x', 'y'], text: ['x', 'y']
+  };
+
+  function cleanLandmark(mark, index, problems) {
+    const where = { landmark: index + 1 };
+    if (!isPlainObject(mark) || !LANDMARK_KINDS.includes(mark.kind)) {
+      problems.push({ code: 'landmark', values: where });
+      return null;
+    }
+    const inMap = (value) => isFiniteNumber(value) && value >= 0 && value <= SETTINGS_LIMITS.mapSize;
+    const clean = { kind: mark.kind };
+    LANDMARK_FIELDS[mark.kind].forEach(field => { clean[field] = mark[field]; });
+    if (!LANDMARK_FIELDS[mark.kind].every(field => inMap(mark[field]))) problems.push({ code: 'landmark', values: where });
+    if (mark.kind !== 'line') clean.text = cleanTwoLanguages(mark.text, `landmarks.${index + 1}.text`, problems);
+    if (mark.kind === 'arrow') clean.direction = mark.direction === 'left' ? 'left' : 'right';
+    if (mark.kind === 'text') addTextStyle(clean, mark, where, problems);
+    return clean;
+  }
+
+  // Size, colour, bold and turn of a text label (all optional)
+  function addTextStyle(clean, mark, where, problems) {
+    if (mark.size !== undefined) {
+      if (isFiniteNumber(mark.size) && mark.size >= 6 && mark.size <= 72) clean.size = mark.size;
+      else problems.push({ code: 'landmark', values: where });
+    }
+    if (mark.color !== undefined) {
+      if (typeof mark.color === 'string' && HEX_COLOR.test(mark.color)) clean.color = mark.color.toLowerCase();
+      else problems.push({ code: 'landmark', values: where });
+    }
+    if (mark.bold === true) clean.bold = true;
+    if (mark.rotate !== undefined) {
+      if (isFiniteNumber(mark.rotate) && Math.abs(mark.rotate) <= 360) clean.rotate = mark.rotate;
+      else problems.push({ code: 'landmark', values: where });
+    }
+  }
+
+  function cleanLandmarks(landmarks, problems) {
+    if (landmarks === undefined) return deepCopy((window.HAI_DEFAULT_SETTINGS && window.HAI_DEFAULT_SETTINGS.landmarks) || []);
+    if (!Array.isArray(landmarks) || landmarks.length > SETTINGS_LIMITS.landmarks) {
+      problems.push({ code: 'landmark_list', values: { limit: SETTINGS_LIMITS.landmarks } });
+      return [];
+    }
+    return landmarks.map((mark, index) => cleanLandmark(mark, index, problems)).filter(Boolean);
+  }
+
   function checkSettings(raw) {
     const problems = [];
     if (!isPlainObject(raw)) return { problems: [{ code: 'not_backup' }], settings: null };
@@ -380,9 +462,21 @@
       map: { width: map.width, height: map.height },
       boothTypes: boothTypes,
       booths: booths,
-      prereservedIds: cleanPrereserved(raw.prereservedIds, booths, problems)
+      prereservedIds: cleanPrereserved(raw.prereservedIds, booths, problems),
+      landmarks: cleanLandmarks(raw.landmarks, problems)
     };
     return { problems: problems, settings: problems.length ? null : settings };
+  }
+
+  // The starting template (event-settings.default.js), cleaned up the same
+  // way as saved settings (e.g. older colour names become colours). If the
+  // template itself has a problem, it is used as it is and the problem is
+  // shown in the browser console.
+  function templateSettings() {
+    const checked = checkSettings(deepCopy(window.HAI_DEFAULT_SETTINGS));
+    if (checked.settings) return checked.settings;
+    console.warn('event-settings.default.js has problems:', checked.problems);
+    return deepCopy(window.HAI_DEFAULT_SETTINGS);
   }
 
   // ===========================================================================
@@ -709,7 +803,7 @@
         if (checked.settings) return checked.settings;
         console.warn('The saved demo settings have problems; using the built-in template.', checked.problems);
       }
-      return deepCopy(window.HAI_DEFAULT_SETTINGS);
+      return templateSettings();
     },
 
     async saveSettings(settings) {
@@ -875,13 +969,14 @@
 
   const liveBackend = {
     async getSettings() {
-      // TODO(milestone-2): load settings from the database settings table.
-      return deepCopy(window.HAI_DEFAULT_SETTINGS);
+      // TODO(milestone-4): load settings from a database "settings" table
+      // (readable by everyone, writable only by owners with row-level security).
+      return templateSettings();
     },
 
     async saveSettings() {
-      // TODO(milestone-2): save settings to the database settings table.
-      throw storeError('not_available', 'Saving settings is not available in live mode yet (planned for Milestone 2).');
+      // TODO(milestone-4): save settings to the database "settings" table.
+      throw storeError('not_available', 'Saving settings is not available in live mode yet (planned for Milestone 4).');
     },
 
     async readAll() {

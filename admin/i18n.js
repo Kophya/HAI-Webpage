@@ -294,7 +294,14 @@ window.ADMIN_TEXT = {
     receipt_cancelled_note: "This booking was cancelled on {date}.",
     receipt_demo_note: "Demo receipt: no real money was paid and no booth is really reserved.",
     receipt_thanks: "Thank you for being a vendor!",
-    receipt_not_found: "No booking was found for this booth."
+    receipt_not_found: "No booking was found for this booth.",
+
+    // --- Settings checks: colours, landmarks, event links ---
+    backup_error_type_color: "The colour of booth type \"{type}\" must be written like #ffcc80.",
+    backup_error_date_order: "The last day of the event is before the first day.",
+    backup_error_map_url: "The map link must be a web address starting with https://.",
+    backup_error_landmark: "Landmark {landmark} on the map is not complete or has a wrong value.",
+    backup_error_landmark_list: "The landmarks are not a list (or there are more than {limit}).",
   },
 
   hm: {
@@ -581,6 +588,13 @@ window.ADMIN_TEXT = {
     receipt_cancelled_note: "Kev ceev chaw no raug tso tseg rau hnub {date}.",
     receipt_demo_note: "Daim ntawv txais nyiaj sim (demo): tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
     receipt_thanks: "Ua tsaug uas koj tuaj muag khoom!",
-    receipt_not_found: "Nrhiav tsis pom kev ceev chaw rau lub booth no."
+    receipt_not_found: "Nrhiav tsis pom kev ceev chaw rau lub booth no.",
+
+    // --- Settings checks: colours, landmarks, event links ---
+    backup_error_type_color: "Xim ntawm hom booth \"{type}\" yuav tsum sau li #ffcc80.",
+    backup_error_date_order: "Hnub kawg ntawm lub koob tsheej yog ua ntej hnub pib.",
+    backup_error_map_url: "Qhov txuas mus rau daim map yuav tsum yog chaw nyob hauv web pib nrog https://.",
+    backup_error_landmark: "Qhov chaw cim {landmark} ntawm daim map tsis tiav lossis muaj tus nqi tsis raug.",
+    backup_error_landmark_list: "Cov chaw cim tsis yog ib daim ntawv teev (lossis muaj ntau tshaj {limit}).",
   }
 };

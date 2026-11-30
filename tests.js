@@ -257,6 +257,39 @@ const testCases = [
     }
   },
   {
+    id: "map-colors-landmarks-from-settings",
+    name: "Map: booth colours and landmarks come from the settings (older colour names still work; booth numbers stay readable)",
+    fn: async () => {
+      let { win, doc } = getApp();
+      const fill = (id) => doc.querySelector(`rect.svg-booth[data-booth-id="${id}"]`).style.fill;
+      assert(fill('14') === 'rgb(255, 204, 128)', `Food booth 14 should use the Food colour #ffcc80, got ${fill('14')}`);
+      assert(typeof win.drawLandmarks === 'undefined', "Landmarks are drawn by map-draw.js from the settings, not by app.js");
+      const landmarkTexts = () => Array.from(doc.querySelectorAll('.map-landmark text')).map(el => el.textContent);
+      assert(landmarkTexts().includes('NORTH') && landmarkTexts().includes('Dumpster'), `Landmarks from the settings should be drawn: ${landmarkTexts()}`);
+      win.setLanguage('hm');
+      assert(landmarkTexts().includes('QAUM TEB'), "Landmark texts follow the language");
+      win.setLanguage('en');
+
+      // Saved settings: a dark colour, an older colour name, and our own landmark
+      const custom = JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS));
+      custom.boothTypes.Food.color = '#1e3a8a';
+      delete custom.boothTypes.Boba.color;
+      custom.boothTypes.Boba.colorClass = 'color-boba';
+      custom.landmarks = [{ kind: 'text', x: 100, y: 100, text: { en: 'Stage', hm: 'Theem' } }];
+      await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', JSON.stringify(custom)) });
+      ({ win, doc } = getApp());
+      assert(fill('14') === 'rgb(30, 58, 138)', `Booth 14 should use the saved dark colour, got ${fill('14')}`);
+      const number = doc.querySelector('g[data-booth-group="14"] text.svg-text').style.fill;
+      assert(number === 'rgb(255, 255, 255)', `Booth numbers on a dark colour are white, got ${number}`);
+      assert(doc.querySelector('g[data-booth-group="39"] text.svg-text').style.fill === 'rgb(15, 23, 42)', "Booth numbers on a light colour are dark");
+      assert(fill('21') === 'rgb(165, 214, 167)', `An older "color-boba" name becomes the Boba colour, got ${fill('21')}`);
+      const swatch = doc.querySelector('[data-legend-type="Food"] .legend-color').style.backgroundColor;
+      assert(swatch === 'rgb(30, 58, 138)', `The legend uses the same colour, got ${swatch}`);
+      assert(JSON.stringify(landmarkTexts()) === '["Stage"]', `Only the saved landmarks are drawn: ${landmarkTexts()}`);
+      assert(win.mapDraw.contrastRatio('#ffffff', '#000000') > 20 && win.mapDraw.textColorFor('#ffff00') === '#0f172a', "Contrast helper works");
+    }
+  },
+  {
     id: "pricing-rules",
     name: "Booths pricing rules consistency",
     fn: async () => {
