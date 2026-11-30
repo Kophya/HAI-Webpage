@@ -861,13 +861,15 @@ const testCases = [
       const csp = header('Content-Security-Policy');
       assert(csp, "Content-Security-Policy header is missing");
       const directive = (name) => (csp.split(';').map(d => d.trim()).find(d => d.startsWith(name + ' ')) || '');
-      assert(directive('default-src').includes("'self'"), "CSP default-src should be 'self'");
-      assert(!directive('script-src').includes("'unsafe-inline'") && !directive('script-src').includes("'unsafe-eval'"),
+      // The list of allowed sources in a directive, compared exactly (not as substrings)
+      const sources = (name) => directive(name).split(/\s+/).slice(1);
+      assert(sources('default-src').includes("'self'"), "CSP default-src should be 'self'");
+      assert(!sources('script-src').includes("'unsafe-inline'") && !sources('script-src').includes("'unsafe-eval'"),
         "CSP script-src must not allow inline scripts or eval");
-      assert(directive('script-src').includes('https://www.paypal.com'), "CSP should allow the PayPal checkout script");
-      assert(directive('font-src').includes('https://fonts.gstatic.com'), "CSP should allow Google Fonts");
+      assert(sources('script-src').includes('https://www.paypal.com'), "CSP should allow the PayPal checkout script");
+      assert(sources('font-src').includes('https://fonts.gstatic.com'), "CSP should allow Google Fonts");
       const supabaseHost = new URL(getApp().win.HAI_SITE.supabaseUrl).origin;
-      assert(directive('connect-src').includes(supabaseHost), `CSP connect-src should allow the Supabase address in site-config.js (${supabaseHost})`);
+      assert(sources('connect-src').includes(supabaseHost), `CSP connect-src should allow the Supabase address in site-config.js (${supabaseHost})`);
       assert(directive('frame-ancestors') === "frame-ancestors 'self'", "CSP should only allow this site to frame itself");
       assert(directive('object-src') === "object-src 'none'", "CSP should block plugins (object-src 'none')");
 
