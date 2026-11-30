@@ -29,13 +29,15 @@ window.HAI_DEFAULT_SETTINGS = {
     organizer: { en: "Hmong Association, Inc. (Arkansas)", hm: "Koom Txoos Hmoob, Inc. (Arkansas)" },
 
     // Name of the event, e.g. { en: "Hmong New Year 2027", hm: "Noj Peb Caug 2027" }.
-    // PLACEHOLDER: not decided yet, so it is left empty and not shown.
-    name: { en: "", hm: "" },
+    // SAMPLE: the real name is not decided yet. This made-up sample name is
+    // shown on the demo site and receipts. Replace it (or set it to "") before
+    // going live.
+    name: { en: "HAI New Year Festival (sample)", hm: "Noj Peb Caug HAI (piv txwv)" },
 
     // First and last day of the event, written as YYYY-MM-DD (e.g. "2027-06-05").
     // Use the same date for both if it is a one-day event.
-    // PLACEHOLDER: not decided yet, so it is left empty and not shown.
-    dates: { start: "", end: "" },
+    // SAMPLE: made-up dates for the demo site. Replace them before going live.
+    dates: { start: "2027-11-27", end: "2027-11-28" },
 
     venue: {
       // Name of the place, e.g. "HAI Community Grounds". Optional.

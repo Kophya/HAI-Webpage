@@ -36,7 +36,11 @@
    Payment methods: paypal, card, cash, check, other. `demo` is true for
    pretend payments made in demo mode.
 
-   A history entry looks like: { date, user, action, bookingId, summary }
+   A history entry looks like: { date, user, action, bookingId, summary, details }
+   `summary` is an English sentence (kept for spreadsheets and older pages);
+   `details` holds the facts ({ booth, business, amount, method, reference,
+   reason, fields, email, role }) so the admin page can show the entry in
+   the language the admin chose. Older entries have no details.
 */
 (function () {
   'use strict';
@@ -61,7 +65,8 @@
   //   id text unique, seq int, booth_type text, status text, notes text,
   //   cancel_reason text, cancelled_at timestamptz, full_price numeric,
   //   deposit_price numeric, payments jsonb
-  // and a "history" table (date, user_email, action, booking_id, summary),
+  // and a "history" table (date, user_email, action, booking_id, summary,
+  // details jsonb),
   // then change this to true. Until then live mode writes only the older
   // columns and refuses changes they cannot hold (cancelling, notes, cash
   // and check payments) with the error code "needs_migration".
@@ -642,11 +647,14 @@
         action: i === 0 ? 'booking_added' : 'payment_recorded',
         bookingId: b.id,
         summary: i === 0 ? `Booth ${b.boothId} booked by ${b.business}, paid $${p.amount} (${p.method})`
-                         : `Payment of $${p.amount} (${p.method}) for booth ${b.boothId}`
+                         : `Payment of $${p.amount} (${p.method}) for booth ${b.boothId}`,
+        details: i === 0 ? { booth: b.boothId, business: b.business, amount: p.amount }
+                         : { booth: b.boothId, amount: p.amount, method: p.method, reference: p.txId }
       }));
       if (b.status === 'cancelled') {
         entries.push({ date: b.cancelledAt, user: SAMPLE_OWNER, action: 'booking_cancelled', bookingId: b.id,
-                       summary: `Booth ${b.boothId} (${b.business}) cancelled: ${b.cancelReason}` });
+                       summary: `Booth ${b.boothId} (${b.business}) cancelled: ${b.cancelReason}`,
+                       details: { booth: b.boothId, business: b.business, reason: b.cancelReason } });
       }
     });
     return entries.sort((a, b) => a.date.localeCompare(b.date));
@@ -933,7 +941,8 @@
       try {
         const response = await fetch(`${SITE.supabaseUrl}/rest/v1/history?order=date.asc`, { headers: supabaseHeaders() });
         if (!response.ok) return [];
-        return (await response.json()).map(r => ({ date: r.date, user: r.user_email, action: r.action, bookingId: r.booking_id, summary: r.summary }));
+        return (await response.json()).map(r => ({ date: r.date, user: r.user_email, action: r.action, bookingId: r.booking_id, summary: r.summary,
+                                                    details: r.details || undefined }));
       } catch (err) {
         return [];
       }
@@ -948,7 +957,8 @@
         await fetch(`${SITE.supabaseUrl}/rest/v1/history`, {
           method: 'POST',
           headers: supabaseHeaders({ 'Content-Type': 'application/json', 'Prefer': 'return=minimal' }),
-          body: JSON.stringify({ date: entry.date, user_email: entry.user, action: entry.action, booking_id: entry.bookingId, summary: entry.summary })
+          body: JSON.stringify({ date: entry.date, user_email: entry.user, action: entry.action, booking_id: entry.bookingId, summary: entry.summary,
+                                 details: entry.details || null })
         });
       } catch (err) {
         console.warn('Could not save the history entry:', err);
@@ -994,14 +1004,18 @@
     return admin;
   }
 
-  async function logHistory(action, bookingId, summary) {
-    await backend.addHistory({
+  // Write one history entry. `details` (optional) are the facts behind the
+  // summary, used to show it in either language.
+  async function logHistory(action, bookingId, summary, details) {
+    const entry = {
       date: new Date().toISOString(),
       user: await actorName(),
       action: action,
       bookingId: bookingId || '',
       summary: String(summary || '')
-    });
+    };
+    if (details) entry.details = details;
+    await backend.addHistory(entry);
   }
 
   // ===========================================================================
@@ -1089,7 +1103,8 @@
     }
     await backend.insert(booking);
     const paid = booking.amountPaid > 0 ? `, paid $${booking.amountPaid}` : '';
-    await logHistory('booking_added', booking.id, `Booth ${booking.boothId} booked by ${booking.business || booking.name}${paid}`);
+    await logHistory('booking_added', booking.id, `Booth ${booking.boothId} booked by ${booking.business || booking.name}${paid}`,
+      { booth: booking.boothId, business: booking.business || booking.name, amount: booking.amountPaid });
     return booking;
   }
 
@@ -1105,7 +1120,8 @@
       if (!changed.length) return booking;
       booking.updatedAt = new Date().toISOString();
       await backend.save(booking);
-      await logHistory('booking_edited', booking.id, `Booth ${booking.boothId}: changed ${changed.join(', ')}`);
+      await logHistory('booking_edited', booking.id, `Booth ${booking.boothId}: changed ${changed.join(', ')}`,
+        { booth: booking.boothId, fields: changed });
       return booking;
     });
   }
@@ -1122,7 +1138,8 @@
       booking.updatedAt = new Date().toISOString();
       await backend.save(booking);
       await logHistory('payment_recorded', booking.id,
-        `Payment of $${payment.amount} (${payment.method}${payment.txId ? ', ' + payment.txId : ''}) for booth ${booking.boothId}`);
+        `Payment of $${payment.amount} (${payment.method}${payment.txId ? ', ' + payment.txId : ''}) for booth ${booking.boothId}`,
+        { booth: booking.boothId, amount: payment.amount, method: payment.method, reference: payment.txId });
       return booking;
     });
   }
@@ -1153,7 +1170,8 @@
       booking.updatedAt = payment.voidedAt;
       await backend.save(booking);
       const why = payment.voidReason ? `: ${payment.voidReason}` : '';
-      await logHistory('payment_voided', booking.id, `Payment of $${payment.amount} (${payment.method}) for booth ${booking.boothId} voided${why}`);
+      await logHistory('payment_voided', booking.id, `Payment of $${payment.amount} (${payment.method}) for booth ${booking.boothId} voided${why}`,
+        { booth: booking.boothId, amount: payment.amount, method: payment.method, reason: payment.voidReason });
       return booking;
     });
   }
@@ -1170,7 +1188,8 @@
       addDerivedFields(booking);
       await backend.save(booking);
       const why = booking.cancelReason ? `: ${booking.cancelReason}` : '';
-      await logHistory('booking_cancelled', booking.id, `Booth ${booking.boothId} (${booking.business}) cancelled${why}`);
+      await logHistory('booking_cancelled', booking.id, `Booth ${booking.boothId} (${booking.business}) cancelled${why}`,
+        { booth: booking.boothId, business: booking.business, reason: booking.cancelReason });
       return booking;
     });
   }
@@ -1188,7 +1207,8 @@
       booking.cancelledAt = '';
       addDerivedFields(booking);
       await backend.save(booking);
-      await logHistory('booking_restored', booking.id, `Booth ${booking.boothId} (${booking.business}) restored`);
+      await logHistory('booking_restored', booking.id, `Booth ${booking.boothId} (${booking.business}) restored`,
+        { booth: booking.boothId, business: booking.business });
       return booking;
     });
   }

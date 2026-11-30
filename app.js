@@ -372,7 +372,7 @@ function setLanguage(lang) {
 
   const btnToggle = document.getElementById('btn-language-toggle');
   if (btnToggle) {
-    btnToggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
+    btnToggle.textContent = languageButtonText(lang); // names the language it switches to
   }
 
   // Translate every marked element (see applyTranslations in shared.js)
@@ -638,16 +638,8 @@ function makeLink(href, text) {
 
 // Turn { start: "2027-06-05", end: "2027-06-06" } into readable text
 function formatEventDates(dates) {
-  if (!dates || !dates.start) return '';
-  if (typeof dates.start !== 'string') return settingText(dates.start);
-  const format = (iso) => {
-    const parts = settingText(iso).split('-').map(Number);
-    if (parts.length !== 3 || parts.some(isNaN)) return iso;
-    const date = new Date(parts[0], parts[1] - 1, parts[2]);
-    return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  };
-  if (!dates.end || dates.end === dates.start) return format(dates.start);
-  return `${format(dates.start)} – ${format(dates.end)}`;
+  if (!dates) return '';
+  return formatDateRange(dates, currentLang); // shared.js: numbers in Hmong
 }
 
 // --- DOM ELEMENTS ---

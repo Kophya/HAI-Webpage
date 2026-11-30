@@ -83,12 +83,20 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  // After a download, say what was exported, e.g.
+  // "Exported 3 bookings (filter: Deposit paid)."
   function exportBookings() {
-    downloadFile(buildBookingsCsv(adminBookings.filteredRows()), `hai-bookings-${isoDay()}.csv`, 'text/csv;charset=utf-8');
+    const rows = adminBookings.filteredRows();
+    downloadFile(buildBookingsCsv(rows), `hai-bookings-${isoDay()}.csv`, 'text/csv;charset=utf-8');
+    app.showMessage('bookings-message', 'export_done', { count: rows.length, filter: adminBookings.filterText() }, 'success');
   }
 
   function exportPayments() {
-    downloadFile(buildPaymentsCsv(adminBookings.filteredRows()), `hai-payments-${isoDay()}.csv`, 'text/csv;charset=utf-8');
+    const rows = adminBookings.filteredRows();
+    const payments = rows.reduce((sum, b) => sum + b.payments.length, 0);
+    downloadFile(buildPaymentsCsv(rows), `hai-payments-${isoDay()}.csv`, 'text/csv;charset=utf-8');
+    app.showMessage('bookings-message', 'export_payments_done',
+      { payments: payments, count: rows.length, filter: adminBookings.filterText() }, 'success');
   }
 
   // ===========================================================================
@@ -103,13 +111,25 @@
     downloadFile(JSON.stringify(buildBackup(settings), null, 2), `hai-settings-backup-${isoDay()}.json`, 'application/json');
   }
 
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  // A file's contents as a backup { version, exportedAt, settings }, or null.
+  // A plain settings file (just the settings, no backup wrapper) is
+  // accepted too, if it has booths or booth types.
+  function asBackup(data) {
+    if (!isObject(data)) return null;
+    if (isObject(data.settings)) return data;
+    if ('booths' in data || 'boothTypes' in data) return { settings: data };
+    return null;
+  }
+
   // Check a backup file's contents with the store's settings checks.
   // Returns a list of problems ([] = fine); each is { key, values } where
   // key is a text name like "backup_error_booth_twice".
   function validateBackup(data) {
-    const isObject = data !== null && typeof data === 'object' && !Array.isArray(data);
-    if (!isObject || data.settings === null || typeof data.settings !== 'object') return [{ key: 'backup_error_not_backup' }];
-    return store.checkSettings(data.settings).problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
+    const backup = asBackup(data);
+    if (!backup) return [{ key: 'backup_error_not_backup' }];
+    return store.checkSettings(backup.settings).problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
   }
 
   // Booths with an active booking that the new settings remove, or give
@@ -128,7 +148,8 @@
 
   // The question asked before restoring, with any warnings about booked booths
   async function restoreQuestion(data) {
-    const parts = [app.t('confirm_restore_settings', { date: isoDay(data.exportedAt) || '?' })];
+    const date = data.exportedAt ? isoDay(data.exportedAt) : '';
+    const parts = [date ? app.t('confirm_restore_settings', { date: date }) : app.t('confirm_restore_plain')];
     const changes = await bookedBoothChanges(data.settings);
     if (changes.removed.length) parts.push(app.t('confirm_restore_removed', { booths: changes.removed.join(', ') }));
     if (changes.retyped.length) parts.push(app.t('confirm_restore_type_changed', { booths: changes.retyped.join(', ') }));
@@ -172,18 +193,22 @@
       return app.showMessage('backup-message', 'backup_error_not_json');
     }
     const problems = validateBackup(data);
+    if (problems.length === 1 && problems[0].key === 'backup_error_not_backup') return app.showMessage('backup-message', 'backup_error_not_backup');
     if (problems.length) {
       app.showMessage('backup-message', 'backup_has_problems');
       return showProblems(problems);
     }
-    if (!window.confirm(await restoreQuestion(data))) return;
-    await saveRestored(data, file.name);
+    const backup = asBackup(data);
+    if (!window.confirm(await restoreQuestion(backup))) return;
+    await saveRestored(backup, file.name);
   }
 
   async function saveRestored(data, fileName) {
     try {
       app.settings = await store.saveSettings(data.settings);
-      await store.logHistory('settings_restored', '', `Settings restored from ${String(fileName).slice(0, 100)} (exported ${String(data.exportedAt || 'unknown').slice(0, 40)})`);
+      const file = String(fileName).slice(0, 100);
+      await store.logHistory('settings_restored', '', `Settings restored from ${file} (exported ${String(data.exportedAt || 'unknown').slice(0, 40)})`,
+        { file: file });
       app.showMessage('backup-message', 'backup_restored', null, 'success');
       await adminBookings.reload();
     } catch (err) {

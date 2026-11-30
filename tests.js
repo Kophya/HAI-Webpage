@@ -32,7 +32,7 @@ function getApp() {
 }
 
 // Remove everything the site keeps in browser storage (keys start "hai_"),
-// including the admin sign-in kept in sessionStorage
+// including the admin sign-in
 function clearSiteStorage() {
   [localStorage, sessionStorage].forEach(storage => {
     Object.keys(storage)
@@ -82,7 +82,7 @@ function reloadApp(url = 'index.html', options = {}) {
 function openAdmin(role, url = 'admin.html', options = {}) {
   return reloadApp(url, {
     beforeLoad: () => {
-      if (role) sessionStorage.setItem('hai_demo_session', JSON.stringify({ email: `${role}@example.com` }));
+      if (role) localStorage.setItem('hai_demo_session', JSON.stringify({ email: `${role}@example.com` }));
       if (options.beforeLoad) options.beforeLoad();
     }
   });
@@ -319,7 +319,9 @@ const testCases = [
       assert(doc.getElementById('venue-map').getAttribute('src').includes(encoded), "Venue map does not use the address from the settings");
       assert(doc.getElementById('btn-directions').href.includes(encoded), "Directions link does not use the address from the settings");
 
-      // Placeholders are empty, so the optional rows stay hidden
+      // Empty settings hide their rows
+      win.SETTINGS.event.dates = { start: "", end: "" };
+      win.renderEventInfo();
       assert(doc.getElementById('event-dates-row').style.display === 'none', "Empty event dates should be hidden");
       assert(doc.getElementById('event-contact-row').style.display === 'none', "Empty contact details should be hidden");
 
@@ -1459,7 +1461,7 @@ const testCases = [
       const extra = Object.keys(hm).filter(key => !(key in en));
       assert(extra.length === 0, `Only in the Hmong admin table: ${extra.join(', ')}`);
       // Texts that are meant to be the same in both languages (names, codes)
-      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo', 'void_method_paypal'];
+      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo', 'void_method_paypal', 'field_email'];
       const same = Object.keys(en).filter(key => en[key] === hm[key] && !SAME_ON_PURPOSE.includes(key));
       assert(same.length === 0, `These Hmong admin texts are still English: ${same.join(', ')}`);
 
@@ -2574,6 +2576,219 @@ const testCases = [
       await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=7'); });
       ({ win, doc } = getApp());
       assert(doc.getElementById('receipt-root').textContent === win.ADMIN_TEXT.en.receipt_not_found, "A booth without a booking shows a plain message");
+    }
+  },
+  // ===========================================================================
+  // ADMIN USABILITY: new tabs, focus, export messages, language, history
+  // ===========================================================================
+  {
+    id: "admin-signin-new-tab",
+    name: "Admin: demo sign-in works in new tabs; a receipt opened signed-out returns to the receipt after sign-in",
+    fn: async () => {
+      await openAdmin(null);
+      let { win, doc } = getApp();
+      doc.getElementById('btn-demo-owner').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('view-app')), 3000, "Demo owner sign-in failed");
+      assert(localStorage.getItem('hai_demo_session'), "The demo sign-in is kept in localStorage, so new tabs are signed in too");
+      assert(sessionStorage.getItem('hai_demo_session') === null, "The demo sign-in is no longer kept per tab");
+      // A "new tab": nothing in sessionStorage, the receipt still opens
+      sessionStorage.clear();
+      seedBookings(adminTestBookings());
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=14'); });
+      ({ win, doc } = getApp());
+      assert(win.location.pathname.endsWith('receipt.html') && doc.getElementById('receipt-root').textContent.includes("Mai's Embroidery"),
+        "A receipt opened in a new tab should show without signing in again");
+
+      // Signed out: the receipt sends you to sign in, then back to the receipt
+      localStorage.removeItem('hai_demo_session');
+      await new Promise(resolve => {
+        iframe.onload = () => { if (iframe.contentWindow.location.pathname.endsWith('admin.html')) setTimeout(resolve, 300); };
+        iframe.src = testUrl('receipt.html?booth=14&booking=14');
+      });
+      ({ win, doc } = getApp());
+      if (win.appReady) await win.appReady;
+      const next = win.adminApp.nextAddress;
+      assert(next && next.startsWith('receipt.html?') && next.includes('booth=14'), `The sign-in page should be given next=receipt.html?..., got ${next}`);
+      assert(!win.location.search.includes('next='), "next= is taken out of the address bar once read");
+      await waitForReload(() => doc.getElementById('btn-demo-owner').dispatchEvent(new MouseEvent('click')));
+      ({ win, doc } = getApp());
+      assert(win.location.pathname.endsWith('receipt.html') && new URLSearchParams(win.location.search).get('booth') === '14',
+        `After signing in you should be back on the receipt, got ${win.location.pathname}${win.location.search}`);
+
+      // Only addresses on this site are followed
+      await openAdmin(null);
+      ({ win } = getApp());
+      const check = win.adminApp.safeNext;
+      assert(check('receipt.html?booth=14&mode=demo') === 'receipt.html?booth=14&mode=demo', "A receipt address is allowed");
+      assert(check('receipt.html?booking=14~2') === 'receipt.html?booking=14~2', "Booking ids with ~ are allowed");
+      assert(check('#admins') === '#admins', "A tab name is allowed");
+      ['https://evil.example/receipt.html', '//evil.example', 'javascript:alert(1)', 'receipt.html?x=<b>', 'index.html', '#Admins', 'receipt.html/../x', ''].forEach(bad => {
+        assert(check(bad) === null, `next=${bad} must be ignored`);
+      });
+      await waitForReload(() => { iframe.src = testUrl('admin.html?next=' + encodeURIComponent('https://evil.example/')); });
+      ({ win, doc } = getApp());
+      doc.getElementById('btn-demo-staff').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('view-app')), 3000, "Sign-in failed");
+      await new Promise(r => setTimeout(r, 200));
+      assert(getApp().win.location.pathname.endsWith('admin.html'), "A next= address on another website is ignored");
+    }
+  },
+  {
+    id: "admin-back-after-signout",
+    name: "Admin and receipt: coming back with the Back button after signing out hides the data",
+    fn: async () => {
+      await openAdminBookings();
+      let { win, doc } = getApp();
+      await win.auth.signOut(); // e.g. signed out in another tab
+      await waitForReload(() => win.dispatchEvent(new win.PageTransitionEvent('pageshow', { persisted: true })));
+      ({ win, doc } = getApp());
+      assert(isShown(doc.getElementById('view-signin')) && !isShown(doc.getElementById('view-app')), "admin.html should show the sign-in view again");
+      assert(doc.querySelectorAll('#bookings-table-body tr').length === 0, "No bookings may stay on the page");
+
+      await openAdmin('owner', 'receipt.html?booth=14', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('receipt-root').textContent.includes("Mai's Embroidery"), "(test setup) the receipt is shown");
+      await win.auth.signOut();
+      await waitForReload(() => win.dispatchEvent(new win.PageTransitionEvent('pageshow', { persisted: true })));
+      ({ win, doc } = getApp());
+      assert(win.location.pathname.endsWith('admin.html') && isShown(doc.getElementById('view-signin')), "The receipt page should send you to sign in");
+    }
+  },
+  {
+    id: "receipt-event-details",
+    name: "Receipt: shows the event name and nicely written dates (sample defaults), in English and Hmong",
+    fn: async () => {
+      const defaults = getApp().win.HAI_DEFAULT_SETTINGS;
+      assert(defaults.event.name.en.includes('(sample)') && defaults.event.dates.start && defaults.event.dates.end, "The default settings have a sample event name and dates, marked as sample");
+      await openAdmin('owner', 'receipt.html?booth=14', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win, doc } = getApp();
+      const head = () => doc.querySelector('.receipt-head').textContent;
+      assert(head().includes(defaults.event.name.en), `The receipt should show the event name: ${head()}`);
+      assert(head().includes(win.formatDateRange(defaults.event.dates, 'en')), "The receipt should show the event dates");
+      assert(win.formatDateRange({ start: '2027-06-05', end: '2027-06-06' }, 'en') === 'June 5–6, 2027', `Dates in one month: ${win.formatDateRange({ start: '2027-06-05', end: '2027-06-06' }, 'en')}`);
+      assert(win.formatDateRange({ start: '2027-06-30', end: '2027-07-01' }, 'en') === 'June 30 – July 1, 2027', "Dates over two months");
+      assert(win.formatDateRange({ start: '2027-06-05', end: '' }, 'en') === 'June 5, 2027', "One day");
+      assert(win.formatDateRange({ start: '2027-06-05', end: '2027-06-06' }, 'hm') === '06/05/2027 – 06/06/2027', "Hmong uses numbers (month/day/year)");
+      doc.getElementById('btn-language-toggle').dispatchEvent(new MouseEvent('click'));
+      assert(head().includes(defaults.event.name.hm) && head().includes(win.formatDateRange(defaults.event.dates, 'hm')), "Event name and dates switch to Hmong");
+    }
+  },
+  {
+    id: "admin-panel-focus",
+    name: "Admin bookings: the details panel keeps the keyboard inside it and gives focus back to the row's Details button",
+    fn: async () => {
+      await openAdminBookings();
+      const { doc } = getApp();
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      ['.admin-main', '.admin-tabs', '.admin-topbar'].forEach(sel => {
+        assert(doc.querySelector(sel).inert === true, `${sel} should be inert while the panel is open`);
+      });
+      assert(!doc.getElementById('booking-panel').inert, "The panel itself is not inert");
+      // Saving redraws the table; focus still returns to booth 14's Details button
+      doc.getElementById('payment-amount').value = '100';
+      submitForm(doc, 'form-payment');
+      await waitFor(() => doc.querySelectorAll('#detail-payments tr').length === 2, 3000, "The payment was not saved");
+      doc.getElementById('btn-detail-close').dispatchEvent(new MouseEvent('click'));
+      ['.admin-main', '.admin-tabs', '.admin-topbar'].forEach(sel => {
+        assert(!doc.querySelector(sel).inert, `${sel} should not be inert after closing`);
+      });
+      assert(doc.activeElement && doc.activeElement.getAttribute('data-open-booking') === '14', `Focus should return to booth 14's Details button, got ${doc.activeElement && doc.activeElement.outerHTML.slice(0, 80)}`);
+    }
+  },
+  {
+    id: "admin-export-message",
+    name: "Admin export: after downloading, a message says how many bookings were exported and with which filter",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      catchDownloads(win);
+      setControl(doc, 'filter-status', 'deposit');
+      doc.getElementById('btn-export-csv').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('bookings-message')), 2000, "Export should show a message");
+      const text = doc.getElementById('bookings-message').textContent;
+      assert(text.includes('1') && text.includes('Deposit paid'), `The message should say 1 booking and the filter: ${text}`);
+      setControl(doc, 'filter-status', 'all');
+      setControl(doc, 'bookings-search', 'Foods');
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('bookings-message').textContent !== text, 2000, "Payments export should show a message");
+      const payText = doc.getElementById('bookings-message').textContent;
+      assert(payText.includes('1') && payText.includes('Foods') && payText.includes('All'), `The message should say the payments, the search and the filter: ${payText}`);
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('bookings-message').textContent !== payText, "The message switches to Hmong");
+    }
+  },
+  {
+    id: "language-button-target",
+    name: "Language buttons say which language they switch to (admin, receipt and public pages)",
+    fn: async () => {
+      const { win } = getApp();
+      const button = () => getApp().doc.getElementById('btn-language-toggle');
+      assert(button().textContent === '🌐 Hmoob', `Public page in English: the button should offer Hmoob, got ${button().textContent}`);
+      win.setLanguage('hm');
+      assert(button().textContent === '🌐 English', "Public page in Hmong: the button should offer English");
+      await openAdmin('owner');
+      assert(button().textContent === '🌐 Hmoob', "Admin page in English: the button should offer Hmoob");
+      button().dispatchEvent(new MouseEvent('click'));
+      assert(button().textContent === '🌐 English', "Admin page in Hmong: the button should offer English");
+      await openAdmin('owner', 'receipt.html?booth=14&lang=en', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      assert(button().textContent === '🌐 Hmoob', "Receipt in English: the button should offer Hmoob");
+    }
+  },
+  {
+    id: "admin-history-language",
+    name: "Admin bookings: history lines and dates follow the chosen language (numbers for dates in Hmong)",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      await win.store.addPayment('14', { amount: 200, method: 'cash' });
+      // An older history entry without the details: its saved English text is shown
+      const history = JSON.parse(localStorage.getItem('hai_demo_history'));
+      history.push({ date: '2026-11-02T15:00:00.000Z', user: 'owner@example.com', action: 'booking_edited', bookingId: '14', summary: 'Old English summary' });
+      localStorage.setItem('hai_demo_history', JSON.stringify(history));
+      const entry = (await win.store.listHistory('14')).find(e => e.action === 'payment_recorded');
+      assert(entry.summary.includes('Payment of $200') && entry.details && entry.details.amount === 200 && entry.details.method === 'cash',
+        "History keeps the English summary (for CSV and older pages) and the details");
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('detail-history').textContent.includes('Payment of $200 (Cash) for booth #14'), 3000, "English history line expected");
+      win.adminApp.setLanguage('hm');
+      await waitFor(() => doc.getElementById('detail-history').textContent.includes(
+        win.fillText(win.ADMIN_TEXT.hm.history_payment_recorded, { amount: '$200', method: win.ADMIN_TEXT.hm.method_cash, booth: '#14' })), 3000,
+        `The history line should be in Hmong: ${doc.getElementById('detail-history').textContent}`);
+      assert(doc.getElementById('detail-history').textContent.includes('Old English summary'), "Older entries show their saved text");
+      const booked = Array.from(doc.querySelector('#bookings-table-body tr[data-booking-id="14"]').children).find(td => td.getAttribute('data-label') === win.ADMIN_TEXT.hm.th_booked);
+      assert(/^\d{2}\/\d{2}\/\d{4}$/.test(booked.textContent), `Dates in Hmong should be numbers like 11/01/2026, got ${booked.textContent}`);
+      assert(!/Nov|AM|PM/.test(doc.getElementById('detail-history').textContent), "History dates in Hmong have no English month names or AM/PM");
+      win.adminApp.setLanguage('en');
+      const bookedEn = Array.from(doc.querySelector('#bookings-table-body tr[data-booking-id="14"]').children).find(td => td.getAttribute('data-label') === 'Booked');
+      assert(bookedEn.textContent === 'Nov 1, 2026', `English dates stay readable, got ${bookedEn.textContent}`);
+    }
+  },
+  {
+    id: "admin-restore-raw-settings",
+    name: "Settings restore: a plain settings file (no backup wrapper) is accepted; other files get a clear message",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const raw = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      raw.boothTypes.Food.fullPrice = 1700;
+      assert(win.adminExport.validateBackup(raw).length === 0, "A plain settings object should pass the checks");
+      const choose = async (text) => {
+        doc.getElementById('backup-message').hidden = true;
+        const input = doc.getElementById('backup-file');
+        const transfer = new win.DataTransfer();
+        transfer.items.add(new win.File([text], 'settings.json', { type: 'application/json' }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change'));
+        await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
+      };
+      win.confirm = () => true;
+      await choose(JSON.stringify(raw));
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1700, "The plain settings file should be restored");
+      await choose(JSON.stringify({ hello: 1 }));
+      assert(doc.getElementById('backup-message').textContent === 'This file is not a settings backup from this site.', `Unexpected message: ${doc.getElementById('backup-message').textContent}`);
+      await choose(JSON.stringify([1, 2]));
+      assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_error_not_backup, "A list is not a backup either");
     }
   },
   // ===========================================================================

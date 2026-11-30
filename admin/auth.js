@@ -8,8 +8,9 @@
            in demo mode is real):
              owner@example.com  (role "owner": can add and remove admins)
              staff@example.com  (role "staff")
-           The list of admins is kept in localStorage ("hai_demo_admins") and
-           the sign-in lasts until the browser tab is closed (sessionStorage).
+           The list of admins is kept in localStorage ("hai_demo_admins"), and
+           so is the sign-in ("hai_demo_session"), so receipts opened in a new
+           tab work too. It lasts until Sign out.
    - live: Supabase Auth (email + password, or an emailed sign-in link). The
            login token is kept in sessionStorage. Roles come from an "admins"
            table in the database.
@@ -93,9 +94,9 @@
   }
 
   // Write an entry in the history log (store.js), if the store supports it
-  function logHistory(action, summary) {
+  function logHistory(action, summary, details) {
     if (window.store && window.store.logHistory) {
-      return window.store.logHistory(action, '', summary);
+      return window.store.logHistory(action, '', summary, details);
     }
     return Promise.resolve();
   }
@@ -117,7 +118,7 @@
       const admins = await demoBackend.listAdmins();
       const admin = admins.find(a => a.email === cleanEmail(email));
       if (!admin || password !== DEMO_PASSWORD) throw authError('bad_login');
-      writeJson('sessionStorage', KEYS.demoSession, { email: admin.email });
+      writeJson('localStorage', KEYS.demoSession, { email: admin.email });
       return Object.assign({}, admin);
     },
 
@@ -126,13 +127,13 @@
     },
 
     async signOut() {
-      removeKey('sessionStorage', KEYS.demoSession);
+      removeKey('localStorage', KEYS.demoSession);
     },
 
     // The signed-in admin, or null. Someone removed from the admin list is
     // signed out straight away.
     async currentUser() {
-      const session = readJson('sessionStorage', KEYS.demoSession, null);
+      const session = readJson('localStorage', KEYS.demoSession, null);
       if (!session || !session.email) return null;
       const admins = await demoBackend.listAdmins();
       const admin = admins.find(a => a.email === session.email);
@@ -384,7 +385,7 @@
       const owner = await requireOwner();
       const admin = checkNewAdmin(details, await backend.listAdmins());
       await backend.addAdmin(admin);
-      await logHistory('admin_added', `${admin.email} (${admin.role}) added by ${owner.email}`);
+      await logHistory('admin_added', `${admin.email} (${admin.role}) added by ${owner.email}`, { email: admin.email, role: admin.role });
       return admin;
     },
 
@@ -398,7 +399,7 @@
       if (target === owner.email) throw authError('remove_self');
       if (admin.role === 'owner' && admins.filter(a => a.role === 'owner').length <= 1) throw authError('last_owner');
       await backend.removeAdmin(target);
-      await logHistory('admin_removed', `${target} (${admin.role}) removed by ${owner.email}`);
+      await logHistory('admin_removed', `${target} (${admin.role}) removed by ${owner.email}`, { email: target, role: admin.role });
     },
 
     limits: { name: NAME_LIMIT, email: EMAIL_LIMIT },

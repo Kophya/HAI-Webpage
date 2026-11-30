@@ -54,10 +54,10 @@
     return payment.demo ? app.t('method_demo', { method: name }) : name;
   }
 
-  // Date and time, e.g. "Nov 30, 2026, 3:15 PM"
+  // Date and time: "Nov 30, 2026, 3:15 PM" in English, "11/30/2026 15:15"
+  // in Hmong (shared.js)
   function dateTimeText(iso) {
-    const date = new Date(iso);
-    return isNaN(date.getTime()) ? '' : date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    return displayDateTime(iso, app.lang);
   }
 
   // ===========================================================================
@@ -112,6 +112,20 @@
     return bookings.filter(b => b.id === keepVisibleId || (matchesSearch(b, query) && matchesFilters(b))).sort(compareBookings);
   }
 
+  // The search and filters in words, for the export message, e.g.
+  // 'Deposit paid, Food Vendor, search "Mai"'
+  function filterText() {
+    const chosen = (id) => {
+      const select = document.getElementById(id);
+      return select.value ? select.options[select.selectedIndex].textContent : '';
+    };
+    const parts = [chosen('filter-status'), chosen('filter-type')];
+    if (document.getElementById('filter-balance').checked) parts.push(app.t('filter_balance_due'));
+    const query = document.getElementById('bookings-search').value.trim();
+    if (query) parts.push(app.t('export_filter_search', { text: query }));
+    return parts.filter(Boolean).join(', ');
+  }
+
   // Search or filters changed: show exactly what they ask for again
   function filtersChanged() {
     keepVisibleId = null;
@@ -147,7 +161,7 @@
     row.appendChild(statusCell);
     row.appendChild(cell(formatMoney(booking.amountPaid), 'th_paid', 'num'));
     row.appendChild(cell(formatMoney(booking.balanceDue), 'th_balance', 'num'));
-    row.appendChild(cell(displayDay(booking.createdAt), 'th_booked'));
+    row.appendChild(cell(displayDay(booking.createdAt, app.lang), 'th_booked'));
     row.appendChild(actionsCell(booking));
     return row;
   }
@@ -237,13 +251,35 @@
   // ===========================================================================
   // PANELS - open over the page; Escape or Close closes them
   // ===========================================================================
+  // While a panel is open, everything behind it is "inert": it cannot be
+  // clicked or reached with the Tab key, and screen readers skip it.
+  const BEHIND_PANELS = ['.admin-topbar', '.admin-tabs', '.admin-main', '#demo-banner'];
+
+  function setBackgroundInert(inert) {
+    BEHIND_PANELS.forEach(selector => {
+      const el = document.querySelector(selector);
+      if (el) el.inert = inert;
+    });
+  }
+
   function openPanel(panelId, opener) {
     lastFocus = opener || document.activeElement;
     const panel = document.getElementById(panelId);
     panel.hidden = false;
     document.body.classList.add('panel-open');
+    setBackgroundInert(true);
     const close = panel.querySelector('.panel-head button');
     if (close) close.focus();
+  }
+
+  // Where the keyboard focus goes after closing: the Details button of the
+  // booking's row (the table may have been redrawn while the panel was
+  // open), or else whatever opened the panel
+  function focusAfterClose(bookingId) {
+    const rowButton = bookingId && Array.from(document.querySelectorAll('[data-open-booking]'))
+      .find(button => button.getAttribute('data-open-booking') === bookingId);
+    const target = rowButton || (lastFocus && document.body.contains(lastFocus) ? lastFocus : null);
+    if (target) target.focus();
   }
 
   function closePanel(panelId) {
@@ -251,8 +287,10 @@
     if (!panel || panel.hidden) return;
     panel.hidden = true;
     document.body.classList.remove('panel-open');
+    setBackgroundInert(false);
+    const closedId = panelId === 'booking-panel' ? openId : null;
     if (panelId === 'booking-panel') openId = null;
-    if (lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
+    focusAfterClose(closedId);
   }
 
   // ===========================================================================
@@ -356,6 +394,27 @@
     });
   }
 
+  // A history line in the active language, made from the entry's details
+  // (booth, amount, method, ...). Older entries without details show the
+  // English summary that was saved with them.
+  function historyText(entry) {
+    const details = entry.details;
+    let key = `history_${entry.action}`;
+    if (!details || !app.has(key)) return entry.summary || '';
+    if (entry.action === 'booking_added' && details.amount > 0) key = 'history_booking_added_paid';
+    const values = {
+      booth: details.booth ? boothText(details.booth) : '',
+      business: details.business || '',
+      amount: formatMoney(details.amount),
+      method: details.method ? app.t(`method_${details.method}`) : '',
+      fields: (details.fields || []).map(field => app.t(`field_${field}`)).join(', ')
+    };
+    const parts = [app.t(key, values)];
+    if (details.reference) parts.push(app.t('history_reference', { reference: displayReference(details.reference) }));
+    if (details.reason) parts.push(app.t('history_reason', { reason: details.reason }));
+    return parts.join(' – ');
+  }
+
   async function renderHistory(booking) {
     const list = document.getElementById('detail-history');
     let entries = [];
@@ -368,9 +427,10 @@
     if (!entries.length) list.appendChild(makeEl('li', 'muted', app.t('history_none')));
     entries.slice().reverse().forEach(entry => {
       const item = makeEl('li');
+      const user = entry.user === 'website' ? app.t('history_user_website') : entry.user;
       item.appendChild(makeEl('strong', null, app.t(`action_${entry.action}`)));
-      item.appendChild(makeEl('span', 'history-meta', ` · ${dateTimeText(entry.date)} · ${entry.user}`));
-      item.appendChild(makeEl('div', 'history-summary', entry.summary));
+      item.appendChild(makeEl('span', 'history-meta', ` · ${dateTimeText(entry.date)} · ${user}`));
+      item.appendChild(makeEl('div', 'history-summary', historyText(entry)));
       list.appendChild(item);
     });
   }
@@ -749,6 +809,7 @@
   // Tools for export.js, receipt links and the tests
   window.adminBookings = {
     filteredRows: filteredRows,
+    filterText: filterText,
     reload: reload,
     openDetail: openDetail,
     boothText: boothText,

@@ -25,14 +25,23 @@
   // ===========================================================================
   // LINKS (used on admin.html)
   // ===========================================================================
+  // "a=1&b=2" from [[name, value], ...]. encodeURIComponent keeps "~" as it
+  // is (booking ids like "14~2"), so the address can be passed on as ?next=
+  function queryText(pairs) {
+    return pairs.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
+  }
+
+  // ?mode=..., ?seed=... and ?lang=... of the current address, to pass on
+  function passOnPairs() {
+    const current = new URLSearchParams(window.location.search);
+    return PASS_ON_PARAMS.filter(name => current.has(name)).map(name => [name, current.get(name)]);
+  }
+
   // Address of the receipt for a booking, keeping ?mode=... and similar
   function receiptUrl(booking) {
-    const current = new URLSearchParams(window.location.search);
-    const params = new URLSearchParams();
-    params.set('booth', booking.boothId);
-    if (booking.status === 'cancelled' || booking.seq > 1) params.set('booking', booking.id);
-    PASS_ON_PARAMS.forEach(name => { if (current.has(name)) params.set(name, current.get(name)); });
-    return `receipt.html?${params.toString()}`;
+    const pairs = [['booth', booking.boothId]];
+    if (booking.status === 'cancelled' || booking.seq > 1) pairs.push(['booking', booking.id]);
+    return `receipt.html?${queryText(pairs.concat(passOnPairs()))}`;
   }
 
   // Small "Receipt" link for the bookings table
@@ -86,13 +95,14 @@
     return ofBooth.find(b => b.status === 'active') || ofBooth[ofBooth.length - 1] || null;
   }
 
-  // Send people who are not signed in to the admin sign-in page
+  // Send people who are not signed in to the admin sign-in page, with
+  // ?next=<this receipt> so they come back here after signing in
   function goToSignIn() {
     const current = new URLSearchParams(window.location.search);
-    const params = new URLSearchParams();
-    PASS_ON_PARAMS.forEach(name => { if (current.has(name)) params.set(name, current.get(name)); });
-    const query = params.toString();
-    window.location.replace(`admin.html${query ? '?' + query : ''}`);
+    const receiptPairs = ['booth', 'booking'].filter(name => current.has(name)).map(name => [name, current.get(name)]);
+    const pairs = passOnPairs();
+    pairs.push(['next', `receipt.html?${queryText(receiptPairs.concat(passOnPairs()))}`]);
+    window.location.replace(`admin.html?${new URLSearchParams(pairs).toString()}`);
   }
 
   // --- DRAWING THE RECEIPT ---
@@ -119,15 +129,15 @@
     head.appendChild(makeEl('p', 'receipt-org', pickLanguage(event.organizer, lang) || t('receipt_org_fallback')));
     const eventName = pickLanguage(event.name, lang);
     if (eventName) head.appendChild(makeEl('p', 'receipt-event', eventName));
-    const dates = event.dates || {};
-    if (dates.start) head.appendChild(makeEl('p', 'muted', dates.end && dates.end !== dates.start ? `${dates.start} – ${dates.end}` : dates.start));
+    const dates = formatDateRange(event.dates, lang); // shared.js
+    if (dates) head.appendChild(makeEl('p', 'muted receipt-dates', dates));
     if (event.venue && event.venue.address) head.appendChild(makeEl('p', 'muted', event.venue.address));
     head.appendChild(makeEl('h1', 'receipt-title', t('receipt_page_title')));
     root.appendChild(head);
     const meta = section(root);
     line(meta, 'receipt_number', receiptNumber(booking), 'receipt-number');
-    line(meta, 'receipt_issued', displayDay(new Date()));
-    line(meta, 'th_booked', displayDay(booking.createdAt));
+    line(meta, 'receipt_issued', displayDay(new Date(), lang));
+    line(meta, 'th_booked', displayDay(booking.createdAt, lang));
   }
 
   function drawVendorAndBooth(root) {
@@ -175,7 +185,7 @@
     line(block, 'receipt_total_paid', formatMoney(booking.amountPaid), 'receipt-strong');
     line(block, 'th_balance', formatMoney(booking.balanceDue), 'receipt-strong'); // 0 when cancelled
     line(block, 'th_status', t(`status_${store.bookingStatus(booking)}`));
-    if (booking.status === 'cancelled') block.appendChild(makeEl('p', 'receipt-note', t('receipt_cancelled_note', { date: displayDay(booking.cancelledAt) })));
+    if (booking.status === 'cancelled') block.appendChild(makeEl('p', 'receipt-note', t('receipt_cancelled_note', { date: displayDay(booking.cancelledAt, lang) })));
     if (store.mode === 'demo') block.appendChild(makeEl('p', 'receipt-note', t('receipt_demo_note')));
     root.appendChild(makeEl('p', 'receipt-thanks', t('receipt_thanks')));
   }
@@ -200,12 +210,30 @@
     saveLanguagePref(lang);
     setDocumentLanguage(lang);
     applyTranslations(TEXT[lang]);
-    document.getElementById('btn-language-toggle').textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
+    document.getElementById('btn-language-toggle').textContent = languageButtonText(lang); // names the language it switches to
     if (settings) render();
+  }
+
+  // --- BACK BUTTON AFTER SIGNING OUT ---
+  // A page shown again from the browser's memory: if nobody is signed in
+  // any more, hide the receipt at once and go to the sign-in page
+  async function recheckSession() {
+    let user = null;
+    try {
+      user = await auth.currentUser();
+    } catch (err) {
+      user = null;
+    }
+    if (user) return;
+    document.getElementById('receipt-root').innerHTML = '';
+    goToSignIn();
   }
 
   // --- START ---
   async function start() {
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) recheckSession();
+    });
     let user = null;
     try {
       user = await auth.currentUser();
@@ -218,13 +246,11 @@
     document.getElementById('demo-watermark').hidden = store.mode !== 'demo';
     document.getElementById('btn-print').addEventListener('click', () => window.print());
     document.getElementById('btn-language-toggle').addEventListener('click', () => setLanguage(lang === 'en' ? 'hm' : 'en'));
-    const back = new URLSearchParams();
-    const current = new URLSearchParams(window.location.search);
-    PASS_ON_PARAMS.forEach(name => { if (current.has(name)) back.set(name, current.get(name)); });
-    document.getElementById('link-back-admin').href = `admin.html${back.toString() ? '?' + back.toString() : ''}#bookings`;
+    const back = queryText(passOnPairs());
+    document.getElementById('link-back-admin').href = `admin.html${back ? '?' + back : ''}#bookings`;
 
     settings = await store.getSettings();
-    booking = chooseBooking(await store.listBookings(), current);
+    booking = chooseBooking(await store.listBookings(), new URLSearchParams(window.location.search));
     render();
   }
 

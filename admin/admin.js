@@ -61,7 +61,7 @@
     applyTranslations(TEXT[lang]);
     retranslateDynamicTexts();
     const toggle = document.getElementById('btn-language-toggle');
-    if (toggle) toggle.textContent = lang === 'en' ? '🌐 English' : '🌐 Hmoob';
+    if (toggle) toggle.textContent = languageButtonText(lang); // names the language it switches to
     document.title = `${t('admin_page_title')} – HAI`;
     languageListeners.forEach(fn => fn(lang));
   }
@@ -150,6 +150,42 @@
   }
 
   // ===========================================================================
+  // WHERE TO GO AFTER SIGNING IN (?next=...)
+  // A receipt opened while signed out sends you here with
+  // ?next=receipt.html?booth=14..., and you go back there after signing in.
+  // Only these two kinds of addresses are followed, so a link can never send
+  // an admin to another website:
+  //   receipt.html?<letters, digits, = & ~ _ ->   or   #<tab name>
+  // ===========================================================================
+  const NEXT_PATTERNS = [/^receipt\.html\?[A-Za-z0-9=&~_-]*$/, /^#[a-z]+$/];
+
+  // The address to go to, or null if it is not allowed
+  function safeNext(value) {
+    const text = String(value || '');
+    return NEXT_PATTERNS.some(pattern => pattern.test(text)) ? text : null;
+  }
+
+  // Read ?next= once, and take it out of the address bar
+  function takeNextFromAddress() {
+    const params = new URLSearchParams(window.location.search);
+    const next = safeNext(params.get('next'));
+    if (params.has('next') && window.history && window.history.replaceState) {
+      params.delete('next');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? '?' + query : ''}${window.location.hash}`);
+    }
+    return next;
+  }
+  let nextAddress = null; // set when the page starts
+
+  // After signing in: go to the receipt (returns true) or stay here
+  function followNext() {
+    if (!nextAddress || nextAddress.startsWith('#')) return false;
+    window.location.assign(nextAddress);
+    return true;
+  }
+
+  // ===========================================================================
   // SIGN-IN VIEW
   // ===========================================================================
   function showSignIn() {
@@ -179,6 +215,7 @@
     try {
       const signedIn = await signInCall();
       document.getElementById('signin-password').value = '';
+      if (followNext()) return;
       await showApp(signedIn);
     } catch (err) {
       console.warn('Sign-in failed:', err);
@@ -220,7 +257,8 @@
     document.getElementById('tab-admins').hidden = user.role !== 'owner';
 
     for (const fn of readyListeners) await fn(user);
-    const fromAddress = window.location.hash.replace('#', '');
+    const fromNext = nextAddress && nextAddress.startsWith('#') ? nextAddress.slice(1) : '';
+    const fromAddress = fromNext || window.location.hash.replace('#', '');
     showSection(SECTIONS.includes(fromAddress) ? fromAddress : 'bookings');
   }
 
@@ -248,6 +286,32 @@
     window.location.replace(`${window.location.pathname}${window.location.search}`);
   }
 
+  // --- BACK BUTTON AFTER SIGNING OUT ---
+  // Browsers can show a page again from memory (Back button) without
+  // running it again. Then check who is signed in; if that changed (e.g.
+  // signed out in another tab), hide everything at once and reload.
+  function hidePrivateData() {
+    document.getElementById('view-app').hidden = true;
+    ['bookings-table-body', 'bookings-table-foot', 'admins-table-body', 'detail-payments', 'detail-history', 'detail-summary'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '';
+    });
+    document.querySelectorAll('.panel-overlay').forEach(panel => { panel.hidden = true; });
+  }
+
+  async function recheckSession() {
+    let current = null;
+    try {
+      current = await auth.currentUser();
+    } catch (err) {
+      current = null;
+    }
+    const unchanged = current && user ? current.email === user.email && current.role === user.role : !current && !user;
+    if (unchanged) return;
+    hidePrivateData();
+    window.location.reload();
+  }
+
   function setupAppEvents() {
     SECTIONS.forEach(section => {
       document.getElementById(`tab-${section}`).addEventListener('click', () => showSection(section));
@@ -256,12 +320,16 @@
     document.getElementById('btn-language-toggle').addEventListener('click', () => {
       setLanguage(lang === 'en' ? 'hm' : 'en');
     });
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) recheckSession();
+    });
   }
 
   // ===========================================================================
   // START
   // ===========================================================================
   async function start() {
+    nextAddress = takeNextFromAddress();
     setupSignInEvents();
     setupAppEvents();
     setLanguage(detectStartLanguage());
@@ -279,6 +347,7 @@
     } catch (err) {
       console.warn('Could not check who is signed in:', err);
     }
+    if (signedIn && followNext()) return;
     if (signedIn) await showApp(signedIn);
     else showSignIn();
   }
@@ -286,6 +355,7 @@
   // --- TOOLS FOR THE OTHER ADMIN FILES ---
   window.adminApp = {
     t: t,
+    has: (key) => Object.prototype.hasOwnProperty.call(TEXT.en, key),
     setText: setText,
     showFieldError: showFieldError,
     clearFieldErrors: clearFieldErrors,
@@ -293,6 +363,8 @@
     hideMessage: hideMessage,
     errorKey: errorKey,
     whileSaving: whileSaving,
+    safeNext: safeNext,
+    get nextAddress() { return nextAddress; },
     showSection: showSection,
     setLanguage: setLanguage,
     onReady: (fn) => readyListeners.push(fn),

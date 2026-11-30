@@ -58,11 +58,49 @@ function isoDay(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-// Readable date, e.g. "Nov 30, 2026"
-function displayDay(value) {
+// Two digits: 5 -> "05"
+function twoDigits(n) {
+  return String(n).padStart(2, '0');
+}
+
+// Readable date. English: "Nov 30, 2026". Hmong: "11/30/2026" (numbers,
+// because the browser does not know Hmong month names).
+function displayDay(value, lang) {
   const date = value ? new Date(value) : null;
   if (!date || isNaN(date.getTime())) return '';
+  if (lang === 'hm') return `${twoDigits(date.getMonth() + 1)}/${twoDigits(date.getDate())}/${date.getFullYear()}`;
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// Date and time. English: "Nov 30, 2026, 3:15 PM". Hmong: "11/30/2026 15:15".
+function displayDateTime(value, lang) {
+  const date = value ? new Date(value) : null;
+  if (!date || isNaN(date.getTime())) return '';
+  if (lang === 'hm') return `${displayDay(date, 'hm')} ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+  return date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+// The event's dates from the settings ({ start, end } as YYYY-MM-DD) as text.
+// English: "June 5, 2027", "June 5–6, 2027", "June 30 – July 1, 2027".
+// Hmong: "06/05/2027 – 06/06/2027". Text that is not a date is shown as typed.
+function formatDateRange(dates, lang) {
+  const startText = String((dates && dates.start) || '');
+  const endText = String((dates && dates.end) || '');
+  const toDate = (text) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+  };
+  const start = toDate(startText);
+  const end = toDate(endText);
+  if (!startText) return '';
+  if (!start) return startText;
+  const oneDay = (date) => (lang === 'hm' ? displayDay(date, 'hm')
+    : date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }));
+  if (!end || endText === startText) return oneDay(start);
+  if (lang === 'hm' || start.getFullYear() !== end.getFullYear()) return `${oneDay(start)} – ${oneDay(end)}`;
+  const month = (date) => date.toLocaleDateString('en-US', { month: 'long' });
+  if (start.getMonth() === end.getMonth()) return `${month(start)} ${start.getDate()}–${end.getDate()}, ${end.getFullYear()}`;
+  return `${month(start)} ${start.getDate()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
 }
 
 // --- PAYMENT REFERENCES ---
@@ -112,6 +150,11 @@ function detectStartLanguage() {
     saved = null;
   }
   return normalizeLanguage(saved) || 'en';
+}
+
+// Text of the language button: it names the language it switches TO
+function languageButtonText(lang) {
+  return lang === 'hm' ? '🌐 English' : '🌐 Hmoob';
 }
 
 // Pick a language from a settings text like { en: "...", hm: "..." }
