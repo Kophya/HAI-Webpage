@@ -285,9 +285,16 @@ async function mapEditorSteps() {
   win.adminMapEditor.selectBooth('14');
   assert(doc.getElementById('booth-type').disabled && doc.getElementById('btn-delete-booth').disabled && isShown(doc.getElementById('booth-booked-note')), "Booked booth: type and delete are blocked");
   canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-  assert(draftBooth('14') && doc.getElementById('map-message').textContent.includes('active booking'), "Deleting a booked booth is refused");
+  assert(draftBooth('14') && doc.getElementById('map-message').textContent.includes('Booth 14 has bookings'), "Deleting a booked booth is refused");
   canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
   assert(draftBooth('14').y === 328, "A booked booth can be moved");
+
+  // Booth 15 has only a cancelled booking: its type can change, but it can't be deleted or renumbered
+  win.adminMapEditor.selectBooth('15');
+  assert(!doc.getElementById('booth-type').disabled && doc.getElementById('btn-delete-booth').disabled && doc.getElementById('booth-id').disabled &&
+         isShown(doc.getElementById('booth-history-note')), "Booth with a cancelled booking: delete and renumber are blocked, type is not");
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  assert(draftBooth('15') && doc.getElementById('map-message').textContent.includes('Booth 15 has bookings'), "Deleting a booth with a cancelled booking is refused");
 
   // Landmarks: change a text and add a label
   setInput('landmark-select', '0');
@@ -315,7 +322,8 @@ async function mapEditorSteps() {
   win.adminMapEditor.draft.booths = win.adminMapEditor.draft.booths.filter(b => b.id !== '21');
   win.adminMapEditor.render();
   await win.adminMapEditor.publish();
-  assert(doc.getElementById('map-message').textContent.includes('#21'), `Publishing must be refused, naming booth #21: ${doc.getElementById('map-message').textContent}`);
+  assert(doc.getElementById('map-message').textContent === win.ADMIN_TEXT.en.store_error_bookings_conflict && doc.getElementById('map-checks').textContent.includes('#21'),
+    `Publishing must be refused, naming booth #21: ${doc.getElementById('map-checks').textContent}`);
   doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
   assert(draftBooth('21') && !win.adminMapEditor.isDirty(), "Discard changes goes back to the published map");
 }
@@ -2437,12 +2445,16 @@ const testCases = [
       submitForm(doc, 'form-event');
       ['event-end', 'event-venue-map', 'event-contact-email'].forEach(id => assert(isShown(doc.getElementById(`${id}-error`)), `${id} should show an error`));
       assert((await win.store.getSettings()).event.name.en.includes('(sample)'), "Nothing is saved while there are errors");
+      assert(doc.getElementById('event-venue-map-error').textContent.startsWith('Use a Google Maps link'), "The map link message asks for a Google Maps link");
       set({ 'event-end': '2027-11-29', 'event-venue-map': 'https://maps.example.org/hai', 'event-contact-email': 'vendors@example.org' });
+      submitForm(doc, 'form-event');
+      assert(isShown(doc.getElementById('event-venue-map-error')), "A link to another website is refused");
+      set({ 'event-venue-map': 'https://maps.app.goo.gl/hai2027' });
       submitForm(doc, 'form-event');
       await waitFor(() => doc.getElementById('event-message').textContent.includes('Event details saved'), 3000, `Saving should succeed: ${doc.getElementById('event-message').textContent}`);
       const saved = (await win.store.getSettings()).event;
       assert(saved.name.en === 'HAI New Year 2027' && saved.name.hm === 'Noj Peb Caug 2027' && saved.dates.end === '2027-11-29' &&
-             saved.venue.mapUrl === 'https://maps.example.org/hai' && saved.contact.email === 'vendors@example.org', `Saved: ${JSON.stringify(saved)}`);
+             saved.venue.mapUrl === 'https://maps.app.goo.gl/hai2027' && saved.contact.email === 'vendors@example.org', `Saved: ${JSON.stringify(saved)}`);
       assert(!doc.getElementById('event-checks').textContent.includes('(sample)'), "The sample warning is gone");
       assert((await win.store.listHistory()).some(e => e.action === 'settings_saved' && e.details && e.details.part === 'event'), "Saving is logged");
 
@@ -2451,7 +2463,7 @@ const testCases = [
       await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', stored) });
       ({ win, doc } = getApp());
       assert(doc.getElementById('event-name').textContent === 'HAI New Year 2027', `Public event name: ${doc.getElementById('event-name').textContent}`);
-      assert(doc.getElementById('btn-open-gmaps').href === 'https://maps.example.org/hai', "The public map link uses the saved https link");
+      assert(doc.getElementById('btn-open-gmaps').href === 'https://maps.app.goo.gl/hai2027', "The public map link uses the saved https link");
       assert(doc.getElementById('event-contact').textContent.includes('vendors@example.org'), "The contact email is shown");
 
       // Staff: read only
@@ -2783,23 +2795,137 @@ const testCases = [
   },
   {
     id: "security-settings-restore-warns",
-    name: "Settings restore: warns (by booth) when booths with active bookings are removed or change type",
+    name: "Settings restore: a backup that would break bookings (booked booths removed, renumbered or retyped) is refused with the list; nothing changes",
     fn: async () => {
       await openAdmin('owner', 'admin.html#event', { beforeLoad: () => seedBookings(adminTestBookings()) });
-      const { win } = getApp();
+      const { win, doc } = getApp();
+      const before = JSON.stringify(await win.store.getSettings());
       const b = win.adminExport.buildBackup(await win.store.getSettings());
       b.settings.booths = b.settings.booths.filter(booth => booth.id !== '14');   // 14 has an active booking
       b.settings.booths.find(booth => booth.id === '39').type = 'Food';          // 39 has an active booking
-      b.settings.booths = b.settings.booths.filter(booth => booth.id !== '15');   // 15 is cancelled: no warning
+      b.settings.booths.find(booth => booth.id === '15').id = '15b';             // 15 has a cancelled booking: renumbered
       b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '15');
-      let asked = '';
-      win.confirm = (question) => { asked = question; return true; };
+      win.confirm = () => { throw new Error('Must not ask: the backup is refused first'); };
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
-      assert(asked.includes(win.ADMIN_TEXT.en.confirm_restore_removed.split('{')[0]) && /#14\b/.test(asked), `The question should warn that booth 14 (booked) is removed: ${asked}`);
-      assert(asked.includes(win.ADMIN_TEXT.en.confirm_restore_type_changed.split('{')[0]) && /#39\b/.test(asked), `The question should warn that booth 39 (booked) changes type: ${asked}`);
-      assert(!/#15\b/.test(asked), "A cancelled booking's booth needs no warning");
-      const saved = await win.store.getSettings();
-      assert(!saved.booths.some(booth => booth.id === '14'), "The owner can still go ahead");
+      const message = doc.getElementById('backup-message').textContent;
+      const list = doc.getElementById('backup-problems').textContent;
+      assert(message === win.ADMIN_TEXT.en.backup_breaks_bookings, `The restore should be refused: ${message}`);
+      assert(/#14\b/.test(list) && /#15\b/.test(list) && /#39\b/.test(list), `The list should name booths 14, 15 and 39: ${list}`);
+      assert(JSON.stringify(await win.store.getSettings()) === before, "Nothing changes");
+
+      // Moving booked booths is fine: asked, then restored
+      const moved = win.adminExport.buildBackup(await win.store.getSettings());
+      moved.settings.booths.find(booth => booth.id === '14').x += 4;
+      let asked = false;
+      win.confirm = () => { asked = true; return true; };
+      await win.adminExport.restoreBackup(new win.File([JSON.stringify(moved)], 'b.json'));
+      assert(asked && (await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
+        "A backup that keeps every booked booth is restored after asking");
+    }
+  },
+  {
+    id: "store-settings-protect-bookings",
+    name: "Store: settings that delete, renumber or retype booked booths, or retire a booked type, are refused by store.saveSettings itself (bilingual list); the pages block them too",
+    fn: async () => {
+      // An extra type "Crafts" with no booths, used by a cancelled booking of a booth that is no longer on the map
+      const withCrafts = JSON.parse(JSON.stringify(getApp().win.HAI_DEFAULT_SETTINGS));
+      withCrafts.boothTypes.Crafts = { name: { en: 'Crafts', hm: 'Khoom Tes' }, depositPrice: 50, fullPrice: 100, reservable: true, color: '#7c3aed' };
+      const bookings = adminTestBookings().concat([rawBooking('old1', 'General', { boothType: 'Crafts', status: 'cancelled', fullPrice: 100, depositPrice: 50 })]);
+      await openAdmin('owner', 'admin.html#map', { beforeLoad: () => { seedBookings(bookings); localStorage.setItem('hai_demo_settings', JSON.stringify(withCrafts)); } });
+      const { win, doc } = getApp();
+      const fresh = async () => JSON.parse(JSON.stringify(await win.store.getSettings()));
+      const refusal = async (settings) => {
+        try { await win.store.saveSettings(settings, 'map'); } catch (err) { return err; }
+        return null;
+      };
+      const expectRefused = async (settings, code, name, why) => {
+        const err = await refusal(settings);
+        assert(err && err.code === 'bookings_conflict', `${why}: expected bookings_conflict, got ${err && err.code}`);
+        const problem = err.problems.find(p => p.code === code);
+        assert(problem && Object.values(problem.values).join(' ').includes(name), `${why}: expected ${code} naming ${name}, got ${JSON.stringify(err.problems)}`);
+        ['en', 'hm'].forEach(lang => {
+          const text = win.fillText(win.ADMIN_TEXT[lang][`backup_error_${code}`], problem.values);
+          assert(text.includes(name), `${why}: the ${lang} message should name ${name}: ${text}`);
+        });
+      };
+      const before = JSON.stringify(await win.store.getSettings());
+      let s = await fresh();
+      s.booths = s.booths.filter(b => b.id !== '14');
+      await expectRefused(s, 'booked_booth_removed', '#14', "Deleting a booth with an active booking");
+      s = await fresh();
+      s.booths = s.booths.filter(b => b.id !== '15');
+      s.prereservedIds = s.prereservedIds.filter(id => id !== '15');
+      await expectRefused(s, 'booked_booth_removed', '#15', "Deleting a booth with a cancelled booking");
+      s = await fresh();
+      s.booths.find(b => b.id === '21').id = '21b';
+      await expectRefused(s, 'booked_booth_removed', '#21', "Renumbering a booked booth");
+      s = await fresh();
+      s.booths.find(b => b.id === '39').type = 'Food';
+      await expectRefused(s, 'booked_booth_retyped', '#39', "Changing the type of a booth with an active booking");
+      s = await fresh();
+      delete s.boothTypes.Crafts;
+      await expectRefused(s, 'booked_type_removed', 'Crafts', "Retiring a type used by a (cancelled) booking");
+      assert(JSON.stringify(await win.store.getSettings()) === before, "Nothing was saved");
+
+      // Allowed: retyping a booth whose only booking is cancelled, moving booked booths,
+      // and saving while an old booking's booth (old1) is already missing
+      s = await fresh();
+      s.booths.find(b => b.id === '15').type = 'General';
+      s.booths.find(b => b.id === '14').x += 2;
+      assert(!(await refusal(s)), "Retyping a booth with only a cancelled booking and moving booked booths is allowed");
+
+      // The booth types page counts cancelled bookings too
+      win.confirm = () => { throw new Error('Must not ask: retiring is blocked first'); };
+      await win.adminBoothTypes.retireType('Crafts');
+      assert(doc.getElementById('types-message').textContent.includes('#old1') && doc.getElementById('types-message').textContent.includes("can't be retired"),
+        `Retiring Crafts is blocked by the cancelled booking: ${doc.getElementById('types-message').textContent}`);
+    }
+  },
+  {
+    id: "store-restore-booking-checks",
+    name: "Store: a cancelled booking can't be restored if its booth is gone, its booth type is gone or changed, or the booth is taken",
+    fn: async () => {
+      const changed = JSON.parse(JSON.stringify(getApp().win.HAI_DEFAULT_SETTINGS));
+      changed.booths = changed.booths.filter(b => b.id !== '15');               // booth 15 gone (older settings)
+      changed.booths.find(b => b.id === '16').type = 'General';                  // booth 16 now General
+      const bookings = adminTestBookings().concat([
+        rawBooking('16', 'Food', { status: 'cancelled', cancelledAt: '2026-11-04T15:00:00.000Z' }),
+        rawBooking('17', 'Boba', { status: 'cancelled', cancelledAt: '2026-11-04T15:00:00.000Z' }),
+        rawBooking('17~2', 'Boba', { boothId: '17', seq: 2 })
+      ]);
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => { seedBookings(bookings); localStorage.setItem('hai_demo_settings', JSON.stringify(changed)); } });
+      const { win } = getApp();
+      const codeOf = async (id) => {
+        try { await win.store.restoreBooking(id); } catch (err) { return err.code; }
+        return 'restored';
+      };
+      assert(await codeOf('15') === 'booth_gone', "Booth 15 is no longer on the map");
+      assert(await codeOf('16') === 'booth_type_gone', "Booth 16 has another type now");
+      assert(await codeOf('17') === 'booth_taken', "Booth 17 was booked again");
+      ['booth_gone', 'booth_type_gone'].forEach(code => assert(win.ADMIN_TEXT.en[`store_error_${code}`] && win.ADMIN_TEXT.hm[`store_error_${code}`], `Texts for ${code}`));
+      assert((await win.store.getBooking('15')).status === 'cancelled' && (await win.store.getBooking('16')).status === 'cancelled', "Nothing was restored");
+    }
+  },
+  {
+    id: "store-event-email-map-link",
+    name: "Store: the contact email must look like an email, and the map link must be a Google Maps https link with no spaces",
+    fn: async () => {
+      const { win } = getApp();
+      const codes = (event) => {
+        const s = JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS));
+        Object.assign(s.event.venue, event.venue || {});
+        Object.assign(s.event.contact, event.contact || {});
+        return win.store.checkSettings(s).problems.map(p => p.code);
+      };
+      assert(codes({ contact: { email: 'not-an-email' } }).includes('contact_email'), "A wrong email is a problem");
+      assert(codes({ contact: { email: 'vendors@example.org' } }).length === 0, "A good email is fine");
+      ['https://maps.google.com/?q=Springdale', 'https://www.google.com/maps/place/x', 'https://google.com/maps', 'https://goo.gl/maps/abc',
+       'https://maps.app.goo.gl/abc123'].forEach(url => assert(codes({ venue: { mapUrl: url } }).length === 0, `${url} should be allowed`));
+      ['http://maps.google.com/', 'https://maps.google.com/ x', ' https://maps.google.com/', 'https://maps.google.com/\n', 'https://evil.example.com/',
+       'https://maps.google.com.evil.com/', 'https://google.com@evil.com/', 'https://maps.google.com:444/', 'javascript:alert(1)', ' javascript:alert(1)',
+       'data:text/html,<script>alert(1)</script>'].forEach(url => {
+        assert(codes({ venue: { mapUrl: url } }).includes('map_url'), `${JSON.stringify(url)} must be refused`);
+      });
     }
   },
   {

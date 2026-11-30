@@ -9,7 +9,8 @@
      type is added and never changes, because booths refer to it.
    - Price changes apply to new bookings only: each booking keeps the
      price it was booked at (store.js saves it with the booking).
-   - A type that booths or active bookings still use cannot be retired.
+   - A type that booths or any bookings (active or cancelled) still use
+     cannot be retired (store.saveSettings refuses it too).
    - Booth numbers are shown black or white, whichever reads better on
      the chosen colour (map-draw.js decides).
    Saving goes through adminApp.saveSettingsPart -> store.saveSettings,
@@ -250,7 +251,7 @@
   }
 
   // ===========================================================================
-  // RETIRE A TYPE (blocked while booths or active bookings use it)
+  // RETIRE A TYPE (blocked while booths or any bookings use it)
   // ===========================================================================
   // "#14, #15" for booth ids
   function boothList(ids) {
@@ -262,7 +263,7 @@
     const inDraft = window.adminMapEditor ? window.adminMapEditor.draftBoothsOfType(key) : [];
     const booths = Array.from(new Set(onMap.concat(inDraft)));
     if (booths.length) return { key: 'error_retire_booths', values: { booths: boothList(booths) } };
-    const booked = (await store.listBookings()).filter(b => b.status === 'active' && b.boothType === key).map(b => b.boothId);
+    const booked = (await store.listBookings()).filter(b => b.boothType === key).map(b => b.boothId);
     if (booked.length) return { key: 'error_retire_bookings', values: { booths: boothList(booked) } };
     return null;
   }

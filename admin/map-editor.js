@@ -14,8 +14,9 @@
    - add a booth of a chosen type (it appears at a free spot)
    - change the map size, and move, edit, add or delete landmarks
    - undo and redo (the last 50 steps)
-   Booths with an active booking can be moved, but not deleted and their
-   type cannot change. Booths with any booking keep their number.
+   Booths with an active booking can be moved, but their type cannot
+   change. Booths with any booking (active or cancelled) keep their number
+   and cannot be deleted. store.saveSettings checks the same rules again.
 
    Warnings (overlaps, booths outside the map, ...) come from
    store.settingsWarnings and do not stop publishing; problems from
@@ -183,7 +184,7 @@
   function deleteBooth() {
     const booth = findBooth(selectedId);
     if (!booth) return;
-    if (isBooked(booth.id)) return app.showMessage('map-message', 'map_error_booked_delete', { booth: booth.id });
+    if (hasAnyBooking(booth.id)) return app.showMessage('map-message', 'map_error_booked_delete', { booth: booth.id });
     if (!window.confirm(app.t('confirm_delete_booth', { booth: booth.label || booth.id }))) return;
     change(d => {
       d.booths = d.booths.filter(b => b.id !== booth.id);
@@ -258,10 +259,12 @@
     ['x', 'y', 'w', 'h'].forEach(k => setValue(`booth-${k}`, booth[k]));
     document.getElementById('booth-prereserved').checked = draft.prereservedIds.includes(booth.id);
     const booked = isBooked(booth.id);
+    const anyBooking = hasAnyBooking(booth.id);
     document.getElementById('booth-booked-note').hidden = !booked;
+    document.getElementById('booth-history-note').hidden = booked || !anyBooking;
     document.getElementById('booth-type').disabled = booked;
-    document.getElementById('btn-delete-booth').disabled = booked;
-    document.getElementById('booth-id').disabled = hasAnyBooking(booth.id);
+    document.getElementById('btn-delete-booth').disabled = anyBooking;
+    document.getElementById('booth-id').disabled = anyBooking;
   }
 
   // A whole number from an input between min and max, or null (with a message)
@@ -563,14 +566,10 @@
   // ===========================================================================
   // PUBLISH, DISCARD, PREVIEW
   // ===========================================================================
-  // Booked booths that the draft deletes or gives another type
-  function bookedBoothsChanged() {
-    const savedBooths = app.settings.booths;
-    return Array.from(activeBookingIds()).filter(id => {
-      const before = savedBooths.find(b => b.id === id);
-      const after = findBooth(id);
-      return before && (!after || after.type !== before.type);
-    });
+  // Booths with bookings that the draft deletes, renumbers or (active
+  // bookings) retypes: the same rules as store.saveSettings
+  function bookingProblems() {
+    return store.bookingConflicts(app.settings, draftSettings(), bookings);
   }
 
   async function publish() {
@@ -578,9 +577,10 @@
     app.hideMessage('map-message');
     if (!isDirty()) return app.showMessage('map-message', 'map_nothing_to_publish');
     await loadBookings();
-    const changedBooked = bookedBoothsChanged();
-    if (changedBooked.length) {
-      return app.showMessage('map-message', 'map_error_publish_booked', { booths: changedBooked.map(id => `#${id}`).join(', ') });
+    const broken = bookingProblems();
+    if (broken.length) {
+      app.showMessage('map-message', 'store_error_bookings_conflict');
+      return app.showChecks('map-checks', broken, []);
     }
     const checks = currentChecks();
     app.showChecks('map-checks', checks.problems, checks.warnings);

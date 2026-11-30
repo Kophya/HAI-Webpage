@@ -285,15 +285,27 @@
     if (DAY_PATTERN.test(clean.dates.start) && DAY_PATTERN.test(clean.dates.end) && clean.dates.end < clean.dates.start) {
       problems.push({ code: 'date_order' });
     }
-    if (clean.venue.mapUrl && !isHttpsAddress(clean.venue.mapUrl)) problems.push({ code: 'map_url' });
+    if (clean.venue.mapUrl && !isGoogleMapsLink(clean.venue.mapUrl)) problems.push({ code: 'map_url' });
+    if (clean.contact.email && !EMAIL_PATTERN.test(clean.contact.email)) problems.push({ code: 'contact_email' });
     return clean;
   }
 
-  // A web address that starts with https:// (links on the public page may
-  // never be "javascript:" or other tricks)
-  function isHttpsAddress(text) {
+  // Email addresses like "vendors@example.org" (the same rule as the
+  // Event details form)
+  const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  // The only websites a venue map link may point to (Google Maps)
+  const MAP_LINK_HOSTS = ['google.com', 'www.google.com', 'maps.google.com', 'goo.gl', 'maps.app.goo.gl'];
+
+  // A Google Maps web address: https://, no spaces, one of MAP_LINK_HOSTS,
+  // no user name or port. Links on the public page may never be
+  // "javascript:" or point to another website.
+  function isGoogleMapsLink(text) {
+    if (typeof text !== 'string' || /\s/.test(text) || !/^https:\/\//i.test(text)) return false;
     try {
-      return /^https:\/\//i.test(text) && new URL(text).protocol === 'https:';
+      const url = new URL(text);
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        MAP_LINK_HOSTS.includes(url.hostname.toLowerCase());
     } catch (err) {
       return false;
     }
@@ -1412,13 +1424,15 @@
     });
   }
 
-  // Undo a cancellation, only if nobody else has booked the booth since
+  // Undo a cancellation, only if the booth is still on the map with the
+  // same booth type, and nobody else has booked it since
   async function restoreBooking(id) {
     const before = await getBooking(id);
     return oneAtATime([bookingKey(id), boothKey(before.boothId)], async () => {
       const bookings = await listBookings();
       const booking = bookings.find(b => b.id === id);
       if (booking.status === 'active') return booking;
+      checkBoothStillThere(await backend.getSettings(), booking);
       checkBoothFree(bookings, booking.boothId, booking.id);
       booking.status = 'active';
       booking.cancelReason = '';
@@ -1431,6 +1445,17 @@
     });
   }
 
+  // Throw "booth_gone" if the booking's booth is no longer on the map, or
+  // "booth_type_gone" if its booth type was removed or the booth now has
+  // another type
+  function checkBoothStillThere(settings, booking) {
+    const booth = (settings.booths || []).find(b => b.id === booking.boothId);
+    if (!booth) throw storeError('booth_gone', `Booth ${booking.boothId} is no longer on the map.`);
+    if (!hasOwn(settings.boothTypes, booking.boothType) || booth.type !== booking.boothType) {
+      throw storeError('booth_type_gone', `Booth ${booking.boothId} no longer has the booth type of this booking.`);
+    }
+  }
+
   // Vendor lookup: only active bookings can be found
   async function findBooking(query) {
     if (backend.findBooking) {
@@ -1441,8 +1466,54 @@
     return all.find(b => b.status === 'active' && matchesQuery(b, query)) || null;
   }
 
+  // ===========================================================================
+  // SETTINGS MAY NEVER BREAK A BOOKING
+  // Every booking needs its booth and its booth type. New settings are
+  // refused (whoever saves them: map editor, booth types, backup restore) if,
+  // compared with the settings saved now, they would:
+  //   - remove a booth that has ANY booking, active or cancelled (a booth
+  //     with a new number counts as removed)   -> booked_booth_removed
+  //   - give a booth with an ACTIVE booking another type -> booked_booth_retyped
+  //   - remove a booth type that any booking uses        -> booked_type_removed
+  // (Booths that use a missing type are already a problem in checkSettings.)
+  // Returns a list of { code, values } like checkSettings; [] = fine.
+  // Bookings whose booth was already missing before are left alone, so an
+  // old mistake never blocks every save.
+  // ===========================================================================
+  function bookingConflicts(before, after, bookings) {
+    const oldBooths = new Map((before.booths || []).map(b => [b.id, b]));
+    const newBooths = new Map((after.booths || []).map(b => [b.id, b]));
+    const removed = new Set();
+    const retyped = new Set();
+    const types = new Set();
+    bookings.forEach(booking => {
+      const old = oldBooths.get(booking.boothId);
+      const now = newBooths.get(booking.boothId);
+      if (old && !now) removed.add(booking.boothId);
+      if (old && now && booking.status === 'active' && now.type !== old.type) retyped.add(booking.boothId);
+      if (hasOwn(before.boothTypes, booking.boothType) && !hasOwn(after.boothTypes, booking.boothType)) types.add(booking.boothType);
+    });
+    const boothList = (ids) => Array.from(ids).map(id => `#${id}`).join(', ');
+    const problems = [];
+    if (removed.size) problems.push({ code: 'booked_booth_removed', values: { booths: boothList(removed) } });
+    if (retyped.size) problems.push({ code: 'booked_booth_retyped', values: { booths: boothList(retyped) } });
+    if (types.size) {
+      const names = Array.from(types).map(key => `"${typeLabel(before, key)}"`).join(', ');
+      problems.push({ code: 'booked_type_removed', values: { types: names } });
+    }
+    return problems;
+  }
+
+  // The booking problems new (checked) settings would cause, compared with
+  // the settings saved now
+  async function settingsBookingProblems(newSettings) {
+    const before = await backend.getSettings();
+    return bookingConflicts(before, newSettings, await listBookings());
+  }
+
   // Owners only (checked here, not only on the page). The settings are
-  // checked and rebuilt from the known fields before they are saved.
+  // checked and rebuilt from the known fields before they are saved, and
+  // refused if they would break a booking (see bookingConflicts).
   // `part` (optional) says what was changed, for the history log.
   const SETTINGS_PARTS = {
     map: 'Booth map published', types: 'Booth types and prices saved', event: 'Event details saved'
@@ -1454,6 +1525,13 @@
     if (!checked.settings) {
       const error = storeError('invalid_settings', 'The settings have problems and were not saved.');
       error.problems = checked.problems;
+      throw error;
+    }
+    const conflicts = await settingsBookingProblems(checked.settings);
+    if (conflicts.length) {
+      const error = storeError('bookings_conflict', 'The settings would break existing bookings and were not saved: ' +
+        conflicts.map(p => Object.values(p.values).join(' ')).join('; '));
+      error.problems = conflicts;
       throw error;
     }
     const saved = await backend.saveSettings(checked.settings);
@@ -1514,6 +1592,10 @@
     matchesQuery: matchesQuery,
     checkSettings: checkSettings,
     settingsWarnings: settingsWarnings,
+    bookingConflicts: bookingConflicts,
+    settingsBookingProblems: settingsBookingProblems,
+    isGoogleMapsLink: isGoogleMapsLink,
+    emailPattern: EMAIL_PATTERN,
     idPattern: ID_PATTERN,                     // booth ids and booth type keys
     hexColor: HEX_COLOR,                       // colours like "#ffcc80"
     fieldLimits: FIELD_LIMITS,

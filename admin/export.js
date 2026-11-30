@@ -6,7 +6,9 @@
    - "Export payments (CSV)": one row per payment of those bookings.
    - "Download settings backup": the event settings as a JSON file.
    - "Restore settings backup" (owners only): load such a file again, after
-     checking it and asking first. Logged in the history.
+     checking it and asking first. A backup that would break existing
+     bookings (booked booths removed or renumbered, ...) is refused with
+     the list. Logged in the history.
 
    CSV files open cleanly in Excel: they start with a "BOM" mark so Excel
    reads letters like "ê" correctly, every cell goes through csvCell() (which
@@ -132,28 +134,20 @@
     return store.checkSettings(backup.settings).problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
   }
 
-  // Booths with an active booking that the new settings remove, or give
-  // another booth type. Returns { removed: ["#14", ...], retyped: [...] }.
-  async function bookedBoothChanges(newSettings) {
-    const removed = [];
-    const retyped = [];
-    const active = (await store.listBookings()).filter(b => b.status === 'active');
-    active.forEach(booking => {
-      const booth = newSettings.booths.find(b => b && b.id === booking.boothId);
-      if (!booth) removed.push(`#${booking.boothId}`);
-      else if (booth.type !== booking.boothType) retyped.push(`#${booking.boothId}`);
-    });
-    return { removed, retyped };
+  // Problems the backup would cause for existing bookings (booked booths
+  // removed or renumbered, active bookings' booths retyped, booth types of
+  // bookings removed), as { key, values }. The store refuses such settings
+  // anyway; asking here first gives the owner the full list.
+  async function bookingProblems(backup) {
+    const checked = store.checkSettings(backup.settings).settings;
+    const problems = checked ? await store.settingsBookingProblems(checked) : [];
+    return problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
   }
 
-  // The question asked before restoring, with any warnings about booked booths
-  async function restoreQuestion(data) {
+  // The question asked before restoring
+  function restoreQuestion(data) {
     const date = data.exportedAt ? isoDay(data.exportedAt) : '';
-    const parts = [date ? app.t('confirm_restore_settings', { date: date }) : app.t('confirm_restore_plain')];
-    const changes = await bookedBoothChanges(data.settings);
-    if (changes.removed.length) parts.push(app.t('confirm_restore_removed', { booths: changes.removed.join(', ') }));
-    if (changes.retyped.length) parts.push(app.t('confirm_restore_type_changed', { booths: changes.retyped.join(', ') }));
-    return parts.join('\n\n');
+    return date ? app.t('confirm_restore_settings', { date: date }) : app.t('confirm_restore_plain');
   }
 
   // Show the problems as a list (plain text, in the active language)
@@ -179,7 +173,8 @@
     }
   }
 
-  // Read the chosen file, check it, ask, then replace the settings
+  // Read the chosen file, check it (also against the bookings), ask, then
+  // replace the settings
   async function restoreBackup(file) {
     app.hideMessage('backup-message');
     showProblems([]);
@@ -199,7 +194,12 @@
       return showProblems(problems);
     }
     const backup = asBackup(data);
-    if (!window.confirm(await restoreQuestion(backup))) return;
+    const broken = await bookingProblems(backup);
+    if (broken.length) {
+      app.showMessage('backup-message', 'backup_breaks_bookings');
+      return showProblems(broken);
+    }
+    if (!window.confirm(restoreQuestion(backup))) return;
     await saveRestored(backup, file.name);
   }
 

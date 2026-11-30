@@ -7,7 +7,8 @@
    Staff see the same form but cannot change it.
 
    The form is checked field by field before saving (the last day not
-   before the first, the map link starts with https://, a valid email).
+   before the first, the map link is a Google Maps https:// link, a valid
+   email). store.js checks the map link and email with the same rules.
    Saving goes through adminApp.saveSettingsPart -> store.saveSettings,
    which checks again, allows owners only and writes the history log.
    The settings backup on this tab is handled by export.js.
@@ -84,9 +85,9 @@
     if (end && !start) fail('event-start', 'error_start_needed');
     if (start && end && end < start) fail('event-end', 'error_end_before_start');
     const mapUrl = value('event-venue-map');
-    if (mapUrl && !/^https:\/\/[^\s]+$/i.test(mapUrl)) fail('event-venue-map', 'error_https');
+    if (mapUrl && !store.isGoogleMapsLink(mapUrl)) fail('event-venue-map', 'error_map_link');
     const email = value('event-contact-email');
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('event-contact-email', 'error_email');
+    if (email && !store.emailPattern.test(email)) fail('event-contact-email', 'error_email');
     if (!ok) return null;
     const event = { name: {}, organizer: {}, dates: {}, venue: {}, contact: {} };
     Object.keys(FIELDS).forEach(id => {
