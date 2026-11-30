@@ -3039,6 +3039,106 @@ const testCases = [
       assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.auth_error_owner_only, "Staff should be told only owners can restore");
     }
   },
+  {
+    id: "security-restore-preview-escaped",
+    name: "Settings restore: a backup whose file name, event name, booth type names, landmark labels and export date are web code (<img onerror>) shows them as plain text; no picture is made and no pop-up opens",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const evil = '<img src=x onerror=alert(1)>';
+      // Any pop-up box (alert, confirm, prompt) would mean the web code ran
+      const popups = [];
+      ['alert', 'confirm', 'prompt'].forEach(name => { win[name] = (text) => { popups.push(`${name}(${text})`); }; });
+      answerDialogs(win, () => { popups.push('confirmDialog'); return false; });
+
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.exportedAt = evil;
+      b.settings.event.name = { en: `${evil} (sample)`, hm: `${evil} (piv txwv)` };   // sample-name warnings quote the names
+      b.settings.event.organizer = { en: evil, hm: evil };
+      b.settings.boothTypes.Evil = { name: { en: evil, hm: '' }, shortName: { en: evil, hm: '' }, size: evil,
+        depositPrice: 10, fullPrice: 10, reservable: true, color: '#ffffff' };           // unused, no Hmong name: warnings name it
+      b.settings.landmarks.push({ kind: 'text', x: b.settings.map.width + 50, y: 10, text: { en: evil, hm: evil } }); // outside the map: warning names it
+
+      const input = doc.getElementById('backup-file');
+      const transfer = new win.DataTransfer();
+      transfer.items.add(new win.File([JSON.stringify(b)], `${evil}.json`, { type: 'application/json' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+      await waitFor(() => isShown(doc.getElementById('backup-preview')) || isShown(doc.getElementById('backup-message')), 3000,
+        "Choosing the backup should show its preview (or a message)");
+      assert(isShown(doc.getElementById('backup-preview')), `The backup should be shown in the preview, but the page said: ${doc.getElementById('backup-message').textContent}`);
+      await new Promise(r => setTimeout(r, 200)); // give a broken image time to fire onerror
+
+      const preview = doc.getElementById('backup-preview');
+      const summary = doc.getElementById('backup-summary').textContent;
+      const warnings = doc.getElementById('backup-warnings').textContent;
+      assert(summary.includes(`${evil}.json`) && summary.includes(evil), `The file name and event name should be shown as plain text: ${summary}`);
+      assert(warnings.split(evil).length - 1 >= 3, `The warnings should quote the event name, type name and landmark label as plain text: ${warnings}`);
+      const images = preview.querySelectorAll('img').length + doc.getElementById('backup-problems').querySelectorAll('img').length +
+        doc.getElementById('backup-message').querySelectorAll('img').length;
+      assert(images === 0, `The backup's text was turned into ${images} picture(s) on the page: text from a file must never become web code`);
+      assert(popups.length === 0, `A pop-up box opened while showing the backup (the file's web code ran): ${popups.join(', ')}`);
+      assert((await win.store.getSettings()).event.name.en !== b.settings.event.name.en, "Choosing a file must not change the settings");
+    }
+  },
+  {
+    id: "security-restore-staff-after-choosing",
+    name: "Settings restore: if the signed-in owner becomes staff after choosing a backup, 'Restore this backup' is refused with 'Only an owner can do this.' and nothing changes",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const before = JSON.stringify(await win.store.getSettings());
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.settings.boothTypes.Food.fullPrice = 1999;
+      await win.adminExport.chooseBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      assert(isShown(doc.getElementById('backup-preview')), "(test setup) the owner should see the backup's preview");
+
+      // The stored demo sign-in now belongs to a staff member (as if another tab signed in as staff)
+      localStorage.setItem('hai_demo_session', JSON.stringify({ email: 'staff@example.com' }));
+      assert(win.adminApp.user.role === 'owner', "(test setup) the page still thinks an owner is signed in");
+      // The page itself must check who is signed in before asking to save
+      const realSave = win.store.saveSettings;
+      let saveAsked = 0;
+      win.store.saveSettings = function () { saveAsked++; return realSave.apply(this, arguments); };
+      try {
+        doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => isShown(doc.getElementById('backup-message')), 3000, "Pressing 'Restore this backup' should show a message");
+      } finally {
+        win.store.saveSettings = realSave;
+      }
+      const message = doc.getElementById('backup-message').textContent;
+      assert(message === win.ADMIN_TEXT.en.auth_error_owner_only, `Staff should be told "Only an owner can do this.", but the page said: ${message}`);
+      assert(JSON.stringify(await win.store.getSettings()) === before, "The settings changed although a staff member pressed Restore");
+      assert(saveAsked === 0, "The page tried to save the backup for a staff member: it must check who is signed in first");
+      assert(!isShown(doc.getElementById('backup-preview')), "The preview should close after the refusal");
+    }
+  },
+  {
+    id: "security-restore-booked-after-choosing",
+    name: "Settings restore: if a vendor books a booth after the backup was chosen, and the backup has no such booth, 'Restore this backup' is refused naming the booth; nothing changes",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.settings.booths = b.settings.booths.filter(booth => booth.id !== '16');
+      b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '16');
+      await win.adminExport.chooseBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      assert(isShown(doc.getElementById('backup-preview')), `(test setup) booth 16 has no booking yet, so the backup should be shown: ${doc.getElementById('backup-message').textContent}`);
+
+      // Meanwhile a vendor books booth 16 on the public page
+      await win.store.addBooking({ boothId: '16', name: 'Neng Her', email: 'neng@example.com', phone: '479-555-0199', business: 'Her Kitchen' });
+      const before = JSON.stringify(await win.store.getSettings());
+      answerDialogs(win, () => { throw new Error('Must not ask: the backup is refused first'); });
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('backup-message')), 3000, "Pressing 'Restore this backup' should show a message");
+      const message = doc.getElementById('backup-message').textContent;
+      const list = doc.getElementById('backup-problems').textContent;
+      assert(message === win.ADMIN_TEXT.en.backup_breaks_bookings, `The restore should be refused because booth 16 is now booked, but the page said: ${message}`);
+      assert(/#16\b/.test(list), `The refusal should name booth 16: ${list}`);
+      assert(JSON.stringify(await win.store.getSettings()) === before, "The settings changed although the backup would delete a booked booth");
+      assert((await win.store.getSettings()).booths.some(booth => booth.id === '16'), "Booth 16 must still be on the map");
+    }
+  },
   // ===========================================================================
   // SECURITY: settings checks, owner-only saving, sign-in links, private data
   // ===========================================================================
@@ -4529,12 +4629,13 @@ function initUI() {
     card.id = `tc-${tc.id}`;
     card.innerHTML = `
       <div class="test-header">
-        <span class="test-name">${tc.name}</span>
+        <span class="test-name"></span>
         <span class="test-badge badge-pending" id="badge-${tc.id}">Pending</span>
       </div>
       <div class="test-error" id="err-${tc.id}"></div>
       <span class="test-time" id="time-${tc.id}">-- ms</span>
     `;
+    card.querySelector('.test-name').textContent = tc.name; // plain text: test names may mention web code like <img>
     listContainer.appendChild(card);
   });
 }

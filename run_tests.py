@@ -199,6 +199,17 @@ def open_server(port):
     print("Close other test windows and try again.")
     sys.exit(1)
 
+def server_problem(httpd):
+    """Self-check: the test server must only be reachable from this computer
+    (address 127.0.0.1), never from other computers on the Wi-Fi. Returns a
+    plain-language problem, or None when all is well."""
+    host = httpd.server_address[0]
+    if host != '127.0.0.1':
+        return (f"The test server can be reached from other computers on the network "
+                f"(it listens on '{host or 'every address'}' instead of 127.0.0.1). "
+                f"In run_tests.py, open_server must use HTTPServer(('127.0.0.1', port), ...).")
+    return None
+
 def run_server(httpd):
     httpd.timeout = 0.5  # wake up regularly to check whether to stop
     while not server_should_stop:
@@ -236,6 +247,13 @@ def main():
     if actual_port != args.port:
         print(f"[*] Port {args.port} is busy, using port {actual_port} instead.")
     args.port = actual_port
+    problem = server_problem(httpd)
+    if problem:
+        httpd.server_close()
+        print(f"[FAIL] | {problem}")
+        print("Failure: the tests were not run, to keep this computer safe.")
+        sys.exit(1)
+    print("[*] Self-check: the test server is only reachable from this computer (127.0.0.1).")
     print(f"[*] Started local HTTP test server on port {args.port}.")
     server_thread = threading.Thread(target=run_server, args=(httpd,))
     server_thread.daemon = True
