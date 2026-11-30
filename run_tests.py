@@ -14,6 +14,7 @@ import subprocess
 import threading
 import glob
 import shutil
+import tempfile
 from http.server import SimpleHTTPRequestHandler, HTTPServer
 
 DEFAULT_PORT = 8081
@@ -91,7 +92,19 @@ CHROME_PATHS = [
 ]
 EDGE_PATHS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe" # Fallback
+]
+
+# Common browser installations on a Mac (also in the user's own Applications folder)
+MAC_CHROME_PATHS = [
+    os.path.join(apps, app)
+    for apps in ["/Applications", os.path.expanduser("~/Applications")]
+    for app in ["Google Chrome.app/Contents/MacOS/Google Chrome", "Chromium.app/Contents/MacOS/Chromium"]
+]
+MAC_EDGE_PATHS = [
+    os.path.join(apps, "Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
+    for apps in ["/Applications", os.path.expanduser("~/Applications")]
 ]
 
 # Chrome/Chromium executables looked up on PATH (Linux)
@@ -108,8 +121,8 @@ def linux_candidates(names, include_playwright=False):
     return found
 
 def find_browser(requested_browser=None):
-    chrome_paths = CHROME_PATHS + linux_candidates(LINUX_CHROME_NAMES, include_playwright=True)
-    edge_paths = EDGE_PATHS + linux_candidates(LINUX_EDGE_NAMES)
+    chrome_paths = CHROME_PATHS + MAC_CHROME_PATHS + linux_candidates(LINUX_CHROME_NAMES, include_playwright=True)
+    edge_paths = EDGE_PATHS + MAC_EDGE_PATHS + linux_candidates(LINUX_EDGE_NAMES)
     if requested_browser == 'chrome':
         for path in chrome_paths:
             if os.path.exists(path):
@@ -172,9 +185,20 @@ class TestResultsHandler(SimpleHTTPRequestHandler):
         rel = os.path.relpath(translated, os.getcwd())
         return os.path.join(root_dir, rel)
 
-def run_server(port):
-    server_address = ('', port)
-    httpd = HTTPServer(server_address, TestResultsHandler)
+def open_server(port):
+    """Start the test web server on this port, or the next free one.
+    Returns (server, port actually used). Another program (or a second test
+    run) may already be using the port, so try up to 20 ports after it."""
+    for candidate in range(port, port + 20):
+        try:
+            return HTTPServer(('', candidate), TestResultsHandler), candidate
+        except OSError:
+            continue
+    print(f"[ERROR] Could not start the test server: ports {port} to {port + 19} are all in use.")
+    print("Close other test windows and try again.")
+    sys.exit(1)
+
+def run_server(httpd):
     httpd.timeout = 0.5  # wake up regularly to check whether to stop
     while not server_should_stop:
         httpd.handle_request()
@@ -206,10 +230,13 @@ def main():
             print(f"[FAIL] | {problem}")
     else:
         print("[*] vendor/ files match the SHA-256 checksums in vendor/README.md.")
-    print(f"[*] Starting local HTTP test server on port {args.port}...")
-    
     # Start server thread
-    server_thread = threading.Thread(target=run_server, args=(args.port,))
+    httpd, actual_port = open_server(args.port)
+    if actual_port != args.port:
+        print(f"[*] Port {args.port} is busy, using port {actual_port} instead.")
+    args.port = actual_port
+    print(f"[*] Started local HTTP test server on port {args.port}.")
+    server_thread = threading.Thread(target=run_server, args=(httpd,))
     server_thread.daemon = True
     server_thread.start()
 
@@ -217,9 +244,15 @@ def main():
     browser_name = "Edge" if "edge" in os.path.basename(browser_path).lower() else "Chrome"
     print(f"[*] Launching {browser_name} in headless mode...")
     
+    # A fresh, empty browser profile for this run, so the tests never open in
+    # (or get mixed up with) a Chrome or Edge window the volunteer already has open
+    profile_dir = tempfile.mkdtemp(prefix="hai-tests-")
     cmd = [
         browser_path,
         "--headless",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
         "--disable-gpu",
         "--no-sandbox",
         f"http://localhost:{args.port}/tests.html?auto=true" + (f"&only={args.only}" if args.only else "")
@@ -249,6 +282,7 @@ def main():
         browser_proc.wait(timeout=2)
     except Exception:
         pass
+    shutil.rmtree(profile_dir, ignore_errors=True)  # remove the temporary browser profile
 
     # Print results
     if test_results:

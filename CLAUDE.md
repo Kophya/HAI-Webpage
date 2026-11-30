@@ -38,6 +38,7 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 - `payments.js`: payment layer. Demo mode shows pretend "PayPal (demo)" / "Card (demo)" buttons; live mode loads the PayPal SDK only when needed. No card fields ever
 - `hmong.html` + `lang-redirect.js`: old Hmong address, now redirects to `index.html?lang=hm` (the language comes from `?lang=hm`, the toggle, or the remembered choice)
 - `tests.html` + `tests.js`: in-browser test suite (always runs the app in demo mode with no sample bookings); `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux). `python3 run_tests.py --only test-id,other-id` runs just those tests; a test that takes over 30 seconds fails. `run_tests.py` also checks the SHA-256 of every `vendor/*.js` file against the table in `vendor/README.md` and fails if one is changed, missing or not listed
+- `run-tests.bat` (Windows) and `run-tests.command` (Mac): double-click runners for volunteers; they find Python, run `run_tests.py` and end with a plain ALL CHECKS PASSED / SOME CHECKS FAILED message. `run_tests.py` finds Chrome, Chromium or Edge on Windows, Mac and Linux, uses a throwaway browser profile (never the volunteer's open browser) and moves to the next free port if 8081 is busy
 - `_headers`: security headers for Netlify / Cloudflare Pages (Content-Security-Policy, framing, nosniff, referrer). Pages may not contain inline scripts or `on...=` handlers; put code in `.js` files
 - `docs/`: volunteer and security documentation
 - `.claude/agents/`: the development agent team
