@@ -661,6 +661,16 @@ header {
   display: none;
 }
 
+/* Keyboard focus on a booth (Tab key) */
+.svg-booth:focus {
+  outline: none;
+}
+
+.svg-booth:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
 /* While a payment is processing, booths cannot be changed */
 body.payment-processing .svg-booth {
   cursor: wait;

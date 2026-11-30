@@ -53,6 +53,17 @@ const TRANSLATIONS = {
     
     // Legend (booth type names and prices come from the event settings)
     legend_org_use: "Org use",
+    booth_aria: "Booth {booth}, {type}, {price}, {status}",
+    booth_aria_available: "available",
+    booth_aria_taken: "not available",
+    title_legend_reserved: "Booths already reserved by the organizer or other vendors",
+    zoom_in: "Zoom in",
+    zoom_out: "Zoom out",
+    zoom_reset: "Reset zoom",
+    aria_map: "Interactive booth map",
+    title_admin: "Open the bookkeeping logbook",
+    title_reset: "Reset the demo bookings",
+    title_venue_map: "Venue map",
     legend_reserved: "Reserved/Sold",
     legend_selected: "Selected",
     price_deposit_full: "{deposit} deposit / {full} full",
@@ -217,6 +228,17 @@ const TRANSLATIONS = {
     
     // Legend (booth type names and prices come from the event settings)
     legend_org_use: "Koom Txoos siv",
+    booth_aria: "Booth {booth}, {type}, {price}, {status}",
+    booth_aria_available: "tseem khoob",
+    booth_aria_taken: "tsis khoob lawm",
+    title_legend_reserved: "Cov booth uas Koom Txoos lossis lwm tus neeg muag khoom twb ceev lawm",
+    zoom_in: "Ua kom loj",
+    zoom_out: "Ua kom me",
+    zoom_reset: "Rov qab li qub",
+    aria_map: "Daim duab chaw muag khoom",
+    title_admin: "Qhib daim ntawv tswj xyuas",
+    title_reset: "Rov pib dua cov kev ceev chaw demo",
+    title_venue_map: "Daim duab qhov chaw",
     legend_reserved: "Ceev Lawm / Muag Lawm",
     legend_selected: "Xaiv Tseg",
     price_deposit_full: "{deposit} ceev / {full} tag nrho",
@@ -415,6 +437,16 @@ function setLanguage(lang) {
     if (translation) {
       el.placeholder = translation;
     }
+  });
+
+  // Tooltips (title) and screen-reader labels (aria-label)
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const translation = TRANSLATIONS[lang][el.getAttribute('data-i18n-title')];
+    if (translation) el.title = translation;
+  });
+  document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+    const translation = TRANSLATIONS[lang][el.getAttribute('data-i18n-aria-label')];
+    if (translation) el.setAttribute('aria-label', translation);
   });
 
   // Payment method names shown on the receipt
@@ -947,8 +979,12 @@ function renderMap() {
       hatchOverlay.style.fill = "url(#hatched-pattern)";
       hatchOverlay.style.pointerEvents = "none";
       g.appendChild(hatchOverlay);
+      rect.setAttribute("role", "img");
+      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_taken'));
     } else if (isOrgUseOnly) {
       // Organizer-only booth types (e.g. Info) are shown but cannot be clicked
+      rect.setAttribute("role", "img");
+      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_taken'));
       rect.style.fill = fill;
       rect.style.fillOpacity = "0.75";
       rect.style.stroke = "#7c3aed";
@@ -964,6 +1000,19 @@ function renderMap() {
         rect.style.strokeWidth = "3px";
         rect.style.filter = "drop-shadow(0 0 6px rgba(250, 204, 21, 0.4))";
       }
+
+      // Keyboard and screen readers: each free booth is a button
+      rect.setAttribute("tabindex", "0");
+      rect.setAttribute("role", "button");
+      rect.setAttribute("aria-label", boothAriaLabel(booth, boothType, 'booth_aria_available'));
+      if (selectedBooth && selectedBooth.id === booth.id) rect.setAttribute("aria-pressed", "true");
+      rect.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleBoothSelect(booth);
+          focusBooth(booth.id); // the map was redrawn; keep the keyboard focus
+        }
+      });
 
       // Click event
       rect.addEventListener('click', () => handleBoothSelect(booth));
@@ -1002,6 +1051,21 @@ function renderMap() {
   elements.canvasContainer.innerHTML = '';
   elements.canvasContainer.appendChild(svg);
   applyZoom();
+}
+
+// Screen-reader text for a booth, e.g. "Booth 39, General Merchandise, $350, available"
+function boothAriaLabel(booth, boothType, statusKey) {
+  return t('booth_aria')
+    .replace('{booth}', boothLabel(booth.id))
+    .replace('{type}', localized(boothType.name))
+    .replace('{price}', formatTypePrice(boothType))
+    .replace('{status}', t(statusKey));
+}
+
+// Put the keyboard focus back on a booth after the map is redrawn
+function focusBooth(boothId) {
+  const rect = elements.canvasContainer.querySelector(`[data-booth-id="${CSS.escape(boothId)}"]`);
+  if (rect && rect.focus) rect.focus();
 }
 
 // Draw static landmarks for visual placement mapping
@@ -1294,6 +1358,22 @@ function setupEventListeners() {
   // The booking form is never sent anywhere directly (payment buttons save it),
   // so pressing Enter must not reload the page.
   elements.formBooking.addEventListener('submit', (e) => e.preventDefault());
+
+  // Escape closes the pop-up window that is open (same as its Close button)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const closeButtons = {
+      'modal-receipt': 'btn-close-receipt',
+      'modal-admin-logbook': 'btn-admin-close',
+      'modal-lookup': 'btn-lookup-close'
+    };
+    Object.keys(closeButtons).forEach(modalId => {
+      const modal = document.getElementById(modalId);
+      if (modal && modal.classList.contains('active')) {
+        document.getElementById(closeButtons[modalId]).click();
+      }
+    });
+  });
 
   // Language Switcher Toggle Click Event
   const btnLang = document.getElementById('btn-language-toggle');
@@ -1796,6 +1876,7 @@ function renderAdminTable(searchQuery = '') {
   if (!tbody) return;
 
   const query = searchQuery.toLowerCase().trim();
+  const queryDigits = query.replace(/\D/g, '');
   
   // Filter active reservations matching search term
   const bookings = Object.values(localReservations).filter(b => {
@@ -1805,6 +1886,8 @@ function renderAdminTable(searchQuery = '') {
       (b.business && b.business.toLowerCase().includes(query)) ||
       (b.name && b.name.toLowerCase().includes(query)) ||
       (b.email && b.email.toLowerCase().includes(query)) ||
+      (b.phone && b.phone.toLowerCase().includes(query)) ||
+      (queryDigits.length >= 3 && b.phone && b.phone.replace(/\D/g, '').includes(queryDigits)) ||
       (b.transactionId && b.transactionId.toLowerCase().includes(query))
     );
   });

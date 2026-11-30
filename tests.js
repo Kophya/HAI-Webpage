@@ -1062,6 +1062,58 @@ const testCases = [
     }
   },
   {
+    id: "keyboard-booths",
+    name: "Accessibility: booths work with the keyboard and have spoken labels",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const rect = doc.querySelector('rect.svg-booth[data-booth-id="39"]');
+      assert(rect.getAttribute('tabindex') === '0' && rect.getAttribute('role') === 'button', "Free booths should be focusable buttons");
+      assert(rect.getAttribute('aria-label') === 'Booth 39, General Merchandise, $350, available', `Unexpected label: "${rect.getAttribute('aria-label')}"`);
+      const taken = doc.querySelector('rect.svg-booth[data-booth-id="33"]'); // pre-reserved
+      assert(taken.getAttribute('tabindex') === null, "Taken booths should not be in the Tab order");
+      assert(taken.getAttribute('aria-label').endsWith('not available'), "Taken booths should be announced as not available");
+
+      rect.focus();
+      rect.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      assert(win.selectedBooth && win.selectedBooth.id === "39", "Enter should select the focused booth");
+      assert(doc.activeElement && doc.activeElement.getAttribute('data-booth-id') === "39", "Focus should stay on the booth after selecting");
+      doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      assert(win.selectedBooth.id === "14", "Space should select a booth");
+
+      win.setLanguage('hm');
+      const hmLabel = doc.querySelector('rect.svg-booth[data-booth-id="39"]').getAttribute('aria-label');
+      assert(hmLabel.includes('Khoom Muag Feem Ntau') && hmLabel.includes(win.TRANSLATIONS.hm.booth_aria_available), `Booth label should be in Hmong: "${hmLabel}"`);
+      assert(doc.getElementById('btn-zoom-in').title === win.TRANSLATIONS.hm.zoom_in, "Zoom button tooltip should be translated");
+      assert(doc.getElementById('btn-lookup-close-x').getAttribute('aria-label') === win.TRANSLATIONS.hm.btn_close, "Close button label should be translated");
+    }
+  },
+  {
+    id: "escape-closes-modals",
+    name: "Accessibility: Escape closes pop-up windows; admin search finds phone numbers",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const pressEscape = () => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      pressEscape();
+      assert(!doc.getElementById('modal-lookup').classList.contains('active'), "Escape should close the lookup window");
+
+      await win.store.addBooking({
+        boothId: "9", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: "Phone Search", email: "p@example.com", phone: "(479) 555-0177", business: "Phone Shop",
+        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-PHONE001"
+      });
+      await win.loadReservations();
+      doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click'));
+      const search = doc.getElementById('admin-search-input');
+      search.value = '479-555-0177';
+      search.dispatchEvent(new Event('input'));
+      const rows = doc.querySelectorAll('#admin-table-body tr');
+      assert(rows.length === 1 && rows[0].textContent.includes('Phone Shop'), "Admin search should find a booking by phone number");
+      pressEscape();
+      assert(!doc.getElementById('modal-admin-logbook').classList.contains('active'), "Escape should close the admin window");
+    }
+  },
+  {
     id: "admin-button-demo",
     name: "Admin button is always shown in demo mode and labelled as demo",
     fn: async () => {
