@@ -187,9 +187,104 @@
         <div class="charts-grid" id="charts-grid"></div>
       </section>
 
-      <!-- MAP & BOOTH TYPES (Milestone 2 part B) -->
+      <!-- MAP & BOOTH TYPES -->
       <section class="admin-section" id="section-map" role="tabpanel" aria-labelledby="tab-map" hidden>
-        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+        <!-- BOOTH TYPES AND PRICES (admin/booth-types.js) -->
+        <div class="admin-card" id="types-card">
+          <div class="section-head">
+            <h2 data-i18n="types_title">Booth types and prices</h2>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-add-type" type="button" data-i18n="btn_add_type" hidden>+ Add booth type</button>
+            </div>
+          </div>
+          <p class="muted" data-i18n="types_intro">Each booth on the map has a booth type.</p>
+          <p class="note-box" data-i18n="types_price_note">Price changes apply to new bookings only.</p>
+          <p class="muted" id="types-staff-note" data-i18n="types_staff_note" hidden>Only owners can change booth types.</p>
+          <p class="form-message" id="types-message" role="alert" hidden></p>
+          <div class="table-scroll">
+            <table class="data-table types-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="types_th_color">Colour</th>
+                  <th scope="col" data-i18n="types_th_name">Name</th>
+                  <th scope="col" data-i18n="types_th_size">Size</th>
+                  <th scope="col" class="num" data-i18n="types_th_deposit">Deposit</th>
+                  <th scope="col" class="num" data-i18n="types_th_full">Full price</th>
+                  <th scope="col" data-i18n="types_th_reservable">Online booking</th>
+                  <th scope="col" class="num" data-i18n="types_th_booths">Booths</th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="types-table-body"></tbody>
+            </table>
+          </div>
+
+          <!-- Add or edit one booth type (owners only) -->
+          <form class="admin-form detail-block" id="form-type" novalidate hidden>
+            <h3 id="type-form-title"></h3>
+            <p class="muted" id="type-key-note"></p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="type-name-en" data-i18n="label_type_name_en">Name (English)</label>
+                <input id="type-name-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-name-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-name-hm" data-i18n="label_type_name_hm">Name (Hmong)</label>
+                <input id="type-name-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="type-name-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-short-en" data-i18n="label_type_short_en">Short name (English)</label>
+                <input id="type-short-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-short-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-short-hm" data-i18n="label_type_short_hm">Short name (Hmong)</label>
+                <input id="type-short-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="type-short-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-size" data-i18n="label_type_size">Size</label>
+                <input id="type-size" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="type-size-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-color" data-i18n="label_type_color">Colour</label>
+                <div class="color-row">
+                  <input id="type-color" type="color" value="#cbd5e1">
+                  <span class="color-sample" id="type-color-sample" aria-hidden="true">12</span>
+                </div>
+                <p class="muted" id="type-color-preview"></p>
+                <p class="field-error" id="type-color-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-deposit" data-i18n="label_type_deposit">Deposit ($)</label>
+                <input id="type-deposit" type="number" min="0" step="0.01" inputmode="decimal">
+                <p class="field-error" id="type-deposit-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="type-full" data-i18n="label_type_full">Full price ($)</label>
+                <input id="type-full" type="number" min="0" step="0.01" inputmode="decimal">
+                <p class="field-error" id="type-full-error" hidden></p>
+              </div>
+            </div>
+            <label class="check-field" for="type-reservable">
+              <input id="type-reservable" type="checkbox">
+              <span data-i18n="label_type_reservable">Vendors can book this type online</span>
+            </label>
+            <p class="note-box" data-i18n="types_price_note">Price changes apply to new bookings only.</p>
+            <div class="checks-box" id="type-checks" hidden></div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-save-type" type="submit" data-i18n="btn_save_type">Save booth type</button>
+              <button class="btn-small" id="btn-cancel-type" type="button" data-i18n="btn_cancel">Cancel</button>
+            </div>
+          </form>
+
+          <div class="checks-box" id="types-checks" hidden></div>
+          <h3 data-i18n="types_legend_preview">Legend preview</h3>
+          <div class="legend-items legend-preview" id="types-legend-preview"></div>
+        </div>
       </section>
 
       <!-- EVENT DETAILS (Milestone 2 part B) -->
@@ -496,5 +591,6 @@
   <script src="admin/bookings.js"></script>
   <script src="admin/export.js"></script>
   <script src="admin/charts.js"></script>
+  <script src="admin/booth-types.js"></script>
 </body>
 </html>

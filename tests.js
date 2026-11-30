@@ -2229,6 +2229,68 @@ const testCases = [
     }
   },
   {
+    id: "admin-booth-types",
+    name: "Booth types: owner adds, edits and retires types (key from the English name, deposit <= full, readable colour); bookings keep their price; staff can only look",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#map', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      let { win, doc } = getApp();
+      await waitFor(() => doc.querySelectorAll('#types-table-body tr').length === 6, 3000, "The six booth types should be listed");
+      assert(doc.getElementById('types-card').textContent.includes('Price changes apply to new bookings only'), "The page says price changes apply to new bookings only");
+      const fill = (values) => Object.keys(values).forEach(id => {
+        const el = doc.getElementById(id);
+        if (el.type === 'checkbox') el.checked = values[id]; else el.value = values[id];
+        el.dispatchEvent(new Event('input'));
+      });
+
+      // Add: deposit more than full price is refused inline
+      doc.getElementById('btn-add-type').dispatchEvent(new MouseEvent('click'));
+      fill({ 'type-name-en': 'Crafts & Art', 'type-name-hm': 'Khoom Siv Tes', 'type-size': "10' x 10'", 'type-deposit': '400', 'type-full': '300', 'type-color': '#1e3a8a', 'type-reservable': true });
+      assert(doc.getElementById('type-color-preview').textContent.includes('white'), "A dark colour gets white booth numbers");
+      submitForm(doc, 'form-type');
+      assert(isShown(doc.getElementById('type-deposit-error')), "Deposit more than the full price shows an error next to the field");
+      fill({ 'type-deposit': '200' });
+      submitForm(doc, 'form-type');
+      await waitFor(() => doc.querySelector('#types-table-body tr[data-type-key="CraftsArt"]'), 3000, "The new type should be listed with the key CraftsArt");
+      let saved = await win.store.getSettings();
+      const crafts = saved.boothTypes.CraftsArt;
+      assert(crafts && crafts.depositPrice === 200 && crafts.fullPrice === 300 && crafts.color === '#1e3a8a' && crafts.name.hm === 'Khoom Siv Tes' && crafts.reservable,
+        `The new type should be saved: ${JSON.stringify(crafts)}`);
+      assert(win.adminBoothTypes.makeKey('Crafts & Art') === 'CraftsArt2' && win.store.idPattern.test(win.adminBoothTypes.makeKey('Ñame with ü!')), "Keys are unique and follow the store's rule");
+      assert(doc.getElementById('types-checks').textContent.includes('"Crafts & Art" has no booths on the map'), "A type without booths gets a warning");
+      const history = await win.store.listHistory();
+      assert(history.some(e => e.action === 'settings_saved' && e.details && e.details.part === 'types'), "Saving a type is logged in the history");
+
+      // Edit the Food prices: booking 14 keeps the price it was booked at
+      doc.querySelector('#types-table-body tr[data-type-key="Food"] [data-type-action="edit"]').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('type-key-note').textContent.includes('"Food"'), "The key is shown and cannot be changed");
+      fill({ 'type-deposit': '1200', 'type-full': '1600' });
+      submitForm(doc, 'form-type');
+      await waitFor(() => doc.querySelector('#types-table-body tr[data-type-key="Food"]').textContent.includes('$1,600'), 3000, "The new Food price is listed");
+      const booking = await win.store.getBooking('14');
+      assert(booking.fullPrice === 1500 && booking.balanceDue === 500, `Existing booking keeps its price: ${booking.fullPrice}, due ${booking.balanceDue}`);
+      assert(doc.querySelector('#types-legend-preview [data-legend-type="Food"]').textContent.includes('$1,200 / $1,600'), "The legend preview shows the new price");
+
+      // Retire: blocked while booths use the type, allowed otherwise
+      win.confirm = () => true;
+      doc.querySelector('#types-table-body tr[data-type-key="Food"] [data-type-action="retire"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('types-message')), 2000, "Retiring a used type shows a message");
+      assert(/can't be retired: booths .*#14/.test(doc.getElementById('types-message').textContent), `The message names the booths: ${doc.getElementById('types-message').textContent}`);
+      assert((await win.store.getSettings()).boothTypes.Food, "Food is not retired");
+      doc.querySelector('#types-table-body tr[data-type-key="CraftsArt"] [data-type-action="retire"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => !doc.querySelector('#types-table-body tr[data-type-key="CraftsArt"]'), 3000, "An unused type can be retired");
+
+      // Staff: can look, not change
+      await openAdmin('staff', 'admin.html?as=staff#map'); // a different address, so the page really reloads
+      ({ win, doc } = getApp());
+      await waitFor(() => doc.querySelectorAll('#types-table-body tr').length > 0, 3000, "Staff can see the booth types");
+      assert(!isShown(doc.getElementById('btn-add-type')) && !doc.querySelector('[data-type-action]'), "Staff get no add, edit or retire buttons");
+      assert(isShown(doc.getElementById('types-staff-note')), "Staff are told only owners can change booth types");
+      let error = null;
+      try { await win.store.saveSettings(await win.store.getSettings(), 'types'); } catch (err) { error = err; }
+      assert(error && error.code === 'owner_only', "The store refuses settings changes from staff");
+    }
+  },
+  {
     id: "admin-cancelled-balance",
     name: "Admin bookings: a cancelled booking owes $0 everywhere; cancelling a paid booking mentions refunds; it stays visible to undo",
     fn: async () => {
@@ -2987,7 +3049,7 @@ const testCases = [
         .slice(0, 5).map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ')[0]}`).join(', ');
       for (const lang of ['en', 'hm']) {
         win.adminApp.setLanguage(lang);
-        for (const section of ['bookings', 'charts', 'admins']) {
+        for (const section of ['bookings', 'charts', 'map', 'admins']) {
           win.adminApp.showSection(section);
           await new Promise(r => setTimeout(r, 150));
           assert(doc.documentElement.scrollWidth <= win.innerWidth, `[${lang}, ${section}] page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen: ${tooWide()}`);

@@ -410,7 +410,8 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
    "label: value" lines */
 @media (max-width: 699px) {
   .bookings-table thead,
-  .admins-table thead {
+  .admins-table thead,
+  .types-table thead {
     display: none;
   }
 
@@ -422,13 +423,18 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
   .admins-table,
   .admins-table tbody,
   .admins-table tr,
-  .admins-table td {
+  .admins-table td,
+  .types-table,
+  .types-table tbody,
+  .types-table tr,
+  .types-table td {
     display: block;
     width: 100%;
   }
 
   .bookings-table tr,
-  .admins-table tr {
+  .admins-table tr,
+  .types-table tr {
     border: 1px solid var(--border-color);
     border-radius: var(--border-radius-md);
     margin-bottom: 10px;
@@ -438,7 +444,9 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
 
   .bookings-table td,
   .admins-table td,
-  .data-table.bookings-table td.num {
+  .types-table td,
+  .data-table.bookings-table td.num,
+  .data-table.types-table td.num {
     display: flex;
     justify-content: space-between;
     gap: 12px;
@@ -449,12 +457,14 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
   }
 
   .bookings-table td:last-child,
-  .admins-table td:last-child {
+  .admins-table td:last-child,
+  .types-table td:last-child {
     border-bottom: none;
   }
 
   .bookings-table td::before,
-  .admins-table td::before {
+  .admins-table td::before,
+  .types-table td::before {
     content: attr(data-label);
     font-weight: 700;
     color: var(--text-secondary);
@@ -467,12 +477,14 @@ th.sorted[aria-sort="descending"] .sort-btn::after {
   }
 
   .bookings-table .cell-actions,
-  .admins-table .cell-actions {
+  .admins-table .cell-actions,
+  .types-table .cell-actions {
     justify-content: flex-end;
   }
 
   .bookings-table .cell-actions::before,
-  .admins-table .cell-actions::before {
+  .admins-table .cell-actions::before,
+  .types-table .cell-actions::before {
     content: none;
   }
 }
@@ -720,6 +732,55 @@ body.panel-open {
 
 .chart-table {
   margin-top: 4px;
+}
+
+/* --- MAP & BOOTH TYPES TAB --- */
+/* A highlighted note, e.g. "Price changes apply to new bookings only" */
+.note-box {
+  background: #eff6ff;
+  border-left: 4px solid var(--color-primary);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  margin: 8px 0;
+}
+
+.color-swatch {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 2px solid #64748b;
+  vertical-align: middle;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.color-row input[type="color"] {
+  width: 64px;
+  min-height: 44px;
+  padding: 2px;
+}
+
+/* A pretend booth showing the booth number on the chosen colour */
+.color-sample {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  border: 1px solid #64748b;
+  font-weight: 800;
+}
+
+.legend-preview {
+  margin-top: 8px;
 }
 
 /* --- RECEIPT PAGE (receipt.html) --- */

@@ -801,6 +801,11 @@
     await reload();
   });
   app.onSection('bookings', reload);
+  // Booth types or booths changed (Map & booth types tab)
+  app.onSettings(() => {
+    fillTypeFilter();
+    renderTable();
+  });
   app.onLanguage(() => {
     if (!app.user) return;
     fillTypeFilter();
