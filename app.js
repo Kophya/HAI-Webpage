@@ -663,10 +663,38 @@ async function startApp() {
 
   await loadReservations();
 
+  // An owner published new settings in another tab: redraw with them
+  store.onSettingsChanged(() => {
+    reloadSettings().catch(err => console.error("Could not load the new settings:", err));
+  });
+
   // Silent background refresh interval (every 15 seconds)
   setInterval(() => {
     loadReservations().catch(err => console.error("Silent refresh failed:", err));
   }, 15000);
+}
+
+// --- NEW SETTINGS (published on the admin page) ---
+// Load the settings again and redraw the map, legend and event details.
+// While a payment is processing nothing changes; the new settings are
+// loaded when it has finished (the booking keeps the price it started with).
+let settingsReloadWaiting = false;
+
+async function reloadSettings() {
+  if (checkoutInProgress) {
+    settingsReloadWaiting = true;
+    return;
+  }
+  settingsReloadWaiting = false;
+  SETTINGS = await store.getSettings();
+  if (selectedBooth) {
+    const booth = findBooth(selectedBooth.id);
+    selectedBooth = booth && getBoothType(booth.type) ? booth : null;
+  }
+  updateCheckoutPanel();
+  renderLegend();
+  renderEventInfo();
+  renderMap();
 }
 
 // --- DEMO / LIVE MODE FEATURES ---
@@ -1247,6 +1275,7 @@ function startCheckoutPayment() {
 function endCheckoutPayment() {
   checkoutInProgress = null;
   document.body.classList.remove('payment-processing');
+  if (settingsReloadWaiting) reloadSettings().catch(err => console.error("Could not load the new settings:", err));
 }
 
 // --- CHECKOUT MESSAGES ---

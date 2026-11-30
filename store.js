@@ -1462,6 +1462,17 @@
     return saved;
   }
 
+  // Run fn() when the settings are saved in another tab of this browser
+  // (e.g. an owner presses Publish on the admin page), so the public page
+  // can redraw. Demo mode only.
+  // TODO(milestone-4): in live mode, poll or subscribe to the settings table.
+  function onSettingsChanged(fn) {
+    if (MODE !== 'demo') return;
+    window.addEventListener('storage', (event) => {
+      if (event.key === KEYS.demoSettings) fn();
+    });
+  }
+
   // History entries, oldest first. With a booking id: only that booking's.
   async function listHistory(bookingId) {
     const all = await backend.listHistory();
@@ -1487,6 +1498,7 @@
     listHistory: listHistory,
     logHistory: logHistory,
     resetLocalBookings: () => backend.resetLocalBookings(),
+    onSettingsChanged: onSettingsChanged,
     setAccessToken: (token) => { accessToken = token || null; },
     // Sign out: forget the bookings with personal details kept in memory
     forgetPrivateData: () => { liveMemory = {}; },

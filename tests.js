@@ -2461,6 +2461,68 @@ const testCases = [
     }
   },
   {
+    id: "publish-end-to-end",
+    name: "End to end: add a booth type and a booth of it, publish, and the public page shows it (colour, legend) and books it at the new price; an open public page updates by itself",
+    fn: async () => {
+      iframe.style.width = "1200px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        let { win, doc } = getApp();
+        win.confirm = () => true;
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+
+        // 1. A new booth type
+        doc.getElementById('btn-add-type').dispatchEvent(new MouseEvent('click'));
+        const fields = { 'type-name-en': 'Crafts', 'type-name-hm': 'Khoom Siv Tes', 'type-short-en': 'Crafts', 'type-short-hm': 'Khoom Tes',
+                         'type-size': "10' x 20'", 'type-deposit': '120', 'type-full': '200', 'type-color': '#7c3aed' };
+        Object.keys(fields).forEach(id => { doc.getElementById(id).value = fields[id]; });
+        doc.getElementById('type-reservable').checked = true;
+        submitForm(doc, 'form-type');
+        await waitFor(() => doc.querySelector('#types-table-body tr[data-type-key="Crafts"]'), 3000, "The Crafts type should be saved");
+
+        // 2. A booth of that type, published
+        await waitFor(() => Array.from(doc.getElementById('new-booth-type').options).some(o => o.value === 'Crafts'), 2000, "The map editor offers the new type");
+        const typeSelect = doc.getElementById('new-booth-type');
+        typeSelect.value = 'Crafts';
+        typeSelect.dispatchEvent(new Event('change'));
+        doc.getElementById('btn-add-booth').dispatchEvent(new MouseEvent('click'));
+        assert(win.adminMapEditor.draft.booths.find(b => b.id === '58' && b.type === 'Crafts'), "Booth 58 of type Crafts is in the draft");
+        doc.getElementById('btn-map-publish').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('map-message').textContent.includes('Map published'), 3000, `Publish failed: ${doc.getElementById('map-message').textContent}`);
+        const stored = localStorage.getItem('hai_demo_settings');
+
+        // 3. The public page (loaded again) shows and books it at the new price
+        await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', stored) });
+        ({ win, doc } = getApp());
+        const rect = doc.querySelector('rect.svg-booth[data-booth-id="58"]');
+        assert(rect && rect.style.fill === 'rgb(124, 58, 237)', `Booth 58 is drawn in the Crafts colour, got ${rect && rect.style.fill}`);
+        assert(doc.querySelector('g[data-booth-group="58"] text').style.fill === 'rgb(255, 255, 255)', "Its number is white on the dark colour");
+        const legend = doc.querySelector('[data-legend-type="Crafts"]');
+        assert(legend && legend.textContent === 'Crafts ($120 / $200)' && legend.querySelector('.legend-color').style.backgroundColor === 'rgb(124, 58, 237)',
+          `The legend lists Crafts with its colour and prices: ${legend && legend.textContent}`);
+        rect.dispatchEvent(new MouseEvent('click'));
+        assert(doc.getElementById('price-deposit').textContent === '$120' && doc.getElementById('price-full').textContent === '$200', "Checkout shows the new prices");
+        win.elements.inputName.value = 'Craft Tester';
+        win.elements.inputEmail.value = 'craft@example.com';
+        win.elements.inputPhone.value = '479-555-0158';
+        win.elements.inputBusiness.value = 'Craft Co';
+        doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('modal-receipt').classList.contains('active'), 3000, "The booking should complete");
+        const booking = await win.store.getBooking('58');
+        assert(booking.boothType === 'Crafts' && booking.fullPrice === 200 && booking.depositPrice === 120 && booking.amountPaid === 120,
+          `Booked at the new price: ${JSON.stringify({ full: booking.fullPrice, paid: booking.amountPaid })}`);
+
+        // 4. An open public page redraws when settings are published in another tab
+        const changed = JSON.parse(stored);
+        changed.boothTypes.Crafts.color = '#065f46';
+        localStorage.setItem('hai_demo_settings', JSON.stringify(changed)); // this window is "another tab" for the page
+        await waitFor(() => doc.querySelector('rect.svg-booth[data-booth-id="58"]').style.fill === 'rgb(6, 95, 70)', 3000, "The open public page should redraw with the new colour");
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
     id: "admin-cancelled-balance",
     name: "Admin bookings: a cancelled booking owes $0 everywhere; cancelling a paid booking mentions refunds; it stays visible to undo",
     fn: async () => {
