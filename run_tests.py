@@ -12,6 +12,8 @@ import time
 import argparse
 import subprocess
 import threading
+import glob
+import shutil
 from http.server import SimpleHTTPRequestHandler, HTTPServer
 
 DEFAULT_PORT = 8081
@@ -29,20 +31,35 @@ EDGE_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe" # Fallback
 ]
 
+# Chrome/Chromium executables looked up on PATH (Linux)
+LINUX_CHROME_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+LINUX_EDGE_NAMES = ["microsoft-edge", "microsoft-edge-stable"]
+# Playwright-managed Chromium (e.g. cloud containers)
+PLAYWRIGHT_CHROMIUM_GLOB = "/opt/pw-browsers/chromium-*/chrome-linux*/chrome"
+
+def linux_candidates(names, include_playwright=False):
+    found = [shutil.which(name) for name in names]
+    found = [path for path in found if path]
+    if include_playwright:
+        found += sorted(glob.glob(PLAYWRIGHT_CHROMIUM_GLOB), reverse=True)
+    return found
+
 def find_browser(requested_browser=None):
+    chrome_paths = CHROME_PATHS + linux_candidates(LINUX_CHROME_NAMES, include_playwright=True)
+    edge_paths = EDGE_PATHS + linux_candidates(LINUX_EDGE_NAMES)
     if requested_browser == 'chrome':
-        for path in CHROME_PATHS:
+        for path in chrome_paths:
             if os.path.exists(path):
                 return path
         return None
     elif requested_browser == 'edge':
-        for path in EDGE_PATHS:
+        for path in edge_paths:
             if os.path.exists(path):
                 return path
         return None
     
     # Auto-detect (Chrome preferred, then Edge)
-    for path in CHROME_PATHS + EDGE_PATHS:
+    for path in chrome_paths + edge_paths:
         if os.path.exists(path):
             return path
     return None
@@ -97,7 +114,7 @@ def main():
     browser_path = find_browser(None if args.browser == "auto" else args.browser)
     if not browser_path:
         print("[ERROR] No compatible web browser found (Google Chrome or Microsoft Edge).")
-        print("Please ensure Google Chrome or Microsoft Edge is installed in its default location.")
+        print("Please ensure Google Chrome, Chromium or Microsoft Edge is installed in its default location or on PATH.")
         sys.exit(1)
 
     print("="*60)
@@ -111,7 +128,7 @@ def main():
     server_thread.start()
 
     # Launch browser in headless mode
-    browser_name = "Chrome" if "chrome.exe" in browser_path.lower() else "Edge"
+    browser_name = "Edge" if "edge" in os.path.basename(browser_path).lower() else "Chrome"
     print(f"[*] Launching {browser_name} in headless mode...")
     
     cmd = [
