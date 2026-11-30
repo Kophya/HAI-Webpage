@@ -1001,6 +1001,34 @@ const testCases = [
     }
   },
   {
+    id: "map-drag-desktop",
+    name: "Desktop: the map fits the window and can be dragged around when zoomed",
+    fn: async () => {
+      const { win, doc } = getApp();
+      iframe.style.width = "2000px";
+      iframe.style.height = "1000px";
+      iframe.style.maxWidth = "none";
+      iframe.style.maxHeight = "none";
+      iframe.contentWindow.dispatchEvent(new Event('resize'));
+      await new Promise(r => setTimeout(r, 200));
+      const viewport = doc.getElementById('canvas-viewport');
+      assert(viewport.getBoundingClientRect().height <= win.innerHeight,
+        `The map frame is ${Math.round(viewport.getBoundingClientRect().height)}px tall but the window is only ${win.innerHeight}px, so the map can't be dragged`);
+      doc.getElementById('btn-zoom-in').click();
+      await new Promise(r => setTimeout(r, 100));
+      assert(viewport.scrollHeight > viewport.clientHeight, "After zooming in, the map should be bigger than its frame so it can be dragged");
+      // Drag up-left with the mouse: the map should scroll
+      const box = viewport.getBoundingClientRect();
+      const fire = (type, x, y, target) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, pageX: x, pageY: y }));
+      const svg = viewport.querySelector('svg');
+      fire('mousedown', box.left + 400, box.top + 400, svg);
+      fire('mousemove', box.left + 200, box.top + 200, viewport);
+      fire('mouseup', box.left + 200, box.top + 200, viewport);
+      assert(viewport.scrollTop > 0, "Dragging the map with the mouse should scroll it");
+      iframe.style.width = "100%";
+    }
+  },
+  {
     id: "no-sideways-scroll",
     name: "Phone (375px): no sideways scrolling, in English and Hmong",
     fn: async () => {
