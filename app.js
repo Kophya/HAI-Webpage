@@ -46,6 +46,7 @@ const TRANSLATIONS = {
     scale_note: "(Note: Dimensions and layout are not to scale)",
     btn_admin_dashboard: "🔑 Admin Dashboard",
     btn_admin_dashboard_demo: "🔑 Admin Dashboard (demo)",
+    demo_banner_short: "Practice site: nothing here is real.",
     demo_banner: "This is a practice (demo) website. Bookings and payments here are pretend: no real money is charged and no booth is really reserved.",
     confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.",
     btn_reset_cache: "Reset Map",
@@ -82,7 +83,7 @@ const TRANSLATIONS = {
     label_payment_method: "Payment Method",
 
     // Payments (payments.js)
-    pay_demo_note: "Demo payment: no real money is charged.",
+    pay_demo_note: "Demo payment: no real money is charged and the booth is not really reserved.",
     pay_demo_paypal: "PayPal (demo)",
     pay_demo_card: "Card (demo)",
     pay_processing: "Processing...",
@@ -209,6 +210,7 @@ const TRANSLATIONS = {
     btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
     btn_admin_dashboard_demo: "🔑 Tswj Xyuas Chaw (demo)",
     // TODO(hmong): best-effort translation of demo_banner, please have a Hmong speaker check it
+    demo_banner_short: "Lub vev xaib sim xwb: tsis muaj dab tsi yog tiag.",
     demo_banner: "Qhov no yog lub vev xaib sim (demo) xwb. Kev ceev chaw thiab kev them nyiaj ntawm no tsis yog tiag: tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
     confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.", // TODO(hmong): needs translation
     btn_reset_cache: "Rov Pib Map Tshiab",
@@ -798,8 +800,10 @@ function showModeFeatures() {
   if (banner) {
     banner.hidden = !isDemo;
     // The banner always shows both languages, whatever language is selected
-    document.getElementById('demo-banner-en').textContent = TRANSLATIONS.en.demo_banner;
-    document.getElementById('demo-banner-hm').textContent = TRANSLATIONS.hm.demo_banner;
+    document.getElementById('demo-banner-en').textContent = TRANSLATIONS.en.demo_banner_short;
+    document.getElementById('demo-banner-hm').textContent = TRANSLATIONS.hm.demo_banner_short;
+    document.getElementById('demo-banner-long-en').textContent = TRANSLATIONS.en.demo_banner;
+    document.getElementById('demo-banner-long-hm').textContent = TRANSLATIONS.hm.demo_banner;
   }
   if (btnReset) btnReset.style.display = isDemo ? '' : 'none';
 
@@ -1211,6 +1215,17 @@ function handleBoothSelect(booth) {
   
   updateCheckoutPanel();
   renderMap(); // Redraw map to draw selection border
+  scrollCheckoutIntoView();
+}
+
+// On phones and tablets the checkout panel is below the map, so after a booth
+// is chosen, bring the form into view.
+function scrollCheckoutIntoView() {
+  if (!window.matchMedia || !window.matchMedia('(max-width: 1024px)').matches) return;
+  const panel = document.querySelector('.sidebar-checkout');
+  if (!panel || !panel.scrollIntoView) return;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  panel.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
 }
 
 function updateCheckoutPanel() {
@@ -1834,13 +1849,13 @@ function renderAdminTable(searchQuery = '') {
 
       tr.innerHTML = `
         <td style="font-weight: 700; color: var(--color-booth-selected);">#${escapeHtml(dispId)}</td>
-        <td style="font-weight: 600; color: #ffffff;">${escapeHtml(b.business)}</td>
+        <td style="font-weight: 600; color: var(--text-primary);">${escapeHtml(b.business)}</td>
         <td>${escapeHtml(b.name)}</td>
-        <td><a href="mailto:${escapeHtml(b.email)}" style="color: #60a5fa; text-decoration: none;">${escapeHtml(b.email)}</a></td>
+        <td><a href="mailto:${escapeHtml(b.email)}" style="color: #1d4ed8; text-decoration: none;">${escapeHtml(b.email)}</a></td>
         <td><a href="tel:${escapeHtml(b.phone)}" style="color: var(--text-secondary); text-decoration: none;">${escapeHtml(b.phone)}</a></td>
         <td style="font-weight: 700; color: #10b981;">${escapeHtml(b.pricePaid)}</td>
         <td style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(payModeTranslated)}</td>
-        <td style="font-size: 0.8rem; font-weight: 600; color: #60a5fa;">${escapeHtml(payMethodVal)}</td>
+        <td style="font-size: 0.8rem; font-weight: 600; color: #1d4ed8;">${escapeHtml(payMethodVal)}</td>
         <td style="font-size: 0.8rem;">${escapeHtml(b.date)}</td>
         <td style="font-family: monospace; font-size: 0.75rem; color: var(--text-muted);">${escapeHtml(cleanTxId)}</td>
       `;

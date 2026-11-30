@@ -19,9 +19,18 @@
   <!-- DEMO BANNER: shown by app.js on every page load in demo mode. It cannot be closed.
        It always shows both languages so every visitor understands nothing here is real. -->
   <div class="demo-banner" id="demo-banner" role="status" hidden>
-    <strong class="demo-banner-tag">DEMO</strong>
-    <span id="demo-banner-en"></span>
-    <span class="demo-banner-hm" id="demo-banner-hm" lang="hmn"></span>
+    <p class="demo-banner-line">
+      <strong class="demo-banner-tag">DEMO</strong>
+      <span id="demo-banner-en"></span>
+      <span class="demo-banner-sep" aria-hidden="true">·</span>
+      <span id="demo-banner-hm" lang="hmn"></span>
+    </p>
+    <!-- The longer explanation, opened on request so the banner stays one line -->
+    <details class="demo-banner-details">
+      <summary>More / Paub ntxiv</summary>
+      <p id="demo-banner-long-en"></p>
+      <p id="demo-banner-long-hm" lang="hmn"></p>
+    </details>
   </div>
 
   <!-- PAGE HEADER -->
@@ -35,7 +44,7 @@
         <h1 id="brand-title" data-i18n="brand_title">Hmong Association, Inc</h1>
         <p id="brand-subtitle">
           <span data-i18n="brand_subtitle">Arkansas Merchandise/Vendors Layout & Reservations</span>
-          <span style="color: #ef4444; font-weight: 700; margin-left: 8px;" data-i18n="scale_note">(Note: Dimensions and layout are not to scale)</span>
+          <span class="scale-note" data-i18n="scale_note">(Note: Dimensions and layout are not to scale)</span>
         </p>
       </div>
     </div>
@@ -46,7 +55,7 @@
       </button>
       <!-- Admin Panel Button: always shown in demo mode; in live mode only with the
            URL passcode for now (a real admin login comes in Milestone 2) -->
-      <button class="btn-secondary" id="btn-admin-dashboard" style="display: none; background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); font-weight: 600;" title="Open Bookkeeping Reservation Logbook" data-i18n="btn_admin_dashboard">
+      <button class="btn-secondary btn-admin" id="btn-admin-dashboard" style="display: none;" title="Open Bookkeeping Reservation Logbook" data-i18n="btn_admin_dashboard">
         🔑 Admin Dashboard
       </button>
       <!-- Admin / Reset local bookings cache (useful for testing) -->
@@ -70,12 +79,11 @@
             <div class="legend-color color-reserved"></div>
             <span data-i18n="legend_reserved">Reserved/Sold</span>
           </div>
-        </div>
-        
-        <!-- Selection Hint -->
-        <div class="legend-item" style="margin-left: auto;">
-          <div class="legend-color color-selected"></div>
-          <span style="font-weight: 600; color: #fff;" data-i18n="legend_selected">Selected</span>
+          <!-- Selection Hint -->
+          <div class="legend-item" id="legend-status-selected">
+            <div class="legend-color color-selected"></div>
+            <span data-i18n="legend_selected">Selected</span>
+          </div>
         </div>
       </div>
 
@@ -201,7 +209,7 @@
       <!-- Lookup reservation footer link -->
       <div class="sidebar-lookup-footer" style="margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-color); text-align: center;">
         <p style="font-size: 0.8rem; color: var(--text-secondary); margin: 0;">
-          <span data-i18n="link_lookup_prefix">Already reserved?</span> <a href="#" id="link-lookup-booking" style="color: #60a5fa; text-decoration: none; font-weight: 600;" data-i18n="link_lookup_action">Look Up / Pay Balance</a>
+          <span data-i18n="link_lookup_prefix">Already reserved?</span> <a href="#" id="link-lookup-booking" class="lookup-link" data-i18n="link_lookup_action">Look Up / Pay Balance</a>
         </p>
       </div>
     </aside>
@@ -255,7 +263,7 @@
              target="_blank"
              rel="noopener noreferrer" 
              class="btn-primary" 
-             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);"
+             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; min-height: 44px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25);"
              data-i18n="btn_directions">
             🚗 Get Directions
           </a>
@@ -264,7 +272,7 @@
              target="_blank"
              rel="noopener noreferrer" 
              class="btn-secondary" 
-             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md);"
+             style="text-align: center; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; font-size: 0.9rem; font-weight: 600; border-radius: var(--border-radius-md); min-height: 44px;"
              data-i18n="btn_open_gmaps">
             🌐 Open in Google Maps
           </a>
@@ -492,7 +500,7 @@
         </div>
 
         <!-- Error state -->
-        <div id="lookup-error" class="lookup-alert-error" style="display: none; background: #fef2f2; border: 1px solid #ef4444; color: #991b1b; padding: 14px; border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.4; margin-top: 16px;" data-i18n="lookup_error">
+        <div id="lookup-error" class="lookup-alert-error" style="display: none; background: #fef2f2; border: 1px solid #b91c1c; color: #991b1b; padding: 14px; border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.4; margin-top: 16px;" data-i18n="lookup_error">
           ❌ No reservation matching those details was found. Please check your spelling and try again.
         </div>
 

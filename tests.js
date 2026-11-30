@@ -952,17 +952,113 @@ const testCases = [
       const banner = doc.getElementById('demo-banner');
       assert(banner && !banner.hidden && banner.offsetHeight > 0, "DEMO banner should be visible in demo mode");
       assert(banner.textContent.includes('DEMO'), "Banner should say DEMO");
-      assert(banner.textContent.includes(win.TRANSLATIONS.en.demo_banner), "Banner should include the English text");
-      assert(banner.textContent.includes(win.TRANSLATIONS.hm.demo_banner), "Banner should include the Hmong text");
+      const line = banner.querySelector('.demo-banner-line');
+      assert(line.textContent.includes(win.TRANSLATIONS.en.demo_banner_short), "Banner should include the short English text");
+      assert(line.textContent.includes(win.TRANSLATIONS.hm.demo_banner_short), "Banner should include the short Hmong text");
+      assert(banner.textContent.includes(win.TRANSLATIONS.en.demo_banner) && banner.textContent.includes(win.TRANSLATIONS.hm.demo_banner),
+        "The longer explanation should be available in both languages");
       assert(!banner.querySelector('button'), "Banner must not have a close button");
+      assert(win.getComputedStyle(banner).position === 'static', "Banner must not be sticky (it covered pop-ups on phones)");
 
-      // Still there in Hmong and above an open pop-up window
+      // Still there in Hmong
       win.setLanguage('hm');
-      assert(banner.textContent.includes(win.TRANSLATIONS.en.demo_banner), "Banner should keep both languages after switching to Hmong");
-      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
-      const bannerZ = parseInt(win.getComputedStyle(banner).zIndex, 10);
-      const modalZ = parseInt(win.getComputedStyle(doc.getElementById('modal-lookup')).zIndex, 10);
-      assert(bannerZ > modalZ, `Banner (z-index ${bannerZ}) should stay above pop-up windows (z-index ${modalZ})`);
+      assert(line.textContent.includes(win.TRANSLATIONS.en.demo_banner_short), "Banner should keep both languages after switching to Hmong");
+    }
+  },
+  {
+    id: "banner-not-covering-modals",
+    name: "Phone (375px): DEMO banner is short and never covers pop-up windows",
+    fn: async () => {
+      const { win, doc } = getApp();
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await new Promise(r => setTimeout(r, 200));
+      const banner = doc.getElementById('demo-banner');
+      assert(banner.offsetHeight <= 90, `Banner should be short on phones, it is ${banner.offsetHeight}px tall`);
+
+      // Scroll down a little (a sticky banner would stay on top) and open each pop-up
+      win.scrollTo(0, 300);
+      const checks = [
+        ['modal-lookup', () => doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click')), '#btn-lookup-close-x'],
+        ['modal-admin-logbook', () => doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click')), '#btn-admin-close-x']
+      ];
+      for (const [modalId, open, closeSelector] of checks) {
+        open();
+        await new Promise(r => setTimeout(r, 350)); // wait for the open animation
+        const closeBtn = doc.querySelector(closeSelector);
+        const box = closeBtn.getBoundingClientRect();
+        const topElement = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        assert(topElement && closeBtn.contains(topElement), `The close button of #${modalId} is covered by ${topElement && (topElement.id || topElement.className)}`);
+        doc.getElementById(modalId).classList.remove('active');
+      }
+    }
+  },
+  {
+    id: "no-sideways-scroll",
+    name: "Phone (375px): no sideways scrolling, in English and Hmong",
+    fn: async () => {
+      const { win, doc } = getApp();
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      for (const lang of ['en', 'hm']) {
+        win.setLanguage(lang);
+        doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new MouseEvent('click'));
+        await new Promise(r => setTimeout(r, 200));
+        const pageWidth = doc.documentElement.scrollWidth;
+        if (pageWidth > win.innerWidth) {
+          // Name the elements that stick out, to make the failure easy to fix
+          const wide = Array.from(doc.querySelectorAll('body *'))
+            .filter(el => el.getBoundingClientRect().right > win.innerWidth + 1 && !el.closest('.map-viewport'))
+            .slice(0, 6)
+            .map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${(el.className && el.className.baseVal === undefined ? el.className : '').toString().split(' ')[0]}`);
+          throw new Error(`[${lang}] Page is ${pageWidth}px wide on a ${win.innerWidth}px screen. Too wide: ${wide.join(', ')}`);
+        }
+        // Header buttons are big enough to tap
+        doc.querySelectorAll('.header-actions button').forEach(btn => {
+          if (btn.offsetParent) assert(btn.getBoundingClientRect().height >= 44, `[${lang}] Header button "${btn.textContent.trim()}" is shorter than 44px`);
+        });
+        doc.querySelectorAll('.zoom-btn').forEach(btn => {
+          const r = btn.getBoundingClientRect();
+          assert(r.width >= 44 && r.height >= 44, "Zoom buttons should be at least 44x44px");
+        });
+      }
+    }
+  },
+  {
+    id: "scroll-to-checkout",
+    name: "Phone (375px): choosing a booth scrolls the booking form into view",
+    fn: async () => {
+      const { win, doc } = getApp();
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await new Promise(r => setTimeout(r, 200));
+      win.scrollTo(0, 0);
+      doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new MouseEvent('click'));
+      const panel = doc.querySelector('.sidebar-checkout');
+      await waitFor(() => {
+        const top = panel.getBoundingClientRect().top;
+        return top >= -5 && top < win.innerHeight / 2;
+      }, 3000, "The checkout panel was not scrolled into view after choosing a booth");
+    }
+  },
+  {
+    id: "legend-selected-readable",
+    name: "Legend: 'Selected' label is readable and sits with the other entries",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const item = doc.getElementById('legend-status-selected');
+      assert(item && item.parentElement.id === 'legend-items', "'Selected' should be inside the legend list");
+      assert(item.previousElementSibling && item.previousElementSibling.id === 'legend-status-reserved', "'Selected' should come right after 'Reserved/Sold'");
+      const label = item.querySelector('span');
+      const colour = win.getComputedStyle(label).color;
+      // Find the colour behind the label (first non-transparent background)
+      let el = label, background = 'rgba(0, 0, 0, 0)';
+      while (el && /rgba\(0, 0, 0, 0\)|transparent/.test(background)) {
+        background = win.getComputedStyle(el).backgroundColor;
+        el = el.parentElement;
+      }
+      assert(colour !== background, `'Selected' label colour (${colour}) is the same as its background (${background})`);
+      assert(colour !== 'rgb(255, 255, 255)', "'Selected' label must not be white on the light legend card");
     }
   },
   {

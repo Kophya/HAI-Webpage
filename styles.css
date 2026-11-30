@@ -25,7 +25,7 @@
   --color-primary: #3b82f6;    /* Vibrant Royal Blue */
   --color-primary-hover: #2563eb;
   --color-success: #16a34a;    /* Emerald Green */
-  --color-warning: #ea580c;    /* Vibrant Orange */
+  --color-warning: #c2410c;    /* Dark Orange (readable on white) */
   
   /* Booth Category Colors (Directly matched to PNG colors) */
   --color-booth-general: #ffffff;      /* General: Pure White with slate border */
@@ -67,22 +67,43 @@ body {
   overflow-x: hidden;
 }
 
-/* DEMO banner: always visible in demo mode, cannot be closed */
+/* DEMO banner: always shown in demo mode, cannot be closed. It scrolls away
+   with the page (not sticky) so it never covers pop-up windows on phones. */
 .demo-banner {
   background: #b91c1c;
   color: #ffffff;
-  padding: 8px 16px;
+  padding: 6px 16px;
   font-size: 0.85rem;
   font-weight: 600;
   line-height: 1.4;
   text-align: center;
+  position: static;
+}
+
+.demo-banner-line {
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 10px;
-  position: sticky;
-  top: 0;
-  z-index: 1100; /* stays above the header and pop-up windows */
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.demo-banner-details {
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.demo-banner-details summary {
+  cursor: pointer;
+  text-decoration: underline;
+  display: inline-block;
+  padding: 4px 8px;
+}
+
+.demo-banner-details p {
+  margin: 4px auto 0;
+  max-width: 60ch;
 }
 
 .demo-banner[hidden] {
@@ -98,8 +119,27 @@ body {
   letter-spacing: 0.05em;
 }
 
-.demo-banner-hm {
-  opacity: 0.9;
+/* Header note and admin button colours (readable on white) */
+.scale-note {
+  color: #b91c1c;
+  font-weight: 700;
+  margin-left: 8px;
+}
+
+.btn-admin {
+  background: rgba(59, 130, 246, 0.12);
+  color: #1d4ed8;
+  border: 1px solid rgba(29, 78, 216, 0.5);
+  font-weight: 600;
+}
+
+/* "Look Up / Pay Balance" link: big enough to tap */
+.lookup-link {
+  color: #1d4ed8;
+  text-decoration: none;
+  font-weight: 600;
+  display: inline-block;
+  padding: 12px 6px;
 }
 
 header {
@@ -250,8 +290,10 @@ header {
   transition: var(--transition-smooth);
 }
 
-.legend-item:hover {
-  background: #f1f5f9;
+@media (hover: hover) {
+  .legend-item:hover {
+    background: #f1f5f9;
+  }
 }
 
 .legend-color {
@@ -664,9 +706,12 @@ body.payment-processing .svg-booth {
   transition: var(--transition-smooth);
 }
 
-.demo-pay-btn:hover {
-  background: rgba(234, 88, 12, 0.08);
-  border-color: var(--color-warning);
+/* Only on devices with a mouse: on touch screens a tapped button would stay tinted */
+@media (hover: hover) {
+  .demo-pay-btn:hover {
+    background: rgba(234, 88, 12, 0.08);
+    border-color: var(--color-warning);
+  }
 }
 
 .demo-pay-btn:disabled {
@@ -1129,8 +1174,8 @@ body.payment-processing .svg-booth {
 }
 
 .zoom-btn {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border-radius: 6px;
   border: 2px solid var(--border-color);
   background: #ffffff;
@@ -1408,6 +1453,78 @@ body.payment-processing .svg-booth {
 
 .admin-btn-close:hover {
   background: rgba(255, 255, 255, 0.15);
+}
+
+/* --- PHONES: header, legend and buttons fit a 375px screen --- */
+@media (max-width: 768px) {
+  header {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    gap: 10px;
+  }
+
+  .brand {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand-text {
+    min-width: 0;
+  }
+
+  .brand-text h1 {
+    font-size: 1.15rem;
+  }
+
+  .brand-text p {
+    font-size: 0.75rem;
+  }
+
+  .scale-note {
+    display: block;
+    margin-left: 0;
+  }
+
+  .logo-placeholder {
+    width: 40px;
+    height: 40px;
+    font-size: 1.1rem;
+  }
+
+  .header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .header-actions .btn-secondary {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  /* Compact legend: two columns, less padding */
+  .legend-card {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .legend-items {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+    width: 100%;
+  }
+
+  .legend-item {
+    font-size: 0.8rem;
+    gap: 6px;
+    padding: 2px 4px;
+    min-width: 0;
+  }
+
+  .legend-item span {
+    overflow-wrap: anywhere;
+  }
 }
 
 @media (max-width: 768px) {
