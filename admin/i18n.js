@@ -222,7 +222,25 @@ window.ADMIN_TEXT = {
     backup_error_map: "The map size is missing.",
     backup_error_prereserved: "Pre-reserved booth {booth} is not on the map.",
     backup_error_prereserved_list: "The pre-reserved booths are not a list.",
-    action_settings_restored: "Settings restored from a backup"
+    action_settings_restored: "Settings restored from a backup",
+
+    // --- Receipts ---
+    btn_receipt: "Receipt",
+    btn_receipt_full: "🧾 Receipt (print / PDF)",
+    aria_receipt: "Receipt for booth {booth}",
+    link_back_admin: "← Back to admin",
+    btn_print: "Print / Save as PDF",
+    receipt_page_title: "Receipt",
+    receipt_org_fallback: "Hmong Association, Inc.",
+    receipt_number: "Receipt no.",
+    receipt_issued: "Date issued",
+    receipt_vendor: "Vendor",
+    receipt_size: "Size",
+    receipt_total_paid: "Total paid",
+    receipt_cancelled_note: "This booking was cancelled on {date}.",
+    receipt_demo_note: "Demo receipt: no real money was paid and no booth is really reserved.",
+    receipt_thanks: "Thank you for being a vendor!",
+    receipt_not_found: "No booking was found for this booth."
   },
 
   hm: {
@@ -437,6 +455,24 @@ window.ADMIN_TEXT = {
     backup_error_map: "Tsis muaj qhov loj ntawm daim map.",
     backup_error_prereserved: "Booth {booth} uas ceev tseg lawm tsis nyob ntawm daim map.",
     backup_error_prereserved_list: "Cov booth ceev tseg lawm tsis yog ib daim ntawv teev.",
-    action_settings_restored: "Muab cov settings rov qab los ntawm daim ntawv khaws cia"
+    action_settings_restored: "Muab cov settings rov qab los ntawm daim ntawv khaws cia",
+
+    // --- Receipts ---
+    btn_receipt: "Daim ntawv txais nyiaj",
+    btn_receipt_full: "🧾 Daim ntawv txais nyiaj (luam / PDF)",
+    aria_receipt: "Daim ntawv txais nyiaj rau booth {booth}",
+    link_back_admin: "← Rov qab mus rau chaw tswj xyuas",
+    btn_print: "Luam Ntawv / Khaws PDF",
+    receipt_page_title: "Daim Ntawv Txais Nyiaj",
+    receipt_org_fallback: "Koom Txoos Hmoob, Inc.",
+    receipt_number: "Tus lej daim ntawv",
+    receipt_issued: "Hnub tawm daim ntawv",
+    receipt_vendor: "Tus muag khoom",
+    receipt_size: "Qhov loj",
+    receipt_total_paid: "Tag nrho them lawm",
+    receipt_cancelled_note: "Kev ceev chaw no raug tso tseg rau hnub {date}.",
+    receipt_demo_note: "Daim ntawv txais nyiaj sim (demo): tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
+    receipt_thanks: "Ua tsaug uas koj tuaj muag khoom!",
+    receipt_not_found: "Nrhiav tsis pom kev ceev chaw rau lub booth no."
   }
 };

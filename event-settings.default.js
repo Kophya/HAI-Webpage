@@ -25,6 +25,9 @@ window.HAI_DEFAULT_SETTINGS = {
   // EVENT DETAILS - shown in the "Event Location" section of the page
   // ---------------------------------------------------------------------------
   event: {
+    // Name of the organization running the event. Printed on receipts.
+    organizer: { en: "Hmong Association, Inc. (Arkansas)", hm: "Koom Txoos Hmoob, Inc. (Arkansas)" },
+
     // Name of the event, e.g. { en: "Hmong New Year 2027", hm: "Noj Peb Caug 2027" }.
     // PLACEHOLDER: not decided yet, so it is left empty and not shown.
     name: { en: "", hm: "" },

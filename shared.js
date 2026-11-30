@@ -65,6 +65,12 @@ function displayDay(value) {
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+// --- PAYMENT REFERENCES ---
+// Transaction id without its "demo-card:"-style prefix, for showing to people
+function displayReference(txId) {
+  return String(txId || '').replace(/(^|\/\s*)(demo-paypal:|demo-card:|paypal:|stripe:)/gi, '$1');
+}
+
 // --- SPREADSHEET (CSV) CELLS ---
 // One spreadsheet cell for the CSV file. Text starting with = + - @ (or a tab
 // or line break) could run as a formula in Excel, so it gets a leading ' to

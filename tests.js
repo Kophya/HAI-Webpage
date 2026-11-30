@@ -1291,7 +1291,7 @@ const testCases = [
     id: "no-inline-scripts",
     name: "Security: pages have no inline scripts or inline event handlers (needed for the CSP)",
     fn: async () => {
-      for (const page of ['index.html', 'hmong.html', 'tests.html', 'admin.html']) {
+      for (const page of ['index.html', 'hmong.html', 'tests.html', 'admin.html', 'receipt.html']) {
         const html = await (await fetch(page)).text();
         const parsed = new DOMParser().parseFromString(html, 'text/html');
         parsed.querySelectorAll('script').forEach(script => {
@@ -2024,6 +2024,105 @@ const testCases = [
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Staff must not be able to restore settings");
       assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.auth_error_owner_only, "Staff should be told only owners can restore");
+    }
+  },
+  // ===========================================================================
+  // RECEIPTS (receipt.html, admin/receipt.js)
+  // ===========================================================================
+  {
+    id: "receipt-signed-out",
+    name: "Receipt: people who are not signed in are sent to the admin sign-in",
+    fn: async () => {
+      await new Promise(resolve => {
+        clearSiteStorage();
+        seedBookings(adminTestBookings());
+        let loads = 0;
+        iframe.onload = () => { loads += 1; if (iframe.contentWindow.location.pathname.endsWith('admin.html')) setTimeout(resolve, 300); else if (loads > 3) resolve(); };
+        iframe.src = testUrl('receipt.html?booth=14');
+      });
+      const { win, doc } = getApp();
+      if (win.appReady) await win.appReady;
+      assert(win.location.pathname.endsWith('admin.html'), `Should be sent to admin.html, got ${win.location.pathname}`);
+      assert(new URLSearchParams(win.location.search).get('mode') === 'demo', "Demo mode should be kept when sent to the sign-in");
+      assert(isShown(doc.getElementById('view-signin')), "The sign-in view should be shown");
+    }
+  },
+  {
+    id: "receipt-content",
+    name: "Receipt: organization, receipt number, vendor, booth, each payment, totals and status; bilingual; DEMO mark",
+    fn: async () => {
+      await openAdmin('owner', 'receipt.html?booth=14', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win, doc } = getApp();
+      const text = doc.getElementById('receipt-root').textContent;
+      ['Hmong Association, Inc. (Arkansas)', 'HAI-2026-14-1', "Mai's Embroidery", 'Mai Vang', 'mai@example.com', '(479) 555-0101',
+       '#14', 'Food Vendor', "20' x 30'", 'PayPal (demo)', 'DEMO-MAI00001', '$1,000', '$1,500', '$500', 'Deposit paid'].forEach(part => {
+        assert(text.includes(part), `Receipt should show "${part}"`);
+      });
+      assert(!text.includes('demo-paypal:'), "Transaction ids should be shown without their prefix");
+      assert(doc.querySelectorAll('.receipt-payments tbody tr').length === 1, "One payment row expected");
+      const line = (label) => Array.from(doc.querySelectorAll('.receipt-line')).find(l => l.querySelector('.receipt-line-label').textContent === label);
+      assert(line('Total paid').querySelector('.receipt-line-value').textContent === '$1,000', "Total paid should be $1,000");
+      assert(line('Balance due').querySelector('.receipt-line-value').textContent === '$500', "Balance due should be $500");
+
+      const mark = doc.getElementById('demo-watermark');
+      assert(isShown(mark) && mark.textContent.includes('DEMO – NOT A REAL RECEIPT'), "Demo receipts need the DEMO watermark");
+      assert(!mark.closest('.no-print'), "The watermark must also print");
+      let printed = false;
+      win.print = () => { printed = true; };
+      doc.getElementById('btn-print').dispatchEvent(new MouseEvent('click'));
+      assert(printed, "Print / Save as PDF should open the print window");
+      assert(doc.querySelector('.receipt-toolbar').classList.contains('no-print'), "Buttons should not be printed");
+      const printRules = Array.from(doc.styleSheets).flatMap(sheet => { try { return Array.from(sheet.cssRules); } catch (e) { return []; } })
+        .filter(rule => rule.media && rule.media.mediaText.includes('print')).map(rule => rule.cssText).join(' ');
+      assert(printRules.includes('.no-print') && printRules.includes('body.receipt-page *'), "Print styles should hide the buttons and show the receipt");
+
+      doc.getElementById('btn-language-toggle').dispatchEvent(new MouseEvent('click'));
+      assert(doc.querySelector('.receipt-title').textContent === win.ADMIN_TEXT.hm.receipt_page_title, "Receipt title should switch to Hmong");
+      assert(doc.getElementById('receipt-root').textContent.includes('Koom Txoos Hmoob') && doc.getElementById('receipt-root').textContent.includes('Muag Zaub Mov'),
+        "Organization and booth type should switch to Hmong");
+      assert(doc.getElementById('btn-print').textContent === win.ADMIN_TEXT.hm.btn_print, "Buttons should switch to Hmong");
+    }
+  },
+  {
+    id: "receipt-links-and-cases",
+    name: "Receipt: opened from the bookings table and details panel; cancelled and re-booked booths; plain text only",
+    fn: async () => {
+      await openAdminBookings();
+      let { win, doc } = getApp();
+      const link = doc.querySelector('[data-receipt-for="14"]');
+      assert(link && link.getAttribute('href').startsWith('receipt.html?booth=14'), `Table should link to the receipt, got ${link && link.getAttribute('href')}`);
+      assert(link.getAttribute('href').includes('mode=demo'), "Receipt links keep ?mode=demo");
+      doc.querySelector('[data-open-booking="39"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      assert(doc.getElementById('detail-receipt-link').getAttribute('href').startsWith('receipt.html?booth=39'), "Details panel should link to this booking's receipt");
+
+      // A cancelled booking and a later booking of the same booth each get their own receipt
+      await win.store.addBooking({ boothId: '15', name: 'Second', email: 's@example.com', phone: '1', business: 'Second Vendor',
+        payments: [{ amount: 1500, method: 'cash' }] });
+      await win.adminBookings.reload();
+      setControl(doc, 'filter-status', 'all');
+      const cancelledHref = doc.querySelector('[data-receipt-for="15"]').getAttribute('href');
+      assert(cancelledHref.includes('booking=15'), "A cancelled booking's receipt link should name the booking");
+
+      await waitForReload(() => { iframe.src = cancelledHref; });
+      ({ win, doc } = getApp());
+      let text = doc.getElementById('receipt-root').textContent;
+      assert(text.includes('Her Foods') && text.includes('Cancelled') && text.includes('cancelled on'), "Cancelled receipt should say it was cancelled");
+
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=15'); });
+      ({ win, doc } = getApp());
+      text = doc.getElementById('receipt-root').textContent;
+      assert(text.includes('Second Vendor') && /HAI-\d{4}-15-2/.test(text) && text.includes('Paid in full') && text.includes('Cash (demo)'),
+        "?booth=15 should show the active (second) booking with receipt number ...-15-2");
+
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=39'); });
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('receipt-root').textContent.includes('<img src=x id=xss-test>Farm') && !doc.getElementById('xss-test'),
+        "Names on receipts are plain text, never HTML");
+
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=7'); });
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('receipt-root').textContent === win.ADMIN_TEXT.en.receipt_not_found, "A booth without a booking shows a plain message");
     }
   }
 ];

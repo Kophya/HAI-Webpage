@@ -24,9 +24,10 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
   - `admin/admins.js`: Admins tab (owners only)
   - `admin/bookings.js`: Bookings tab: table with search, filters, sorting and totals (cards on phones); details panel (record cash/check payments, cancel/restore, edit contact and notes, payments and history); add walk-in bookings
   - `admin/export.js`: "Export to Excel (CSV)" of the filtered bookings, payments CSV, and settings backup download/restore (restore: owners only, checked first)
+  - `admin/receipt.js` + `receipt.html`: printable bilingual receipt (`receipt.html?booth=<id>`, signed-in admins only; DEMO watermark in demo mode; "Print / Save as PDF"). Also makes the receipt links on admin.html
   - `admin/admin.css`: admin page styles
 - `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
-- `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
+- `event-settings.default.js`: event settings template (organizer name, event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
 - `store.js`: data layer. All bookings, settings and the history log go through `store` (demo: browser storage with `hai_demo_` keys and sample bookings with payment histories; live: Supabase). Booking rules (payments, balance due, cancel/restore, history entries) are written once there for both modes. Live needs a database migration before admins use it (see `TODO(milestone-4)` in `store.js`)
 - `payments.js`: payment layer. Demo mode shows pretend "PayPal (demo)" / "Card (demo)" buttons; live mode loads the PayPal SDK only when needed. No card fields ever
 - `hmong.html` + `lang-redirect.js`: old Hmong address, now redirects to `index.html?lang=hm` (the language comes from `?lang=hm`, the toggle, or the remembered choice)

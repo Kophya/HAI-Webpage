@@ -52,11 +52,6 @@
     return payment.demo ? app.t('method_demo', { method: name }) : name;
   }
 
-  // Transaction id without its "demo-card:"-style prefix
-  function referenceText(txId) {
-    return String(txId || '').replace(/(^|\/\s*)(demo-paypal:|demo-card:|paypal:|stripe:)/gi, '$1');
-  }
-
   // Date and time, e.g. "Nov 30, 2026, 3:15 PM"
   function dateTimeText(iso) {
     const date = new Date(iso);
@@ -305,7 +300,7 @@
       const row = document.createElement('tr');
       row.appendChild(cell(displayDay(p.date)));
       row.appendChild(cell(methodText(p)));
-      row.appendChild(cell(referenceText(p.txId), null, 'cell-wrap'));
+      row.appendChild(cell(displayReference(p.txId), null, 'cell-wrap'));
       row.appendChild(cell(formatMoney(p.amount), null, 'num'));
       row.appendChild(cell(p.recordedBy || ''));
       body.appendChild(row);
@@ -656,7 +651,6 @@
     typeName: typeName,
     statusText: statusText,
     methodText: methodText,
-    referenceText: referenceText,
     get all() { return bookings; }
   };
 })();
