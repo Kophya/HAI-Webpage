@@ -1,0 +1,37 @@
+# HAI Vendor Booth Reservation Site
+
+Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick a booth on a map, reserve it and pay a deposit or the full fee. Admins manage bookings.
+
+**The people who maintain this after handoff are non-technical volunteers with no AI tools.** Every decision should make their job easier: fewer files to touch, clear error messages, tests that explain themselves, plain-language docs.
+
+## Hard rules
+1. **No build step, no frameworks, no npm.** Plain HTML, CSS and JavaScript that runs by opening the files on any static host. Third-party code goes in `vendor/` at a pinned version, never a CDN.
+2. **Never hardcode event data.** Booths, booth types, prices, dates, venue and contact info come from the settings via the store layer (`store.getSettings()`). `event-settings.default.js` is only the starting template and demo seed.
+3. **English and Hmong together.** Every user-facing string gets both translations in the same change.
+4. **Never collect card data.** No card number, expiry or CVC inputs, ever, even in demo mode. Real payments use hosted checkout (Stripe Checkout / PayPal) confirmed server-side.
+5. **Escape everything you render.** Use `escapeHtml` for any user- or database-supplied text placed into HTML.
+6. **No secrets in the repo.** The Supabase publishable key is fine; service-role keys, payment secret keys and passwords are not.
+7. **Tests pass before every commit:** `python3 run_tests.py`. New features get new tests in `tests.html`.
+8. **`security-guard` reviews every PR** against `docs/SECURITY_CHECKLIST.md` before it is merged.
+
+## Layout
+- `index.html`, `app.js`, `styles.css`: public reservation site
+- `hmong.html`: Hmong entry point
+- `tests.html`: in-browser test suite; `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
+- `docs/`: volunteer and security documentation
+- `.claude/agents/`: the development agent team
+
+## Modes
+- `demo`: browser storage, fake login and payments, DEMO banner. Safe to show anyone.
+- `live`: Supabase database and auth, real payments. Only after the Milestone 4 security work.
+
+## The agent team
+| Agent | Use it for |
+|---|---|
+| `site-builder` | Building features on the public site and admin pages |
+| `security-guard` | Security review of every change; writing security tests |
+| `qa-tester` | Writing and running tests, screenshot checks |
+| `ux-reviewer` | Usability, accessibility, mobile and bilingual review |
+| `handoff-writer` | Plain-language volunteer documentation |
+
+Roadmap: foundation + demo -> admin suite (login, bookings, export, receipts, charts, map editor, prices and booth types) -> volunteer tooling and CI -> go-live security and real payments -> handoff.
