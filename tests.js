@@ -264,6 +264,7 @@ async function mapEditorSteps() {
   rect('39').dispatchEvent(new win.PointerEvent('pointerdown', at(0, 0)));
   win.dispatchEvent(new win.PointerEvent('pointermove', at(37, 23)));
   win.dispatchEvent(new win.PointerEvent('pointerup', at(37, 23)));
+  assert(doc.activeElement === rect('39'), "Pressing a booth gives it the keyboard, so the arrow keys then move it (as the owner guide says)");
   const moved = draftBooth('39');
   assert(moved.x > 66 && moved.x % 2 === 0 && moved.y % 2 === 0, `Dragging moves the booth and snaps to the grid of 2: ${moved.x},${moved.y}`);
   assert(doc.getElementById('map-status').textContent.includes('unpublished'), "The page says there are unpublished changes");
@@ -275,8 +276,9 @@ async function mapEditorSteps() {
 
   // Arrow keys and number inputs
   const x = draftBooth('39').x;
-  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+  // Keys go to whatever has the keyboard, like a real key press
+  doc.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  doc.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
   assert(draftBooth('39').x === x + 2 && draftBooth('39').y === moved.y + 10, "Arrow keys move by 2 (Shift: 10)");
   setInput('booth-w', '30');
   assert(draftBooth('39').w === 30, "Width can be typed in");

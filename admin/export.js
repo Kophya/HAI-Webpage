@@ -236,7 +236,10 @@
     addSummaryLine(list, 'backup_summary_booths', String(settings.booths.length));
     addSummaryLine(list, 'backup_summary_exported', displayDateTime(exportedAt, app.lang) || app.t('backup_summary_unknown'));
     app.showChecks('backup-warnings', [], store.settingsWarnings(settings), { restore: true });
-    document.getElementById('backup-preview').hidden = false;
+    const preview = document.getElementById('backup-preview');
+    preview.hidden = false;
+    // The preview can open below the visible part of the page: bring it into view
+    if (preview.scrollIntoView) preview.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function hidePreview() {

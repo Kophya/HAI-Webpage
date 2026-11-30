@@ -508,6 +508,13 @@
     if (what.booth) selectedId = what.booth; else selectLandmark(what.landmark);
     if (what.booth) selectedLandmark = null;
     render();
+    // preventDefault above stops the browser from giving the booth keyboard
+    // focus, so do it here: clicking a booth and then pressing the arrow keys
+    // moves it (as the owner guide says)
+    if (what.booth) {
+      const rect = document.querySelector(`#map-editor-canvas [data-booth-id="${CSS.escape(what.booth)}"]`);
+      if (rect) rect.focus({ preventScroll: true });
+    }
   }
 
   function onDragMove(event) {
