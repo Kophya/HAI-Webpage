@@ -554,6 +554,7 @@ window.ADMIN_TEXT = {
     btn_restore_backup: "Restore this backup",
     // --- Export buttons and settings restore preview ---
     btn_export_shown: "Export what's shown ({count} bookings) (CSV)",
+    btn_export_shown_one: "Export what's shown (1 booking) (CSV)",
     btn_export_all: "Export all bookings (CSV)",
     export_all_done: "Exported all {count} bookings, cancelled ones included (search and filters not used).",
     btn_choose_backup: "Choose backup file…",
@@ -1116,6 +1117,7 @@ window.ADMIN_TEXT = {
     btn_restore_backup: "Muab daim ntawv khaws cia no rov siv",
     // --- Export buttons and settings restore preview ---
     btn_export_shown: "Rub tawm cov uas qhia ({count} kev ceev chaw) (CSV)",
+    btn_export_shown_one: "Rub tawm cov uas qhia (1 kev ceev chaw) (CSV)",
     btn_export_all: "Rub tawm tag nrho kev ceev chaw (CSV)",
     export_all_done: "Rub tawm tag nrho {count} kev ceev chaw lawm, suav nrog cov tso tseg lawm (tsis siv kev nrhiav thiab kev xaiv).",
     btn_choose_backup: "Xaiv daim ntawv khaws cia…",

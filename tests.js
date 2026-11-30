@@ -4159,7 +4159,7 @@ const testCases = [
       const { win, doc } = getApp();
       const files = catchDownloads(win);
       setControl(doc, 'filter-status', 'deposit');
-      assert(doc.getElementById('btn-export-csv').textContent === "Export what's shown (1 bookings) (CSV)", `The button says how many: ${doc.getElementById('btn-export-csv').textContent}`);
+      assert(doc.getElementById('btn-export-csv').textContent === "Export what's shown (1 booking) (CSV)", `The button says how many: ${doc.getElementById('btn-export-csv').textContent}`);
       assert(doc.getElementById('btn-export-all').textContent === 'Export all bookings (CSV)' && doc.getElementById('btn-export-payments').textContent === 'Export all payments (CSV)',
         "The other buttons say 'all'");
       doc.getElementById('btn-export-all').dispatchEvent(new MouseEvent('click'));
