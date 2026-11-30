@@ -212,6 +212,24 @@ function spyOnDatabaseCalls(win) {
   return calls;
 }
 
+// Answer the page's questions (confirmDialog in shared.js) without showing
+// them. `answer` is true (yes), false (no) or a function given the question
+// that returns true/false (or throws to fail the test). Returns the list of
+// questions asked.
+function answerDialogs(win, answer) {
+  const asked = [];
+  win.confirmDialog = (question) => {
+    asked.push(question);
+    return Promise.resolve(typeof answer === 'function' ? answer(question) : answer);
+  };
+  return asked;
+}
+
+// Let the page finish what it does after a question was answered
+function settle() {
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
 // Wait until a condition becomes true (checked every 50 ms)
 async function waitFor(check, timeoutMs, message) {
   const start = Date.now();
@@ -236,7 +254,7 @@ async function mapEditorSteps() {
   const draftBooth = (id) => win.adminMapEditor.draft.booths.find(b => b.id === id);
   const savedBefore = JSON.stringify((await win.store.getSettings()).booths);
   const setInput = (id, value) => { const el = doc.getElementById(id); el.value = value; el.dispatchEvent(new Event('change')); };
-  win.confirm = () => true;
+  answerDialogs(win, true);
 
   // Choose booth 39 and drag it (pointer events, like a finger or mouse)
   rect('39').dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -284,6 +302,7 @@ async function mapEditorSteps() {
   setInput('booth-id', '58');
   assert(isShown(doc.getElementById('booth-id-error')) && doc.getElementById('booth-id-error').textContent.includes('already exists'), "Duplicate booth numbers are refused");
   canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  await settle();
   assert(!draftBooth('59'), "The Delete key removes the chosen booth (after asking)");
 
   // Booked booth 14: can move, can't change type or be deleted
@@ -330,6 +349,7 @@ async function mapEditorSteps() {
   assert(doc.getElementById('map-message').textContent === win.ADMIN_TEXT.en.store_error_bookings_conflict && doc.getElementById('map-checks').textContent.includes('#21'),
     `Publishing must be refused, naming booth #21: ${doc.getElementById('map-checks').textContent}`);
   doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+  await settle();
   assert(draftBooth('21') && !win.adminMapEditor.isDirty(), "Discard changes goes back to the published map");
 }
 
@@ -1618,8 +1638,8 @@ const testCases = [
       try { await win.auth.addAdmin({ email: 'new.helper@example.com', name: '', role: 'staff' }); } catch (err) { error = err; }
       assert(error && error.code === 'duplicate_admin', "The same email cannot be added twice");
 
-      // Remove the new admin with the button (confirm dialog answered yes)
-      win.confirm = () => true;
+      // Remove the new admin with the button (question answered yes)
+      answerDialogs(win, true);
       doc.querySelector('[data-remove-admin="new.helper@example.com"]').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => doc.querySelectorAll('#admins-table-body tr').length === 2, 2000, "Removed admin should disappear from the list");
 
@@ -2435,7 +2455,7 @@ const testCases = [
       assert(doc.querySelector('#types-legend-preview [data-legend-type="Food"]').textContent.includes('$1,200 / $1,600'), "The legend preview shows the new price");
 
       // Retire: blocked while booths use the type, allowed otherwise
-      win.confirm = () => true;
+      answerDialogs(win, true);
       doc.querySelector('#types-table-body tr[data-type-key="Food"] [data-type-action="retire"]').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => isShown(doc.getElementById('types-message')), 2000, "Retiring a used type shows a message");
       assert(/can't be retired: booths .*#14/.test(doc.getElementById('types-message').textContent), `The message names the booths: ${doc.getElementById('types-message').textContent}`);
@@ -2668,8 +2688,9 @@ const testCases = [
         win.adminMapEditor.selectBooth('39');
         doc.getElementById('map-editor-canvas').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
         assert(win.adminMapEditor.isDirty() && leaving(), "Unpublished changes: the browser asks before leaving");
-        win.confirm = () => true;
+        answerDialogs(win, true);
         doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+        await settle();
         assert(!leaving(), "After Discard changes: leaving is not stopped");
         await openAdmin('staff', 'admin.html?as=staff#map');
         ({ win } = getApp());
@@ -2775,7 +2796,7 @@ const testCases = [
       try {
         await openAdmin('owner', 'admin.html#map');
         let { win, doc } = getApp();
-        win.confirm = () => true;
+        answerDialogs(win, true);
         await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
 
         // 1. A new booth type (Booth types & prices tab)
@@ -2975,7 +2996,7 @@ const testCases = [
         if (expectMessage) await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       };
       assert(isShown(doc.getElementById('backup-restore')), "Owners should see the restore option");
-      win.confirm = () => { throw new Error('Must not ask before the file is checked'); };
+      answerDialogs(win, () => { throw new Error('Must not ask before the file is checked'); });
       await choose(JSON.stringify(broken));
       assert(doc.querySelectorAll('#backup-problems li').length >= 3, "The problems should be listed");
       assert(doc.getElementById('backup-problems').textContent.includes('listed twice'), "Problems should be in plain words");
@@ -2987,12 +3008,12 @@ const testCases = [
       const changed = JSON.parse(JSON.stringify(backup));
       changed.settings.boothTypes.Food.fullPrice = 1600;
       let asked = '';
-      win.confirm = (question) => { asked = question; return false; };
+      answerDialogs(win, (question) => { asked = question.title; return false; });
       await choose(JSON.stringify(changed), false);
       await waitFor(() => asked !== '', 2000, "Restoring a good backup should ask first");
       assert(asked.includes(backup.exportedAt.slice(0, 4)), "The question should name the backup's date");
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Answering No must not change the settings");
-      win.confirm = () => true;
+      answerDialogs(win, true);
       await choose(JSON.stringify(changed));
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1600, "The backup should replace the settings");
       assert((await win.store.listHistory()).some(e => e.action === 'settings_restored' && e.user === 'owner@example.com'), "Restoring should be logged in the history");
@@ -3006,7 +3027,7 @@ const testCases = [
       const { win, doc } = getApp();
       assert(isShown(doc.getElementById('btn-backup-download')), "Staff can download a backup");
       assert(!isShown(doc.getElementById('backup-restore')), "Staff must not see the restore option");
-      win.confirm = () => true;
+      answerDialogs(win, true);
       const backup = win.adminExport.buildBackup(await win.store.getSettings());
       backup.settings.boothTypes.Food.fullPrice = 9999;
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
@@ -3082,7 +3103,7 @@ const testCases = [
       b.settings.booths[0].style = 'x';
       b.settings.event.venue.extra = 'x';
       assert(problemsOf(b).length === 0, `Unknown extra fields alone are not a problem, got ${problemsOf(b).join(', ')}`);
-      win.confirm = () => true;
+      answerDialogs(win, true);
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
       const saved = await win.store.getSettings();
       assert(saved.evil === undefined && saved.boothTypes.Food.onclick === undefined && saved.booths[0].style === undefined && saved.event.venue.extra === undefined,
@@ -3102,7 +3123,7 @@ const testCases = [
       b.settings.booths.find(booth => booth.id === '39').type = 'Food';          // 39 has an active booking
       b.settings.booths.find(booth => booth.id === '15').id = '15b';             // 15 has a cancelled booking: renumbered
       b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '15');
-      win.confirm = () => { throw new Error('Must not ask: the backup is refused first'); };
+      answerDialogs(win, () => { throw new Error('Must not ask: the backup is refused first'); });
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
       const message = doc.getElementById('backup-message').textContent;
       const list = doc.getElementById('backup-problems').textContent;
@@ -3114,7 +3135,7 @@ const testCases = [
       const moved = win.adminExport.buildBackup(await win.store.getSettings());
       moved.settings.booths.find(booth => booth.id === '14').x += 4;
       let asked = false;
-      win.confirm = () => { asked = true; return true; };
+      answerDialogs(win, () => { asked = true; return true; });
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(moved)], 'b.json'));
       assert(asked && (await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
         "A backup that keeps every booked booth is restored after asking");
@@ -3172,7 +3193,7 @@ const testCases = [
       assert(!(await refusal(s)), "Retyping a booth with only a cancelled booking and moving booked booths is allowed");
 
       // The booth types page counts cancelled bookings too
-      win.confirm = () => { throw new Error('Must not ask: retiring is blocked first'); };
+      answerDialogs(win, () => { throw new Error('Must not ask: retiring is blocked first'); });
       await win.adminBoothTypes.retireType('Crafts');
       assert(doc.getElementById('types-message').textContent.includes('#old1') && doc.getElementById('types-message').textContent.includes("can't be retired"),
         `Retiring Crafts is blocked by the cancelled booking: ${doc.getElementById('types-message').textContent}`);
@@ -3469,7 +3490,7 @@ const testCases = [
       await win.auth.signOut();
       await win.auth.signIn('staff@example.com', 'demo');
       assert(win.adminApp.user.role === 'owner', "(test setup) the page still thinks an owner is signed in");
-      win.confirm = () => true;
+      answerDialogs(win, true);
       const backup = win.adminExport.buildBackup(await win.store.getSettings());
       backup.settings.boothTypes.Food.fullPrice = 9999;
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
@@ -3861,7 +3882,7 @@ const testCases = [
         input.dispatchEvent(new Event('change'));
         await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       };
-      win.confirm = () => true;
+      answerDialogs(win, true);
       await choose(JSON.stringify(raw));
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1700, "The plain settings file should be restored");
       await choose(JSON.stringify({ hello: 1 }));
@@ -4021,6 +4042,105 @@ const testCases = [
         const r = btn.getBoundingClientRect();
         assert(r.width >= 44 && r.height >= 44, "Zoom buttons should stay at least 44x44px");
       });
+    }
+  },
+  // ===========================================================================
+  // QUESTIONS BEFORE AN ACTION (confirmDialog in shared.js)
+  // ===========================================================================
+  {
+    id: "no-browser-dialogs",
+    name: "No page uses the browser's confirm() or alert() boxes (they can't be translated); confirmDialog is used instead",
+    fn: async () => {
+      const files = ['app.js', 'payments.js', 'shared.js', 'store.js', 'map-draw.js', 'admin/admin.js', 'admin/admins.js', 'admin/auth.js',
+        'admin/bookings.js', 'admin/booth-types.js', 'admin/charts.js', 'admin/event-details.js', 'admin/export.js', 'admin/map-editor.js', 'admin/receipt.js'];
+      for (const file of files) {
+        const code = (await (await fetch(file)).text()).split('\n')
+          .filter(line => !/^\s*(\/\/|\/?\*)/.test(line)) // leave out comments
+          .join('\n');
+        const found = code.match(/(?<![\w.])(?:window\.)?(?:confirm|alert)\s*\(/g);
+        assert(!found, `${file} still uses ${found && found.join(', ')}: use confirmDialog() from shared.js`);
+      }
+    }
+  },
+  {
+    id: "confirm-dialog-admin",
+    name: "Admin questions: an in-page dialog names the action (\"Delete booth 39\"), starts on Cancel for risky actions, Escape or Cancel keeps everything, focus goes back to the button; in Hmong too",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        const { win, doc } = getApp();
+        win.confirm = win.alert = () => { throw new Error('The browser box must not be used'); };
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        const inDraft = (id) => win.adminMapEditor.draft.booths.some(b => b.id === id);
+        const deleteButton = doc.getElementById('btn-delete-booth');
+
+        // Ask, then answer with Escape (the browser sends "cancel")
+        win.adminMapEditor.selectBooth('39');
+        deleteButton.focus();
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        let dialog = doc.getElementById('confirm-dialog');
+        assert(dialog && dialog.open && dialog.matches(':modal'), "A modal dialog opens (the page behind can't be used)");
+        assert(doc.getElementById('confirm-dialog-title').textContent === 'Delete booth 39 from the draft map?', `Title: ${doc.getElementById('confirm-dialog-title').textContent}`);
+        assert(doc.getElementById('confirm-dialog-confirm').textContent === 'Delete booth 39', "The button names the action, not OK");
+        assert(doc.getElementById('confirm-dialog-cancel').textContent === 'Cancel', "There is a Cancel button");
+        assert(doc.activeElement === doc.getElementById('confirm-dialog-cancel'), "For a risky action the keyboard starts on Cancel");
+        assert(dialog.getAttribute('aria-labelledby') === 'confirm-dialog-title', "Screen readers read the title");
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        await settle();
+        assert(!doc.getElementById('confirm-dialog') && inDraft('39'), "Escape closes the dialog and keeps the booth");
+        assert(doc.activeElement === deleteButton, "The keyboard goes back to the Delete button");
+
+        // Cancel button, then the action button
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        doc.getElementById('confirm-dialog-cancel').dispatchEvent(new MouseEvent('click'));
+        await settle();
+        assert(inDraft('39'), "Cancel keeps the booth");
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        doc.getElementById('confirm-dialog-confirm').dispatchEvent(new MouseEvent('click'));
+        await settle();
+        assert(!inDraft('39') && !doc.getElementById('confirm-dialog'), "The action button deletes the booth");
+
+        // Hmong
+        win.adminApp.setLanguage('hm');
+        win.adminMapEditor.selectBooth('38');
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        assert(doc.getElementById('confirm-dialog-confirm').textContent === 'Tshem booth 38' && doc.getElementById('confirm-dialog-cancel').textContent === win.ADMIN_TEXT.hm.btn_cancel,
+          `The dialog is in Hmong: ${doc.getElementById('confirm-dialog').textContent}`);
+        dialog = doc.getElementById('confirm-dialog');
+        dialog.dispatchEvent(new MouseEvent('click', { bubbles: true })); // the dark area around the box
+        await settle();
+        assert(inDraft('38') && !doc.getElementById('confirm-dialog'), "A click outside the box is Cancel");
+        win.adminApp.setLanguage('en');
+        win.adminMapEditor.resetDraft();
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "confirm-dialog-public",
+    name: "Public page questions: Reset Map and missing form fields use the in-page dialog (no browser boxes) with named buttons",
+    fn: async () => {
+      const { win, doc } = getApp();
+      win.confirm = win.alert = () => { throw new Error('The browser box must not be used'); };
+      doc.getElementById('btn-reset-cache').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('confirm-dialog').open, "Reset Map asks in the page");
+      assert(doc.getElementById('confirm-dialog-confirm').textContent === win.TRANSLATIONS.en.title_reset, "The button says what it does");
+      doc.getElementById('confirm-dialog-cancel').dispatchEvent(new MouseEvent('click'));
+      await settle();
+      assert(!doc.getElementById('confirm-dialog'), "Cancel closes it");
+
+      // Paying with empty fields lists them
+      doc.querySelector('rect.svg-booth[data-booth-id="39"]').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('confirm-dialog'), 2000, "Missing fields should be shown in the dialog");
+      const text = doc.getElementById('confirm-dialog').textContent;
+      assert(text.includes(win.TRANSLATIONS.en.alert_correct_fields) && text.includes('Contact Full Name') && text.includes('Email Address'), `The missing fields are listed: ${text}`);
+      assert(!doc.getElementById('confirm-dialog-cancel') && doc.getElementById('confirm-dialog-confirm').textContent === 'Back to the form', "One button that says where it goes");
+      doc.getElementById('confirm-dialog-confirm').dispatchEvent(new MouseEvent('click'));
+      await settle();
+      assert(!doc.getElementById('confirm-dialog') && !win.checkoutInProgress, "Nothing is paid");
     }
   }
 ];

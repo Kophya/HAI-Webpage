@@ -139,6 +139,8 @@ const TRANSLATIONS = {
     receipt_label_amount_paid: "Amount Paid",
     btn_print_receipt: "🖨 Print / Save PDF",
     btn_close: "Close",
+    btn_cancel: "Cancel",
+    btn_fix_fields: "Back to the form",
     
     // Lookup Modal
     lookup_title: "Look Up Reservation",
@@ -282,6 +284,8 @@ const TRANSLATIONS = {
     receipt_label_amount_paid: "Tus Nyiaj Them Lawm",
     btn_print_receipt: "🖨 Luam Ntawv / Khaws PDF",
     btn_close: "Kaw",
+    btn_cancel: "Tso tseg",
+    btn_fix_fields: "Rov qab mus rau daim ntawv",
     
     // Lookup Modal
     lookup_title: "Nrhiav Kev Ceev Chaw",
@@ -761,7 +765,13 @@ async function loadReservations() {
 // Reset button: forget bookings kept in this browser (demo bookings, or the
 // live-mode offline copy) and reload them
 elements.btnResetCache.addEventListener('click', async () => {
-  if (confirm(t('confirm_reset_demo'))) {
+  const yes = await confirmDialog({
+    title: t('confirm_reset_demo'),
+    confirmText: t('title_reset'),
+    cancelText: t('btn_cancel'),
+    danger: true
+  });
+  if (yes) {
     await store.resetLocalBookings();
     selectedBooth = null;
     updateCheckoutPanel();
@@ -1234,7 +1244,12 @@ function renderCheckoutPayment(price, description) {
     validate: () => {
       const validation = validateForm();
       if (!validation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
+        confirmDialog({
+          title: t('alert_correct_fields'),
+          message: validation.errors.map(error => `- ${error}`).join('\n'),
+          confirmText: t('btn_fix_fields'),
+          cancelText: null
+        });
       }
       return validation.valid;
     },

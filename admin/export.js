@@ -199,7 +199,13 @@
       app.showMessage('backup-message', 'backup_breaks_bookings');
       return showProblems(broken);
     }
-    if (!window.confirm(restoreQuestion(backup))) return;
+    const yes = await confirmDialog({
+      title: restoreQuestion(backup),
+      confirmText: app.t('btn_restore_backup'),
+      cancelText: app.t('btn_cancel'),
+      danger: true
+    });
+    if (!yes) return;
     await saveRestored(backup, file.name);
   }
 

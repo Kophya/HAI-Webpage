@@ -350,7 +350,14 @@
     app.hideMessage('types-message');
     const blocker = await retireBlocker(key);
     if (blocker) return app.showMessage('types-message', blocker.key, Object.assign({ type: name }, blocker.values));
-    if (!window.confirm(app.t('confirm_retire_type', { type: name }))) return;
+    const yes = await confirmDialog({
+      title: app.t('confirm_retire_type', { type: name }),
+      message: app.t('confirm_retire_type_detail'),
+      confirmText: app.t('btn_retire_named', { type: name }),
+      cancelText: app.t('btn_cancel'),
+      danger: true
+    });
+    if (!yes) return;
     try {
       await app.saveSettingsPart('types', settings => { delete settings.boothTypes[key]; });
       if (editingKey === key) closeForm();

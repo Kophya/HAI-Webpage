@@ -228,11 +228,19 @@
     selectBooth(booth.id);
   }
 
-  function deleteBooth() {
+  async function deleteBooth() {
     const booth = findBooth(selectedId);
     if (!booth) return;
     if (hasAnyBooking(booth.id)) return app.showMessage('map-message', 'map_error_booked_delete', { booth: booth.id });
-    if (!window.confirm(app.t('confirm_delete_booth', { booth: booth.label || booth.id }))) return;
+    const name = booth.label || booth.id;
+    const yes = await confirmDialog({
+      title: app.t('confirm_delete_booth', { booth: name }),
+      message: app.t('confirm_draft_detail'),
+      confirmText: app.t('btn_delete_booth_named', { booth: name }),
+      cancelText: app.t('btn_cancel'),
+      danger: true
+    });
+    if (!yes || !findBooth(booth.id)) return;
     change(d => {
       d.booths = d.booths.filter(b => b.id !== booth.id);
       d.prereservedIds = d.prereservedIds.filter(id => id !== booth.id);
@@ -459,11 +467,20 @@
     selectLandmark(draft.landmarks.length - 1);
   }
 
-  function deleteLandmark() {
-    const mark = draft.landmarks[selectedLandmark];
+  async function deleteLandmark() {
+    const index = selectedLandmark;
+    const mark = draft.landmarks[index];
     if (!mark) return;
-    if (!window.confirm(app.t('confirm_delete_landmark', { landmark: landmarkName(mark, selectedLandmark) }))) return;
-    change(d => d.landmarks.splice(selectedLandmark, 1));
+    const name = landmarkName(mark, index);
+    const yes = await confirmDialog({
+      title: app.t('confirm_delete_landmark', { landmark: name }),
+      message: app.t('confirm_draft_detail'),
+      confirmText: app.t('btn_delete_landmark_named', { landmark: name }),
+      cancelText: app.t('btn_cancel'),
+      danger: true
+    });
+    if (!yes || draft.landmarks[index] !== mark) return;
+    change(d => d.landmarks.splice(index, 1));
     selectedLandmark = null;
     render();
   }
@@ -744,7 +761,15 @@
     const checks = currentChecks();
     showMapChecks(checks.problems, checks.warnings);
     if (checks.problems.length) return app.showMessage('map-message', 'map_error_publish_problems');
-    if (checks.warnings.length && !window.confirm(app.t('confirm_publish_warnings'))) return;
+    if (checks.warnings.length) {
+      const yes = await confirmDialog({
+        title: app.t('confirm_publish_warnings_title'),
+        message: app.t('confirm_publish_warnings'),
+        confirmText: app.t('btn_publish_anyway'),
+        cancelText: app.t('btn_publish_not_yet')
+      });
+      if (!yes) return;
+    }
     await app.whileSaving('btn-map-publish', savePublished);
   }
 
@@ -772,8 +797,17 @@
     event.returnValue = '';
   }
 
-  function discard() {
-    if (isDirty() && !window.confirm(app.t('confirm_discard'))) return;
+  async function discard() {
+    if (isDirty()) {
+      const yes = await confirmDialog({
+        title: app.t('confirm_discard'),
+        message: app.t('confirm_discard_detail'),
+        confirmText: app.t('btn_discard'),
+        cancelText: app.t('btn_keep_changes'),
+        danger: true
+      });
+      if (!yes) return;
+    }
     loadFromSettings();
     render();
     app.showMessage('map-message', 'map_discarded', null, 'success');

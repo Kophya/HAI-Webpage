@@ -1391,3 +1391,77 @@ body.payment-processing .svg-booth {
   display: inline-block;
   padding: 12px 8px;
 }
+
+/* --- ASKING BEFORE AN ACTION (confirmDialog in shared.js) ---
+   One small box in the middle of the screen; the page behind it is dimmed
+   and cannot be used until a button is pressed. Used on every page. */
+.confirm-dialog {
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  border: 2px solid var(--border-color);
+  border-radius: var(--border-radius-lg);
+  padding: 20px;
+  background: #ffffff;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.35);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.confirm-dialog-title {
+  font-size: 1.1rem;
+  margin: 0 0 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-message {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-line; /* keep line breaks in lists of problems */
+  overflow-wrap: anywhere;
+  margin: 0 0 16px 0;
+}
+
+.confirm-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.confirm-dialog-buttons button {
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--border-radius-md);
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-cancel {
+  background: #ffffff;
+  color: var(--text-secondary);
+  border: 2px solid var(--border-color);
+}
+
+.confirm-dialog-confirm {
+  background: #1d4ed8;
+  color: #ffffff;
+  border: 2px solid #1d4ed8;
+}
+
+.confirm-dialog-confirm.confirm-dialog-danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.confirm-dialog-buttons button:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+}

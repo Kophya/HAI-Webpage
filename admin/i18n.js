@@ -488,7 +488,7 @@ window.ADMIN_TEXT = {
     confirm_delete_booth: "Delete booth {booth} from the draft map?",
     confirm_delete_landmark: "Delete landmark \"{landmark}\" from the draft map?",
     confirm_discard: "Throw away all unpublished changes to the map?",
-    confirm_publish_warnings: "There are warnings (listed under the buttons). Publish anyway?",
+    confirm_publish_warnings: "The warnings are listed under the buttons. You can still publish.",
     map_error_booked_delete: "Booth {booth} has bookings (active or cancelled), so it can't be deleted.",
     map_error_booked_type: "Booth {booth} has an active booking, so its type can't change.",
     map_error_rename_booked: "Booth {booth} has bookings, so its number can't change.",
@@ -542,6 +542,21 @@ window.ADMIN_TEXT = {
     error_https: "The link must start with https://",
     error_email: "Enter a valid email address, e.g. vendors@example.org.",
     error_start_needed: "Enter the first day too.",
+    // --- Questions asked before an action (confirmDialog in shared.js) ---
+    confirm_remove_admin_detail: "They can no longer sign in to the admin page.",
+    btn_remove_admin_named: "Remove {email}",
+    confirm_retire_type_detail: "It is removed from the settings and the legend. Bookings keep their price.",
+    btn_retire_named: "Retire \"{type}\"",
+    confirm_draft_detail: "This changes the draft only. Nothing changes on the website until you press Publish.",
+    btn_delete_booth_named: "Delete booth {booth}",
+    btn_delete_landmark_named: "Delete landmark {landmark}",
+    confirm_publish_warnings_title: "Publish the map with warnings?",
+    btn_publish_anyway: "Publish anyway",
+    btn_publish_not_yet: "Don't publish yet",
+    confirm_discard_detail: "The map goes back to what the website shows now. This can't be undone.",
+    btn_keep_changes: "Keep my changes",
+    // --- Settings restore ---
+    btn_restore_backup: "Restore this backup",
   },
 
   hm: {
@@ -1022,7 +1037,7 @@ window.ADMIN_TEXT = {
     confirm_delete_booth: "Tshem booth {booth} ntawm daim qauv map?",
     confirm_delete_landmark: "Tshem chaw cim \"{landmark}\" ntawm daim qauv map?",
     confirm_discard: "Muab tag nrho kev hloov daim map uas tseem tsis tau tshaj tawm pov tseg?",
-    confirm_publish_warnings: "Muaj cov lus ceeb toom (teev hauv qab cov khawm). Tshaj tawm li cas los xij?",
+    confirm_publish_warnings: "Cov lus ceeb toom teev hauv qab cov khawm. Koj tseem tshaj tawm tau.",
     map_error_booked_delete: "Booth {booth} muaj kev ceev chaw (tseem siv lossis muab tshem lawm), yog li tshem tsis tau.",
     map_error_booked_type: "Booth {booth} muaj kev ceev chaw, yog li hloov tsis tau nws hom.",
     map_error_rename_booked: "Booth {booth} muaj kev ceev chaw, yog li hloov tsis tau nws tus lej.",
@@ -1076,5 +1091,20 @@ window.ADMIN_TEXT = {
     error_https: "Qhov txuas yuav tsum pib nrog https://",
     error_email: "Sau email kom raug, piv txwv vendors@example.org.",
     error_start_needed: "Sau hnub pib thiab.",
+    // --- Questions asked before an action (confirmDialog in shared.js) ---
+    confirm_remove_admin_detail: "Lawv yuav nkag tsis tau rau nplooj ntawv admin lawm.",
+    btn_remove_admin_named: "Tshem {email} tawm",
+    confirm_retire_type_detail: "Nws yuav raug tshem tawm ntawm cov settings thiab cov xim piav qhia. Cov kev ceev chaw tseem khaws lawv tus nqi.",
+    btn_retire_named: "Muab \"{type}\" tso tseg",
+    confirm_draft_detail: "Qhov no tsuas hloov daim qauv xwb. Lub vev xaib tsis hloov mus txog thaum koj nias Tshaj Tawm.",
+    btn_delete_booth_named: "Tshem booth {booth}",
+    btn_delete_landmark_named: "Tshem chaw cim {landmark}",
+    confirm_publish_warnings_title: "Tshaj tawm daim map txawm muaj lus ceeb toom?",
+    btn_publish_anyway: "Tshaj tawm li cas los xij",
+    btn_publish_not_yet: "Tseem tsis tau tshaj tawm",
+    confirm_discard_detail: "Daim map yuav rov qab zoo li lub vev xaib qhia tam sim no. Qhov no rov kho tsis tau.",
+    btn_keep_changes: "Khaws kuv cov kev hloov",
+    // --- Settings restore ---
+    btn_restore_backup: "Muab daim ntawv khaws cia no rov siv",
   }
 };
