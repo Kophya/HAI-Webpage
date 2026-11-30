@@ -112,6 +112,12 @@
     return bookings.filter(b => b.id === keepVisibleId || (matchesSearch(b, query) && matchesFilters(b))).sort(compareBookings);
   }
 
+  // Every booking, cancelled ones too, in table order (for "Export all
+  // bookings"; the search and filters are not used)
+  function allRows() {
+    return bookings.slice().sort(compareBookings);
+  }
+
   // The search and filters in words, for the export message, e.g.
   // 'Deposit paid, Food Vendor, search "Mai"'
   function filterText() {
@@ -215,6 +221,8 @@
     foot.appendChild(totalsRow(rows));
     document.getElementById('bookings-empty').hidden = rows.length > 0;
     renderSortIndicators();
+    // The export button says how many bookings it exports (the rows shown)
+    app.setText(document.getElementById('btn-export-csv'), 'btn_export_shown', { count: rows.length });
   }
 
   // Booth type filter: "All booth types" plus each type in the settings
@@ -816,6 +824,7 @@
   // Tools for export.js, receipt links and the tests
   window.adminBookings = {
     filteredRows: filteredRows,
+    allRows: allRows,
     filterText: filterText,
     reload: reload,
     openDetail: openDetail,

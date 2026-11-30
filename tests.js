@@ -2963,7 +2963,7 @@ const testCases = [
   },
   {
     id: "admin-settings-backup",
-    name: "Admin backup: download settings JSON; owners restore after checks and a question; logged in history",
+    name: "Admin backup: download settings JSON; owners restore after checks and a preview with Restore / Cancel; logged in history",
     fn: async () => {
       await openAdmin('owner', 'admin.html#event');
       const { win, doc } = getApp();
@@ -3004,18 +3004,22 @@ const testCases = [
       assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_error_not_json, "A non-JSON file should be refused");
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Settings must not change after a refused file");
 
-      // A good backup with a new price: asked first, then saved and logged
+      // A good backup with a new price: shown first, nothing changes until "Restore this backup"
+      answerDialogs(win, () => { throw new Error('No extra question: the Restore button is the question'); });
       const changed = JSON.parse(JSON.stringify(backup));
       changed.settings.boothTypes.Food.fullPrice = 1600;
-      let asked = '';
-      answerDialogs(win, (question) => { asked = question.title; return false; });
       await choose(JSON.stringify(changed), false);
-      await waitFor(() => asked !== '', 2000, "Restoring a good backup should ask first");
-      assert(asked.includes(backup.exportedAt.slice(0, 4)), "The question should name the backup's date");
-      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Answering No must not change the settings");
-      answerDialogs(win, true);
-      await choose(JSON.stringify(changed));
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "Choosing a good file shows what is in it");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Choosing a file must not change the settings");
+      doc.getElementById('btn-backup-cancel').dispatchEvent(new MouseEvent('click'));
+      assert(!isShown(doc.getElementById('backup-preview')), "Cancel hides the preview");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Cancel must not change the settings");
+      await choose(JSON.stringify(changed), false);
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "The preview is shown again");
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_restored, 3000, `Restoring should succeed: ${doc.getElementById('backup-message').textContent}`);
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1600, "The backup should replace the settings");
+      assert(!isShown(doc.getElementById('backup-preview')), "The preview closes after restoring");
       assert((await win.store.listHistory()).some(e => e.action === 'settings_restored' && e.user === 'owner@example.com'), "Restoring should be logged in the history");
     }
   },
@@ -3134,11 +3138,9 @@ const testCases = [
       // Moving booked booths is fine: asked, then restored
       const moved = win.adminExport.buildBackup(await win.store.getSettings());
       moved.settings.booths.find(booth => booth.id === '14').x += 4;
-      let asked = false;
-      answerDialogs(win, () => { asked = true; return true; });
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(moved)], 'b.json'));
-      assert(asked && (await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
-        "A backup that keeps every booked booth is restored after asking");
+      assert((await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
+        "A backup that keeps every booked booth can be restored");
     }
   },
   {
@@ -3807,13 +3809,13 @@ const testCases = [
       doc.getElementById('btn-export-csv').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => isShown(doc.getElementById('bookings-message')), 2000, "Export should show a message");
       const text = doc.getElementById('bookings-message').textContent;
-      assert(text.includes('1') && text.includes('Deposit paid'), `The message should say 1 booking and the filter: ${text}`);
+      assert(text === 'Exported the 1 bookings shown in the table (filter: Deposit paid).', `The message should say 1 booking shown and the filter: ${text}`);
       setControl(doc, 'filter-status', 'all');
       setControl(doc, 'bookings-search', 'Foods');
       doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => doc.getElementById('bookings-message').textContent !== text, 2000, "Payments export should show a message");
       const payText = doc.getElementById('bookings-message').textContent;
-      assert(payText.includes('1') && payText.includes('Foods') && payText.includes('All'), `The message should say the payments, the search and the filter: ${payText}`);
+      assert(payText === 'Exported all 3 payments of all 4 bookings (search and filters not used).', `The message should say all payments were exported: ${payText}`);
       win.adminApp.setLanguage('hm');
       assert(doc.getElementById('bookings-message').textContent !== payText, "The message switches to Hmong");
     }
@@ -3873,17 +3875,20 @@ const testCases = [
       const raw = JSON.parse(JSON.stringify(await win.store.getSettings()));
       raw.boothTypes.Food.fullPrice = 1700;
       assert(win.adminExport.validateBackup(raw).length === 0, "A plain settings object should pass the checks");
-      const choose = async (text) => {
+      const choose = async (text, expectMessage = true) => {
         doc.getElementById('backup-message').hidden = true;
         const input = doc.getElementById('backup-file');
         const transfer = new win.DataTransfer();
         transfer.items.add(new win.File([text], 'settings.json', { type: 'application/json' }));
         input.files = transfer.files;
         input.dispatchEvent(new Event('change'));
-        await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
+        if (expectMessage) await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       };
-      answerDialogs(win, true);
-      await choose(JSON.stringify(raw));
+      await choose(JSON.stringify(raw), false); // a good file shows the preview, not a message
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "A plain settings file is shown in the preview");
+      assert(doc.getElementById('backup-summary').textContent.includes('not known'), "A plain settings file has no export date");
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1700, "The plain settings file should be restored");
       await choose(JSON.stringify({ hello: 1 }));
       assert(doc.getElementById('backup-message').textContent === 'This file is not a settings backup from this site.', `Unexpected message: ${doc.getElementById('backup-message').textContent}`);
@@ -4141,6 +4146,79 @@ const testCases = [
       doc.getElementById('confirm-dialog-confirm').dispatchEvent(new MouseEvent('click'));
       await settle();
       assert(!doc.getElementById('confirm-dialog') && !win.checkoutInProgress, "Nothing is paid");
+    }
+  },
+  // ===========================================================================
+  // EXPORT AND SETTINGS RESTORE: say what they do, ask before changing
+  // ===========================================================================
+  {
+    id: "admin-export-all",
+    name: "Admin export: 'Export what's shown (N bookings)' follows the filters; 'Export all bookings' and 'Export all payments' ignore them (cancelled included) and say so",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const files = catchDownloads(win);
+      setControl(doc, 'filter-status', 'deposit');
+      assert(doc.getElementById('btn-export-csv').textContent === "Export what's shown (1 bookings) (CSV)", `The button says how many: ${doc.getElementById('btn-export-csv').textContent}`);
+      assert(doc.getElementById('btn-export-all').textContent === 'Export all bookings (CSV)' && doc.getElementById('btn-export-payments').textContent === 'Export all payments (CSV)',
+        "The other buttons say 'all'");
+      doc.getElementById('btn-export-all').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "Export all bookings did not offer a file");
+      assert(/^hai-bookings-all-\d{4}-\d{2}-\d{2}\.csv$/.test(files[0].name), `Unexpected file name ${files[0].name}`);
+      const lines = files[0].text.slice(1).split('\r\n').filter(Boolean);
+      assert(lines.length === 5 && lines.some(l => l.startsWith('"15",') && l.includes('"Cancelled"')), `All 4 bookings, the cancelled one too, got ${lines.length - 1}`);
+      assert(doc.getElementById('bookings-message').textContent === 'Exported all 4 bookings, cancelled ones included (search and filters not used).',
+        `The message says all were exported: ${doc.getElementById('bookings-message').textContent}`);
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 2, 2000, "Export payments did not offer a file");
+      assert(files[1].text.slice(1).split('\r\n').filter(Boolean).length === 4, "All 3 payments are exported, whatever the filter");
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('btn-export-csv').textContent === win.ADMIN_TEXT.hm.btn_export_shown.replace('{count}', '1'), "The button switches to Hmong with its number");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  {
+    id: "admin-backup-preview",
+    name: "Settings restore: 'Choose backup file…' (no browser file text) only shows what is in the file; nothing changes until 'Restore this backup'; Cancel forgets it",
+    fn: async () => {
+      iframe.style.width = "375px";
+      try {
+        await openAdmin('owner', 'admin.html#event');
+        const { win, doc } = getApp();
+        answerDialogs(win, true); // the old flow restored at once after a yes
+        const input = doc.getElementById('backup-file');
+        const button = doc.getElementById('backup-file-button');
+        assert(isShown(button) && button.textContent === 'Choose backup file…' && input.labels[0] === button, "A translated button labels the file input");
+        const box = input.getBoundingClientRect();
+        assert(box.width <= 1 && box.height <= 1, "The browser's own file box is hidden");
+        assert(button.getBoundingClientRect().height >= 44, "The button is easy to tap");
+
+        const backup = win.adminExport.buildBackup(await win.store.getSettings());
+        backup.settings.event.name.en = 'HAI New Year 2027';
+        backup.settings.boothTypes.Food.fullPrice = 1600;
+        const transfer = new win.DataTransfer();
+        transfer.items.add(new win.File([JSON.stringify(backup)], 'my-backup.json', { type: 'application/json' }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change'));
+        await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "Choosing a file shows what is in it");
+        const summary = doc.getElementById('backup-summary').textContent;
+        const types = Object.keys(backup.settings.boothTypes).length;
+        assert(summary.includes('my-backup.json') && summary.includes('HAI New Year 2027') && summary.includes(`Booth types${types}`) && summary.includes('Booths on the map59') &&
+               summary.includes(win.displayDateTime(backup.exportedAt, 'en')), `The file name, event name, counts and export date are shown: ${summary}`);
+        assert(isShown(doc.getElementById('btn-backup-restore')) && doc.getElementById('btn-backup-restore').textContent === 'Restore this backup' && isShown(doc.getElementById('btn-backup-cancel')),
+          "Restore this backup and Cancel buttons");
+        assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Choosing a file must not change the settings");
+        win.adminApp.setLanguage('hm');
+        assert(button.textContent === win.ADMIN_TEXT.hm.btn_choose_backup && doc.getElementById('backup-summary').textContent.includes(win.ADMIN_TEXT.hm.backup_summary_booths),
+          "The button and the preview switch to Hmong");
+        win.adminApp.setLanguage('en');
+        doc.getElementById('btn-backup-cancel').dispatchEvent(new MouseEvent('click'));
+        assert(!isShown(doc.getElementById('backup-preview')) && doc.activeElement === input, "Cancel hides the preview and puts the keyboard back on the choose button");
+        await win.adminExport.restoreChosen();
+        assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "After Cancel nothing can be restored");
+      } finally {
+        iframe.style.width = "100%";
+      }
     }
   }
 ];

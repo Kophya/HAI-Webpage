@@ -1,14 +1,19 @@
 /*
    EXPORT - spreadsheets (CSV) and settings backups
    ================================================
-   - "Export to Excel (CSV)": the bookings shown in the table right now
-     (after search and filters), one row per booking.
-   - "Export payments (CSV)": one row per payment of those bookings.
+   - "Export what's shown (N bookings) (CSV)": the bookings shown in the
+     table right now (after search and filters), one row per booking.
+   - "Export all bookings (CSV)": every booking, cancelled ones too; the
+     search and filters are not used.
+   - "Export all payments (CSV)": one row per payment of every booking;
+     the search and filters are not used.
    - "Download settings backup": the event settings as a JSON file.
-   - "Restore settings backup" (owners only): load such a file again, after
-     checking it and asking first. A backup that would break existing
+   - "Choose backup file…" (owners only): the file is checked and what is
+     in it is shown (event name, booth types, booths, export date and any
+     warnings). Nothing changes until "Restore this backup" is pressed
+     ("Cancel" forgets the file). A backup that would break existing
      bookings (booked booths removed or renumbered, ...) is refused with
-     the list. Logged in the history.
+     the list. Restoring is logged in the history.
 
    CSV files open cleanly in Excel: they start with a "BOM" mark so Excel
    reads letters like "ê" correctly, every cell goes through csvCell() (which
@@ -86,19 +91,26 @@
   }
 
   // After a download, say what was exported, e.g.
-  // "Exported 3 bookings (filter: Deposit paid)."
+  // "Exported the 3 bookings shown in the table (filter: Deposit paid)."
   function exportBookings() {
     const rows = adminBookings.filteredRows();
     downloadFile(buildBookingsCsv(rows), `hai-bookings-${isoDay()}.csv`, 'text/csv;charset=utf-8');
     app.showMessage('bookings-message', 'export_done', { count: rows.length, filter: adminBookings.filterText() }, 'success');
   }
 
+  // Every booking, cancelled ones too (search and filters not used)
+  function exportAllBookings() {
+    const rows = adminBookings.allRows();
+    downloadFile(buildBookingsCsv(rows), `hai-bookings-all-${isoDay()}.csv`, 'text/csv;charset=utf-8');
+    app.showMessage('bookings-message', 'export_all_done', { count: rows.length }, 'success');
+  }
+
+  // Every payment of every booking (search and filters not used)
   function exportPayments() {
-    const rows = adminBookings.filteredRows();
+    const rows = adminBookings.allRows();
     const payments = rows.reduce((sum, b) => sum + b.payments.length, 0);
     downloadFile(buildPaymentsCsv(rows), `hai-payments-${isoDay()}.csv`, 'text/csv;charset=utf-8');
-    app.showMessage('bookings-message', 'export_payments_done',
-      { payments: payments, count: rows.length, filter: adminBookings.filterText() }, 'success');
+    app.showMessage('bookings-message', 'export_payments_done', { payments: payments, count: rows.length }, 'success');
   }
 
   // ===========================================================================
@@ -144,12 +156,6 @@
     return problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
   }
 
-  // The question asked before restoring
-  function restoreQuestion(data) {
-    const date = data.exportedAt ? isoDay(data.exportedAt) : '';
-    return date ? app.t('confirm_restore_settings', { date: date }) : app.t('confirm_restore_plain');
-  }
-
   // Show the problems as a list (plain text, in the active language)
   function showProblems(problems) {
     const list = document.getElementById('backup-problems');
@@ -173,11 +179,17 @@
     }
   }
 
-  // Read the chosen file, check it (also against the bookings), ask, then
-  // replace the settings
-  async function restoreBackup(file) {
+  // ===========================================================================
+  // RESTORE: choose a file, look at what is in it, then restore or cancel
+  // ===========================================================================
+  let chosen = null; // { backup, fileName } checked, waiting for "Restore this backup"
+
+  // Read the chosen file and check it (also against the bookings). A good
+  // file is shown in the preview; nothing is saved yet.
+  async function chooseBackup(file) {
     app.hideMessage('backup-message');
     showProblems([]);
+    hidePreview();
     if (!(await isOwnerNow())) return app.showMessage('backup-message', 'auth_error_owner_only');
     if (!file) return;
     if (file.size > MAX_BACKUP_BYTES) return app.showMessage('backup-message', 'backup_error_too_big');
@@ -199,14 +211,66 @@
       app.showMessage('backup-message', 'backup_breaks_bookings');
       return showProblems(broken);
     }
-    const yes = await confirmDialog({
-      title: restoreQuestion(backup),
-      confirmText: app.t('btn_restore_backup'),
-      cancelText: app.t('btn_cancel'),
-      danger: true
-    });
-    if (!yes) return;
-    await saveRestored(backup, file.name);
+    chosen = { backup: backup, fileName: String(file.name || '').slice(0, 100) };
+    renderPreview();
+  }
+
+  // One line of the preview: a label (translated) and a value (plain text)
+  function addSummaryLine(list, key, value) {
+    const label = makeEl('dt');
+    app.setText(label, key);
+    list.appendChild(label);
+    list.appendChild(makeEl('dd', null, value));
+  }
+
+  // Show what is in the chosen file, with its warnings, and the buttons
+  function renderPreview() {
+    if (!chosen) return hidePreview();
+    const settings = store.checkSettings(chosen.backup.settings).settings;
+    const exportedAt = chosen.backup.exportedAt;
+    const list = document.getElementById('backup-summary');
+    list.innerHTML = '';
+    addSummaryLine(list, 'backup_summary_file', chosen.fileName);
+    addSummaryLine(list, 'backup_summary_event', pickLanguage(settings.event.name, app.lang) || '—');
+    addSummaryLine(list, 'backup_summary_types', String(Object.keys(settings.boothTypes).length));
+    addSummaryLine(list, 'backup_summary_booths', String(settings.booths.length));
+    addSummaryLine(list, 'backup_summary_exported', displayDateTime(exportedAt, app.lang) || app.t('backup_summary_unknown'));
+    app.showChecks('backup-warnings', [], store.settingsWarnings(settings), { restore: true });
+    document.getElementById('backup-preview').hidden = false;
+  }
+
+  function hidePreview() {
+    chosen = null;
+    document.getElementById('backup-preview').hidden = true;
+    document.getElementById('backup-summary').innerHTML = '';
+  }
+
+  // "Restore this backup": check again (who is signed in, the bookings may
+  // have changed since the file was chosen), then replace the settings
+  async function restoreChosen() {
+    if (!chosen) return;
+    const { backup, fileName } = chosen;
+    app.hideMessage('backup-message');
+    showProblems([]);
+    if (!(await isOwnerNow())) {
+      hidePreview();
+      return app.showMessage('backup-message', 'auth_error_owner_only');
+    }
+    const broken = await bookingProblems(backup);
+    hidePreview();
+    if (broken.length) {
+      app.showMessage('backup-message', 'backup_breaks_bookings');
+      return showProblems(broken);
+    }
+    await saveRestored(backup, fileName);
+  }
+
+  // "Cancel": forget the chosen file
+  function cancelRestore() {
+    hidePreview();
+    app.hideMessage('backup-message');
+    showProblems([]);
+    document.getElementById('backup-file').focus(); // the keyboard part of "Choose backup file…"
   }
 
   async function saveRestored(data, fileName) {
@@ -232,13 +296,23 @@
     document.getElementById('btn-export-csv').addEventListener('click', exportBookings);
     document.getElementById('btn-export-payments').addEventListener('click', exportPayments);
     document.getElementById('btn-backup-download').addEventListener('click', downloadBackup);
+    document.getElementById('btn-export-all').addEventListener('click', exportAllBookings);
     const input = document.getElementById('backup-file');
     input.addEventListener('change', async () => {
-      await restoreBackup(input.files[0]);
+      await chooseBackup(input.files[0]);
       input.value = ''; // so the same file can be chosen again
     });
+    document.getElementById('btn-backup-restore').addEventListener('click', () => app.whileSaving('btn-backup-restore', restoreChosen));
+    document.getElementById('btn-backup-cancel').addEventListener('click', cancelRestore);
     document.getElementById('backup-restore').hidden = user.role !== 'owner';
   });
+  app.onLanguage(() => { if (chosen) renderPreview(); });
+
+  // For the tests: choose a file and press "Restore this backup" at once
+  async function restoreBackup(file) {
+    await chooseBackup(file);
+    if (chosen) await restoreChosen();
+  }
 
   // Tools for the tests
   window.adminExport = {
@@ -246,6 +320,8 @@
     buildPaymentsCsv: buildPaymentsCsv,
     buildBackup: buildBackup,
     validateBackup: validateBackup,
+    chooseBackup: chooseBackup,
+    restoreChosen: restoreChosen,
     restoreBackup: restoreBackup
   };
 })();

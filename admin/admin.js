@@ -158,6 +158,7 @@
   // in a box: problems are { code, values } from store.checkSettings,
   // warnings come from store.settingsWarnings. Options (optional):
   //   publish  true on the map tab: the titles say "publish", not "save"
+  //   restore  true for a backup file: the warnings say "restore"
   //   onBooth  fn(boothId): booth numbers in warnings become buttons that
   //            call it (the map editor selects that booth)
   function showChecks(boxId, problems, warnings, options) {
@@ -167,7 +168,8 @@
     box.innerHTML = '';
     addCheckList(box, opts.publish ? 'errors_title_map' : 'errors_title', 'problem-list',
       (problems || []).map(p => ({ key: `backup_error_${p.code}`, values: p.values })), null);
-    addCheckList(box, opts.publish ? 'warnings_title_map' : 'warnings_title', 'warning-list',
+    const warningsTitle = opts.publish ? 'warnings_title_map' : opts.restore ? 'warnings_title_restore' : 'warnings_title';
+    addCheckList(box, warningsTitle, 'warning-list',
       (warnings || []).map(w => ({ key: `warning_${w.code}`, values: w.values })), opts.onBooth || null);
     box.hidden = !box.children.length;
   }

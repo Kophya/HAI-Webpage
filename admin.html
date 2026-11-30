@@ -104,8 +104,9 @@
             <h2 data-i18n="tab_bookings">Bookings</h2>
             <div class="button-row" id="bookings-actions">
               <button class="btn-primary-admin" id="btn-add-walkin" type="button" data-i18n="btn_add_walkin">+ Add walk-in booking</button>
-              <button class="btn-secondary" id="btn-export-csv" type="button" data-i18n="btn_export_csv">Export to Excel (CSV)</button>
-              <button class="btn-secondary" id="btn-export-payments" type="button" data-i18n="btn_export_payments">Export payments (CSV)</button>
+              <button class="btn-secondary" id="btn-export-csv" type="button">Export what's shown (CSV)</button>
+              <button class="btn-secondary" id="btn-export-all" type="button" data-i18n="btn_export_all">Export all bookings (CSV)</button>
+              <button class="btn-secondary" id="btn-export-payments" type="button" data-i18n="btn_export_payments">Export all payments (CSV)</button>
             </div>
           </div>
           <p class="muted" data-i18n="receipts_hint">Receipts are opened from a booking.</p>
@@ -574,10 +575,24 @@
           </div>
           <div class="detail-block" id="backup-restore" hidden>
             <h3 data-i18n="backup_restore_title">Restore settings backup (owners only)</h3>
-            <p class="muted" data-i18n="backup_restore_intro">Choose a backup file. It is checked first, and you are asked before the current settings are replaced.</p>
-            <div class="field">
-              <label for="backup-file" data-i18n="label_backup_file">Backup file (.json)</label>
-              <input id="backup-file" type="file" accept=".json,application/json">
+            <p class="muted" data-i18n="backup_restore_intro">Choose a backup file. You see what is in it first; nothing changes until you press "Restore this backup".</p>
+            <!-- The browser's own file box is hidden (its "Browse…" text can't be
+                 translated); the label below is the button people see. The input
+                 itself still gets keyboard focus and is read by screen readers. -->
+            <div class="file-choose">
+              <input id="backup-file" class="file-input-hidden" type="file" accept=".json,application/json">
+              <label for="backup-file" class="btn-secondary file-button" id="backup-file-button" data-i18n="btn_choose_backup">Choose backup file…</label>
+            </div>
+            <!-- What is in the chosen file (filled in by export.js) -->
+            <div class="backup-preview" id="backup-preview" hidden>
+              <h4 data-i18n="backup_preview_title">This backup contains</h4>
+              <dl class="detail-summary" id="backup-summary"></dl>
+              <div class="checks-box" id="backup-warnings" hidden></div>
+              <p class="note-box note-strong" data-i18n="backup_preview_note">Restoring replaces the booth types, prices, booth map and event details on the live website.</p>
+              <div class="button-row">
+                <button class="btn-primary-admin" id="btn-backup-restore" type="button" data-i18n="btn_restore_backup">Restore this backup</button>
+                <button class="btn-secondary" id="btn-backup-cancel" type="button" data-i18n="btn_cancel">Cancel</button>
+              </div>
             </div>
           </div>
           <p class="form-message" id="backup-message" role="alert" hidden></p>
