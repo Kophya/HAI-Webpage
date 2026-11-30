@@ -25,6 +25,8 @@ function deepCopy(obj) {
 let selectedBooth = null;       // Currently selected booth object
 let selectedPaymentMode = 'deposit'; // 'deposit' or 'full'
 let localReservations = {};     // Map of booked booths (booth id -> booking)
+let checkoutInProgress = null;  // Snapshot of the booking being paid for (see startCheckoutPayment)
+let balanceInProgress = false;  // True while a balance payment is processing
 let currentZoom = 1.0;          // Floor plan zoom level (1.0 = 100%)
 
 let currentLang = 'en';         // Active language: 'en' or 'hm'
@@ -197,7 +199,7 @@ const TRANSLATIONS = {
     error_email_format: "Email Address (must be a valid email format, e.g. name@example.com)",
     lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes.",
     lookup_processing_balance: "Processing balance payment...",
-    alert_booth_taken: "Sorry, this booth was just reserved by someone else. Please choose another booth.",
+    alert_booth_taken: "Sorry, booth #{booth} was just reserved by someone else, so your booking was not saved. Please choose another booth.",
     alert_booking_failed: "Sorry, your reservation could not be saved. Please try again."
 },
   hm: {
@@ -360,7 +362,7 @@ const TRANSLATIONS = {
     error_email_format: "Email Address (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
     lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab.",
     lookup_processing_balance: "Tab tom them nqe tshuav...",
-    alert_booth_taken: "Thov txim, lub booth no nyuam qhuav muaj lwm tus ceev lawm. Thov xaiv lwm lub booth.",
+    alert_booth_taken: "Thov txim, booth #{booth} nyuam qhuav muaj lwm tus ceev lawm, koj qhov kev ceev chaw tsis tau khaws tseg. Thov xaiv lwm lub booth.",
     alert_booking_failed: "Sorry, your reservation could not be saved. Please try again." // TODO(hmong): needs translation
 }
 };
@@ -833,8 +835,9 @@ async function loadReservations() {
   bookings.forEach(b => { byBooth[b.boothId] = b; });
   localReservations = byBooth;
 
-  // If currently selected booth was booked by someone else in the background, deselect it silently
-  if (selectedBooth && localReservations[selectedBooth.id]) {
+  // If currently selected booth was booked by someone else in the background,
+  // deselect it (but never in the middle of paying for it)
+  if (selectedBooth && localReservations[selectedBooth.id] && !checkoutInProgress) {
     selectedBooth = null;
     updateCheckoutPanel();
   }
@@ -1199,6 +1202,9 @@ function hideTooltip() {
 
 // --- SELECTION CONTROL ---
 function handleBoothSelect(booth) {
+  // While a payment is processing, the booth being paid for must not change
+  if (checkoutInProgress) return;
+  hideCheckoutMessage();
   selectedBooth = booth;
   // Reset payment option to deposit
   selectedPaymentMode = 'deposit';
@@ -1253,8 +1259,9 @@ function updateCheckoutPanel() {
   const currentPrice = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
   const description = `Registration for Booth #${dispId} (${catMeta.name.en})`;
 
-  // Draw the payment buttons (demo buttons, or PayPal in live mode)
-  renderCheckoutPayment(currentPrice, description);
+  // Draw the payment buttons (demo buttons, or PayPal in live mode).
+  // Not while a payment is processing: redrawing would allow a second payment.
+  if (!checkoutInProgress) renderCheckoutPayment(currentPrice, description);
 }
 
 function updatePaymentOptionsUI() {
@@ -1285,6 +1292,7 @@ function setupEventListeners() {
 
   // Payment Type button toggling
   elements.btnPayDeposit.addEventListener('click', () => {
+    if (checkoutInProgress) return;
     if (selectedPaymentMode !== 'deposit') {
       selectedPaymentMode = 'deposit';
       updatePaymentOptionsUI();
@@ -1293,6 +1301,7 @@ function setupEventListeners() {
   });
 
   elements.btnPayFull.addEventListener('click', () => {
+    if (checkoutInProgress) return;
     if (selectedPaymentMode !== 'full') {
       selectedPaymentMode = 'full';
       updatePaymentOptionsUI();
@@ -1588,8 +1597,63 @@ function renderCheckoutPayment(price, description) {
       }
       return validation.valid;
     },
-    onPaid: (transactionId) => completeBooking(transactionId)
+    onStart: startCheckoutPayment,
+    onPaid: (transactionId, checkout) => completeBooking(transactionId, checkout),
+    onCancel: () => endCheckoutPayment()
   });
+}
+
+// Called when a payment begins: remember exactly what is being bought (booth,
+// payment mode, amount, contact details) and lock the booth selection, so
+// clicking another booth or the background refresh cannot change it.
+// Returns false (and shows a message) if the booth is no longer free.
+function startCheckoutPayment() {
+  if (!selectedBooth) return false;
+  if (localReservations[selectedBooth.id] || isPrereserved(selectedBooth.id)) {
+    showBoothTakenMessage(selectedBooth.id);
+    return false;
+  }
+  const type = getBoothType(selectedBooth.type);
+  const payMode = selectedPaymentMode;
+  checkoutInProgress = {
+    booth: selectedBooth,
+    type: type,
+    payMode: payMode,
+    amount: payMode === 'deposit' ? type.depositPrice : type.fullPrice,
+    contact: {
+      name: elements.inputName.value.trim(),
+      email: elements.inputEmail.value.trim(),
+      phone: elements.inputPhone.value.trim(),
+      business: elements.inputBusiness.value.trim()
+    }
+  };
+  document.body.classList.add('payment-processing');
+  return checkoutInProgress;
+}
+
+// Unlock the booth selection after a payment finished or was abandoned
+function endCheckoutPayment() {
+  checkoutInProgress = null;
+  document.body.classList.remove('payment-processing');
+}
+
+// --- CHECKOUT MESSAGES ---
+// A message box at the top of the checkout panel (read out by screen readers)
+function showCheckoutMessage(text) {
+  const box = document.getElementById('checkout-message');
+  if (!box) return;
+  box.textContent = text;
+  box.hidden = false;
+}
+
+function hideCheckoutMessage() {
+  const box = document.getElementById('checkout-message');
+  if (box) box.hidden = true;
+}
+
+// "Booth #X was just reserved by someone else" in the active language
+function showBoothTakenMessage(boothId) {
+  showCheckoutMessage(t('alert_booth_taken').replace('{booth}', boothLabel(boothId)));
 }
 
 // Draw the payment buttons for paying a remaining balance (lookup window)
@@ -1599,7 +1663,13 @@ function renderBalancePayment(booking, balanceDue) {
     description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`,
     translate: t,
     idSuffix: '-balance',
-    onPaid: (transactionId) => completeBalancePayment(booking, balanceDue, transactionId)
+    // The booking and amount are fixed when the buttons are drawn
+    onStart: () => {
+      balanceInProgress = true;
+      return { booking: Object.assign({}, booking), balanceDue: balanceDue };
+    },
+    onPaid: (transactionId, paid) => completeBalancePayment(paid.booking, paid.balanceDue, transactionId),
+    onCancel: () => { balanceInProgress = false; }
   });
 }
 
@@ -1626,21 +1696,29 @@ function setTranslatedText(el, key) {
 
 // --- BOOKING COMPLETION & RECEIPT GENERATOR ---
 // Saves the booking through the store, then shows the receipt.
-async function completeBooking(transactionId) {
-  const catMeta = getBoothType(selectedBooth.type);
-  const pricePaid = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
-  const payModeLabel = selectedPaymentMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
+// `checkout` is the snapshot taken when the payment started, so the booking
+// is always for the booth and amount that were actually paid.
+async function completeBooking(transactionId, checkout) {
+  if (!checkout) {
+    console.error("Payment finished without checkout details; nothing saved.", transactionId);
+    showCheckoutMessage(t('alert_booking_failed'));
+    endCheckoutPayment();
+    return;
+  }
+  const booth = checkout.booth;
+  const catMeta = checkout.type;
+  const payModeLabel = checkout.payMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
 
   // Create booking object
   const booking = {
-    boothId: selectedBooth.id,
+    boothId: booth.id,
     boothCategory: catMeta.name.en, // saved in English so records stay consistent
     boothDimensions: catMeta.size,
-    name: elements.inputName.value.trim(),
-    email: elements.inputEmail.value.trim(),
-    phone: elements.inputPhone.value.trim(),
-    business: elements.inputBusiness.value.trim(),
-    pricePaid: `$${pricePaid}`,
+    name: checkout.contact.name,
+    email: checkout.contact.email,
+    phone: checkout.contact.phone,
+    business: checkout.contact.business,
+    pricePaid: `$${checkout.amount}`,
     payMode: payModeLabel,
     transactionId: transactionId
   };
@@ -1651,12 +1729,18 @@ async function completeBooking(transactionId) {
     saved = await store.addBooking(booking);
   } catch (err) {
     console.error("Could not save the booking:", err);
-    alert(err.code === 'booth_taken' ? t('alert_booth_taken') : t('alert_booking_failed'));
+    endCheckoutPayment();
     selectedBooth = null;
     updateCheckoutPanel();
+    if (err.code === 'booth_taken') {
+      showBoothTakenMessage(booth.id);
+    } else {
+      showCheckoutMessage(t('alert_booking_failed'));
+    }
     await loadReservations();
     return;
   }
+  endCheckoutPayment();
   localReservations[saved.boothId] = saved;
   renderMap();
 
@@ -1666,11 +1750,11 @@ async function completeBooking(transactionId) {
   elements.recEmail.textContent = booking.email;
   elements.recPhone.textContent = booking.phone;
   
-  elements.recBoothId.textContent = `#${boothLabel(selectedBooth.id)}`;
+  elements.recBoothId.textContent = `#${boothLabel(booth.id)}`;
 
   // Booth type and payment mode are re-translated when the language changes
-  elements.recBoothCategory.setAttribute('data-type-key', selectedBooth.type);
-  elements.recBoothCategory.textContent = boothTypeName(selectedBooth.type);
+  elements.recBoothCategory.setAttribute('data-type-key', booth.type);
+  elements.recBoothCategory.textContent = boothTypeName(booth.type);
   elements.recBoothDimensions.textContent = booking.boothDimensions;
   setTranslatedText(elements.recPayMode, payModeKey(booking.payMode));
   elements.recPaymentMethod.setAttribute('data-txid-method', booking.transactionId);
@@ -1813,6 +1897,7 @@ function exportCSV() {
 
 // --- RESERVATION LOOKUP & BALANCE PAYMENT FLOW ---
 async function performLookup(email, transactionId, name, phone) {
+  if (balanceInProgress) return; // wait for the running balance payment
   const loading = document.getElementById('lookup-loading');
   const errorAlert = document.getElementById('lookup-error');
   const resultsDiv = document.getElementById('lookup-results');
@@ -1920,11 +2005,9 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
     if (textEl) textEl.textContent = t('lookup_processing_balance');
   }
 
-  // Calculate new total price paid values
-  const catMeta = getBoothType(typeKeyForBooking(booking.boothId, booking.boothCategory));
-  const fullPrice = catMeta ? catMeta.fullPrice : 0;
-  
-  const updatedPricePaid = `$${fullPrice}`;
+  // New total = amount paid before + the balance just paid
+  const paidBefore = parseFloat((booking.pricePaid || '').replace(/[^0-9.]/g, '')) || 0;
+  const updatedPricePaid = `$${paidBefore + balanceDue}`;
   const updatedPayMode = "Full Registration Fee";
   const updatedTxId = `${booking.transactionId} / ${balanceTxId}`;
 
@@ -1938,10 +2021,16 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
     localReservations[booking.boothId] = Object.assign({}, booking, updated);
   } catch (err) {
     console.error("Could not save the balance payment:", err);
+    balanceInProgress = false;
     if (loading) loading.style.display = 'none';
-    alert(t('alert_booking_failed'));
+    const errorAlert = document.getElementById('lookup-error');
+    if (errorAlert) {
+      errorAlert.textContent = t('alert_booking_failed');
+      errorAlert.style.display = 'block';
+    }
     return;
   }
+  balanceInProgress = false;
 
   // Redraw map with updated status
   renderMap();
@@ -1976,6 +2065,11 @@ window.renderLegend = renderLegend;
 window.renderEventInfo = renderEventInfo;
 window.setLanguage = setLanguage;
 window.displayLookupResults = displayLookupResults;
+Object.defineProperty(window, 'checkoutInProgress', {
+  get: () => checkoutInProgress,
+  configurable: true,
+  enumerable: true
+});
 window.elements = elements;
 window.validateForm = validateForm;
 window.loadReservations = loadReservations;

@@ -108,6 +108,10 @@
 
       button.addEventListener('click', () => {
         if (options.validate && !options.validate()) return;
+        // Remember exactly what is being paid for (booth, amount...) now,
+        // so a later click elsewhere cannot change it mid-payment.
+        const context = options.onStart ? options.onStart() : null;
+        if (context === false) return;
 
         // Show "Processing..." and block double clicks while we "pay"
         const allButtons = buttonRow.querySelectorAll('button');
@@ -117,7 +121,7 @@
         setTimeout(() => {
           allButtons.forEach(b => { b.disabled = false; });
           button.textContent = textFor(options, key);
-          options.onPaid(makeDemoTxId(method));
+          options.onPaid(makeDemoTxId(method), context);
         }, DEMO_DELAY_MS);
       });
       buttonRow.appendChild(button);
@@ -152,6 +156,7 @@
   }
 
   function renderPayPal(container, options, renderId) {
+    let context = null; // what is being paid for, captured when PayPal opens
     loadPayPalSdk().then(paypal => {
       if (container.getAttribute('data-render-id') !== String(renderId)) return; // redrawn meanwhile
 
@@ -160,6 +165,8 @@
         // Check the form before the PayPal window opens
         onClick: function (data, actions) {
           if (options.validate && !options.validate()) return actions.reject();
+          context = options.onStart ? options.onStart() : null;
+          if (context === false) return actions.reject();
           return actions.resolve();
         },
         createOrder: function (data, actions) {
@@ -172,15 +179,17 @@
         },
         onApprove: function (data, actions) {
           return actions.order.capture().then(function (details) {
-            options.onPaid('paypal:' + details.id);
+            options.onPaid('paypal:' + details.id, context);
           });
         },
         onCancel: function () {
           console.log("User cancelled PayPal checkout flow.");
+          if (options.onCancel) options.onCancel(context);
         },
         onError: function (err) {
           console.error("PayPal integration error: ", err);
           alert(textFor(options, 'alert_paypal_error'));
+          if (options.onCancel) options.onCancel(context);
         }
       }).render(container);
     }).catch(err => {
@@ -198,7 +207,11 @@
   //   options.amount       amount in dollars (number)
   //   options.description  text shown by PayPal, e.g. "Registration for Booth #5"
   //   options.validate     function returning true if the form is ready to pay
-  //   options.onPaid       function(transactionId) called after a payment succeeds
+  //   options.onStart      function called when a payment begins (after validate).
+  //                        It returns a "context" (what is being paid for) that
+  //                        is handed back to onPaid, or false to stop.
+  //   options.onPaid       function(transactionId, context) called after a payment succeeds
+  //   options.onCancel     function(context) called if a started payment is abandoned
   //   options.translate    function(key) returning text in the active language
   //   options.idSuffix     optional text added to button ids (e.g. "-balance")
   function renderPaymentOptions(container, options) {

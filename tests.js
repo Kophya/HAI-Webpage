@@ -72,6 +72,17 @@ function reloadApp(url = 'index.html', options = {}) {
   });
 }
 
+// Select a booth and fill in the booking form with valid details
+function fillAndSelect(win, doc, boothId) {
+  const rect = doc.querySelector(`rect.svg-booth[data-booth-id="${boothId}"]`);
+  assert(rect, `Could not find booth ${boothId} on the map`);
+  rect.dispatchEvent(new MouseEvent('click'));
+  win.elements.inputName.value = "Race Tester";
+  win.elements.inputEmail.value = "race@example.com";
+  win.elements.inputPhone.value = "479-555-0123";
+  win.elements.inputBusiness.value = "Race Co";
+}
+
 // Record every network request the app makes to the Supabase database
 function spyOnDatabaseCalls(win) {
   const calls = [];
@@ -807,6 +818,64 @@ const testCases = [
       assert(saved.payMode === "Full Registration Fee", "Booking should now be fully paid");
       assert(saved.pricePaid === "$1500", `Price paid should be $1500, got ${saved.pricePaid}`);
       assert(/^demo-paypal:DEMO-BALTEST1 \/ demo-paypal:DEMO-/.test(saved.transactionId), `Balance id should be added after ' / ', got ${saved.transactionId}`);
+    }
+  },
+  {
+    id: "race-booth-change",
+    name: "Payment race: clicking another booth while paying still books the paid booth",
+    fn: async () => {
+      const { win, doc } = getApp();
+      fillAndSelect(win, doc, "5");
+      doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+      assert(win.checkoutInProgress && win.checkoutInProgress.booth.id === "5", "Payment should be locked to booth 5 while processing");
+
+      // Try to switch to a Food booth and the full price while processing
+      doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('btn-pay-full').dispatchEvent(new MouseEvent('click'));
+      win.elements.inputBusiness.value = "Changed During Payment";
+      assert(win.selectedBooth.id === "5", "Booth selection must stay locked while a payment is processing");
+
+      await waitFor(() => doc.getElementById('modal-receipt').classList.contains('active'), 3000, "Receipt did not open");
+      const all = await win.store.listBookings();
+      assert(all.length === 1, `Exactly one booking should be saved, got ${all.length}`);
+      assert(all[0].boothId === "5" && all[0].pricePaid === "$350", `Booth 5 at $350 should be booked, got booth ${all[0].boothId} at ${all[0].pricePaid}`);
+      assert(all[0].business === "Race Co", "The contact details from when payment started should be saved");
+      assert(win.checkoutInProgress === null, "Lock should be released after the payment");
+    }
+  },
+  {
+    id: "race-booth-taken",
+    name: "Payment race: booth taken by someone else mid-payment shows a message, no crash",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const errors = [];
+      win.addEventListener('error', e => errors.push(e.message));
+      win.addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
+
+      fillAndSelect(win, doc, "6");
+      doc.getElementById('btn-demo-pay-card').dispatchEvent(new MouseEvent('click'));
+
+      // Someone else books booth 6, and the 15-second refresh runs meanwhile
+      await win.store.addBooking({
+        boothId: "6", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: "Other", email: "other@example.com", phone: "1", business: "Other Vendor",
+        pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-paypal:DEMO-OTHER001"
+      });
+      await win.loadReservations();
+      assert(win.selectedBooth && win.selectedBooth.id === "6", "Background refresh must not drop the booth being paid for");
+
+      const message = doc.getElementById('checkout-message');
+      await waitFor(() => !message.hidden, 3000, "No 'booth taken' message was shown");
+      assert(message.textContent.includes('#6'), `Message should name booth #6, got "${message.textContent}"`);
+      assert(!doc.getElementById('modal-receipt').classList.contains('active'), "No receipt should be shown for a booth that was taken");
+      const saved = (await win.store.listBookings()).find(b => b.boothId === "6");
+      assert(saved.business === "Other Vendor", "The other vendor's booking must not be overwritten");
+      assert(win.checkoutInProgress === null, "Lock should be released after the failed payment");
+      assert(errors.length === 0, `The page threw errors: ${errors.join('; ')}`);
+
+      // The message is also available in Hmong
+      win.setLanguage('hm');
+      assert(win.TRANSLATIONS.hm.alert_booth_taken !== win.TRANSLATIONS.en.alert_booth_taken, "Booth-taken message needs a Hmong translation");
     }
   },
   {

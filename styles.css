@@ -602,6 +602,28 @@ header {
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
 }
 
+/* Checkout message, e.g. "this booth was just taken" */
+.checkout-message {
+  background: #fef2f2;
+  border: 1px solid #b91c1c;
+  color: #7f1d1d;
+  padding: 12px;
+  border-radius: var(--border-radius-md);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.checkout-message[hidden] {
+  display: none;
+}
+
+/* While a payment is processing, booths cannot be changed */
+body.payment-processing .svg-booth {
+  cursor: wait;
+}
+
 /* --- PAYMENT OPTIONS (drawn by payments.js) --- */
 .payment-container {
   margin-top: 8px;
