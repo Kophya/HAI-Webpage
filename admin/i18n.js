@@ -62,7 +62,6 @@ window.ADMIN_TEXT = {
     tab_map: "Map & booth types",
     tab_event: "Event details",
     tab_admins: "Admins",
-    coming_soon: "Coming soon: this part of the admin pages is still being built.",
     receipts_hint: "Receipts are opened from a booking (receipt button in the table or in the booking details).",
 
     // --- Admins tab (owner only) ---
@@ -557,7 +556,6 @@ window.ADMIN_TEXT = {
     tab_map: "Daim Map & Hom Booth",
     tab_event: "Txog Lub Koob Tsheej",
     tab_admins: "Cov Tswj Xyuas",
-    coming_soon: "Tseem tab tom ua: feem no ntawm chaw tswj xyuas tseem tsis tau tiav.",
     receipts_hint: "Qhib daim ntawv txais nyiaj ntawm ib qho kev ceev chaw (lub pob ntawv txais nyiaj hauv lub rooj lossis hauv cov ntsiab lus).",
 
     // --- Admins tab (owner only) ---

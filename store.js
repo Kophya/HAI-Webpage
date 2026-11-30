@@ -9,8 +9,8 @@
            sample bookings with payment histories, so the admin pages and
            charts look realistic.
    - live: bookings are kept in the Supabase database. Settings still come
-           from event-settings.default.js until the admin page can save
-           them to the database (Milestone 2, part B).
+           from event-settings.default.js; saving them to the database is
+           planned for Milestone 4 (see the TODOs in the live backend).
 
    The booking rules (who may book, how much is still owed, what goes in the
    history log) are written once, in the "BOOKING RULES" section, and work
