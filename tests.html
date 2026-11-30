@@ -358,13 +358,16 @@
       return { win, doc };
     }
 
-    // Reload app to guarantee clean state
-    function reloadApp() {
+    // Reload app to guarantee clean state.
+    // url: page to open (default index.html). options.beforeLoad runs after the
+    // storage is cleared and before the page loads (e.g. to remember a language).
+    function reloadApp(url = 'index.html', options = {}) {
       return new Promise((resolve) => {
         // Clear local storage to prevent test contamination between runs
         localStorage.removeItem('hai_booth_bookings');
         localStorage.removeItem('hai_language_pref');
-        
+        if (options.beforeLoad) options.beforeLoad();
+
         iframe.onload = async () => {
           const win = iframe.contentWindow;
           if (win) {
@@ -401,8 +404,22 @@
           // Brief timeout to let JS load and draw initial SVG layout
           setTimeout(resolve, 200);
         };
-        iframe.src = 'index.html';
+        iframe.src = url;
       });
+    }
+
+    // Wait until a condition becomes true (checked every 50 ms)
+    async function waitFor(check, timeoutMs, message) {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        try {
+          if (check()) return;
+        } catch (err) {
+          // Page may be mid-navigation; keep waiting
+        }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error(message || "Timed out waiting for condition");
     }
 
     // Test definitions
@@ -791,6 +808,46 @@
           
           assert(win.currentLang === 'en', "Language should toggle back to English ('en')");
           assert(brandTitle.textContent.trim() === "Hmong Association, Inc", "Title did not toggle back to English correctly");
+        }
+      },
+      {
+        id: "lang-from-address",
+        name: "?lang=hm in the address opens the page in Hmong",
+        fn: async () => {
+          await reloadApp('index.html?lang=hm');
+          const { win, doc } = getApp();
+          assert(win.currentLang === 'hm', `Expected Hmong ('hm') from ?lang=hm, got '${win.currentLang}'`);
+          assert(doc.getElementById('brand-title').textContent.trim() === "Koom Txoos Hmoob, Inc", "Title is not in Hmong");
+          assert(doc.documentElement.lang === 'hmn', `Page language attribute should be 'hmn', got '${doc.documentElement.lang}'`);
+
+          // The toggle keeps the address in step so a reload keeps the choice
+          doc.getElementById('btn-language-toggle').dispatchEvent(new MouseEvent('click'));
+          assert(win.currentLang === 'en', "Toggle should switch to English");
+          assert(win.location.search.includes('lang=en'), `Address should now say lang=en, got '${win.location.search}'`);
+        }
+      },
+      {
+        id: "lang-remembered",
+        name: "Remembered language choice is used when the address has no ?lang=",
+        fn: async () => {
+          await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_language_pref', 'hm') });
+          const { win } = getApp();
+          assert(win.currentLang === 'hm', `Expected the remembered Hmong choice, got '${win.currentLang}'`);
+        }
+      },
+      {
+        id: "hmong-redirect",
+        name: "hmong.html redirects to index.html?lang=hm",
+        fn: async () => {
+          const html = await (await fetch('hmong.html')).text();
+          assert(html.includes('url=index.html?lang=hm'), "hmong.html is missing the meta refresh to index.html?lang=hm");
+          assert(html.includes('href="index.html?lang=hm"'), "hmong.html is missing the fallback link");
+          assert(!html.includes('app.js'), "hmong.html should be a small redirect page, not a copy of the site");
+
+          iframe.src = 'hmong.html';
+          await waitFor(() => iframe.contentWindow.location.href.includes('index.html?lang=hm') &&
+                              iframe.contentWindow.currentLang === 'hm', 5000,
+                        "hmong.html did not end up on index.html?lang=hm in Hmong");
         }
       },
       {

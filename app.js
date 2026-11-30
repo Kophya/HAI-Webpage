@@ -460,6 +460,40 @@ function switchLookupTab(tab) {
   }
 }
 
+// --- STARTING LANGUAGE ---
+// Turn a language name from the address bar into 'en' or 'hm' (or null).
+// Accepts "hm", "hmn" (official code for Hmong), "hmong" and "en"/"english".
+function normalizeLanguage(value) {
+  const lang = (value || '').toLowerCase();
+  if (lang === 'hm' || lang === 'hmn' || lang === 'hmong') return 'hm';
+  if (lang === 'en' || lang === 'english') return 'en';
+  return null;
+}
+
+// Language to start with: ?lang=hm in the address wins, then the choice the
+// visitor made last time (remembered in this browser), then English.
+function detectStartLanguage() {
+  const fromAddress = normalizeLanguage(new URLSearchParams(window.location.search).get('lang'));
+  if (fromAddress) return fromAddress;
+  let saved = null;
+  try {
+    saved = localStorage.getItem('hai_language_pref');
+  } catch (err) {
+    saved = null;
+  }
+  return normalizeLanguage(saved) || 'en';
+}
+
+// If the address has ?lang=..., keep it in step with the toggle so that
+// reloading or sharing the page keeps the chosen language.
+function updateLanguageInAddress(lang) {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('lang') || !window.history || !window.history.replaceState) return;
+  params.set('lang', lang);
+  const newUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+  window.history.replaceState(null, '', newUrl);
+}
+
 // --- SETTINGS HELPERS ---
 // Small lookups so the rest of the code never needs to know booth data by heart.
 
@@ -712,21 +746,9 @@ document.addEventListener('DOMContentLoaded', () => {
   window.loadReservationsPromise = loadReservations();
   setupEventListeners();
 
-  // Detect language-specific landing pages (e.g. hmong.html) to set default on load
-  const pagePath = window.location.pathname;
-  const isHmongPage = pagePath.endsWith('hmong.html') || pagePath.endsWith('hmong') || window.location.href.includes('hmong');
-
-  if (isHmongPage) {
-    currentLang = 'hm';
-  } else {
-    const savedLang = localStorage.getItem('hai_language_pref');
-    if (savedLang === 'en' || savedLang === 'hm') {
-      currentLang = savedLang;
-    } else {
-      currentLang = 'en';
-    }
-  }
-  setLanguage(currentLang);
+  // Pick the starting language: ?lang= in the address, then the visitor's
+  // remembered choice, then English.
+  setLanguage(detectStartLanguage());
 
   // Check URL query parameters to reveal Admin Dashboard button (Option A)
   const urlParams = new URLSearchParams(window.location.search);
@@ -1294,6 +1316,7 @@ function setupEventListeners() {
     btnLang.addEventListener('click', () => {
       const nextLang = currentLang === 'en' ? 'hm' : 'en';
       setLanguage(nextLang);
+      updateLanguageInAddress(nextLang);
     });
   }
 
