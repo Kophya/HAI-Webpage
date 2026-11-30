@@ -1,0 +1,21 @@
+# Runs the site's test suite on every pull request.
+# A red X on a pull request means a test failed: don't merge until it is fixed.
+name: Tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the browser test suite
+        run: python3 run_tests.py --timeout 120
