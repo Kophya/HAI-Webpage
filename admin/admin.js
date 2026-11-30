@@ -4,7 +4,8 @@
    This file runs admin.html. It:
    - shows the sign-in view until someone signs in (admin/auth.js),
    - shows the top bar (who is signed in, role, Sign out, language),
-   - switches between the tabs (Bookings, Charts, Map, Event, Admins),
+   - switches between the tabs (Bookings, Charts, Booth map, Booth types &
+     prices, Event details, Admins),
    - gives the other admin files a few shared tools through `adminApp`.
 
    Other admin files (bookings.js, admins.js, export.js) register themselves:
@@ -16,7 +17,7 @@
   'use strict';
 
   const TEXT = window.ADMIN_TEXT;
-  const SECTIONS = ['bookings', 'charts', 'map', 'event', 'admins'];
+  const SECTIONS = ['bookings', 'charts', 'map', 'types', 'event', 'admins'];
   const OWNER_ONLY_SECTIONS = ['admins'];
 
   // --- PAGE STATE ---
@@ -155,17 +156,23 @@
   // --- PROBLEMS AND WARNINGS LISTS ---
   // Show settings problems (they stop saving) and warnings (they do not)
   // in a box: problems are { code, values } from store.checkSettings,
-  // warnings come from store.settingsWarnings.
-  function showChecks(boxId, problems, warnings) {
+  // warnings come from store.settingsWarnings. Options (optional):
+  //   publish  true on the map tab: the titles say "publish", not "save"
+  //   onBooth  fn(boothId): booth numbers in warnings become buttons that
+  //            call it (the map editor selects that booth)
+  function showChecks(boxId, problems, warnings, options) {
     const box = document.getElementById(boxId);
     if (!box) return;
+    const opts = options || {};
     box.innerHTML = '';
-    addCheckList(box, 'errors_title', 'problem-list', (problems || []).map(p => ({ key: `backup_error_${p.code}`, values: p.values })));
-    addCheckList(box, 'warnings_title', 'warning-list', (warnings || []).map(w => ({ key: `warning_${w.code}`, values: w.values })));
+    addCheckList(box, opts.publish ? 'errors_title_map' : 'errors_title', 'problem-list',
+      (problems || []).map(p => ({ key: `backup_error_${p.code}`, values: p.values })), null);
+    addCheckList(box, opts.publish ? 'warnings_title_map' : 'warnings_title', 'warning-list',
+      (warnings || []).map(w => ({ key: `warning_${w.code}`, values: w.values })), opts.onBooth || null);
     box.hidden = !box.children.length;
   }
 
-  function addCheckList(box, titleKey, className, items) {
+  function addCheckList(box, titleKey, className, items, onBooth) {
     if (!items.length) return;
     const title = makeEl('p', `${className}-title`);
     setText(title, titleKey);
@@ -173,10 +180,31 @@
     const list = makeEl('ul', className);
     items.slice(0, 30).forEach(item => {
       const li = makeEl('li');
-      setText(li, TEXT.en[item.key] ? item.key : 'error_unexpected', item.values);
+      const key = TEXT.en[item.key] ? item.key : 'error_unexpected';
+      if (onBooth && item.values && (item.values.booth || item.values.other)) textWithBoothButtons(li, key, item.values, onBooth);
+      else setText(li, key, item.values);
       list.appendChild(li);
     });
     box.appendChild(list);
+  }
+
+  // Fill `li` with a text whose {booth} and {other} are buttons, e.g.
+  // "Booth [14] overlaps booth [15]." Pressing a number calls onBooth(id).
+  // (Not re-translated by setText; the map editor redraws its list when
+  // the language changes.)
+  function textWithBoothButtons(li, key, values, onBooth) {
+    t(key).split(/(\{[a-z]+\})/).forEach(part => {
+      const name = /^\{([a-z]+)\}$/.test(part) ? part.slice(1, -1) : null;
+      if (!name || values[name] === undefined) return li.appendChild(document.createTextNode(part));
+      if (name !== 'booth' && name !== 'other') return li.appendChild(document.createTextNode(String(values[name])));
+      const id = String(values[name]);
+      const button = makeEl('button', 'booth-link', id);
+      button.type = 'button';
+      button.setAttribute('data-select-booth', id);
+      button.setAttribute('aria-label', t('aria_select_booth', { booth: id }));
+      button.addEventListener('click', () => onBooth(id));
+      li.appendChild(button);
+    });
   }
 
   // Text name for an error from auth.js or store.js (falls back to a general message)

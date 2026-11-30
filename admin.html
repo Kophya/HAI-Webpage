@@ -90,7 +90,8 @@
     <nav class="admin-tabs" role="tablist" aria-label="Admin sections" data-i18n-aria-label="aria_tabs">
       <button class="admin-tab" id="tab-bookings" type="button" role="tab" aria-controls="section-bookings" data-i18n="tab_bookings">Bookings</button>
       <button class="admin-tab" id="tab-charts" type="button" role="tab" aria-controls="section-charts" data-i18n="tab_charts">Charts</button>
-      <button class="admin-tab" id="tab-map" type="button" role="tab" aria-controls="section-map" data-i18n="tab_map">Map &amp; booth types</button>
+      <button class="admin-tab" id="tab-map" type="button" role="tab" aria-controls="section-map" data-i18n="tab_map">Booth map</button>
+      <button class="admin-tab" id="tab-types" type="button" role="tab" aria-controls="section-types" data-i18n="tab_types">Booth types &amp; prices</button>
       <button class="admin-tab" id="tab-event" type="button" role="tab" aria-controls="section-event" data-i18n="tab_event">Event details</button>
       <button class="admin-tab" id="tab-admins" type="button" role="tab" aria-controls="section-admins" data-i18n="tab_admins" hidden>Admins</button>
     </nav>
@@ -187,21 +188,22 @@
         <div class="charts-grid" id="charts-grid"></div>
       </section>
 
-      <!-- MAP & BOOTH TYPES -->
+      <!-- BOOTH MAP: a draft until Publish -->
       <section class="admin-section" id="section-map" role="tabpanel" aria-labelledby="tab-map" hidden>
         <!-- BOOTH MAP EDITOR (admin/map-editor.js): works on a draft until Publish -->
         <div class="admin-card" id="map-editor-card">
           <div class="section-head">
             <h2 data-i18n="map_title">Booth map</h2>
             <div class="button-row" id="map-toolbar">
-              <button class="btn-small" id="btn-map-undo" type="button" data-i18n="btn_undo">Undo</button>
-              <button class="btn-small" id="btn-map-redo" type="button" data-i18n="btn_redo">Redo</button>
+              <button class="btn-small" id="btn-map-undo" type="button" data-i18n="btn_undo" data-i18n-title="title_undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
+              <button class="btn-small" id="btn-map-redo" type="button" data-i18n="btn_redo" data-i18n-title="title_redo" title="Redo (Ctrl+Y)" aria-keyshortcuts="Control+Y">Redo</button>
               <button class="btn-secondary" id="btn-map-preview" type="button" data-i18n="btn_preview">Preview</button>
               <button class="btn-primary-admin" id="btn-map-publish" type="button" data-i18n="btn_publish">Publish</button>
               <button class="btn-danger" id="btn-map-discard" type="button" data-i18n="btn_discard">Discard changes</button>
             </div>
           </div>
-          <p class="muted" id="map-intro" data-i18n="map_intro">Changes are made on a draft.</p>
+          <p class="note-box note-strong" id="map-draft-note" data-i18n="map_draft_note">Changes are a draft until you press Publish.</p>
+          <p class="muted" id="map-intro" data-i18n="map_intro">Drag a booth to move it.</p>
           <p class="note-box" id="map-small-screen" data-i18n="map_small_screen" hidden>The map editor needs a bigger screen.</p>
           <p class="note-box" id="map-staff-note" data-i18n="map_staff_note" hidden>Only owners can change the map.</p>
           <p class="map-status" id="map-status" role="status"></p>
@@ -209,8 +211,18 @@
           <div class="checks-box" id="map-checks" hidden></div>
 
           <div class="map-editor-layout">
-            <!-- The map; booths can be dragged (mouse, pen or finger) -->
-            <div class="map-editor-canvas" id="map-editor-canvas" tabindex="0" role="application" data-i18n-aria-label="aria_map_editor" aria-label="Booth map editor"></div>
+            <div class="map-editor-main">
+              <!-- Zoom: makes booths bigger, so they are easier to touch -->
+              <div class="editor-zoom" id="map-zoom" role="group" data-i18n-aria-label="map_zoom_group" aria-label="Map zoom">
+                <button class="zoom-btn" id="btn-map-zoom-in" type="button" data-i18n-title="zoom_in" data-i18n-aria-label="zoom_in" title="Zoom in" aria-label="Zoom in">＋</button>
+                <span class="zoom-level" id="map-zoom-level" aria-live="polite">100%</span>
+                <button class="zoom-btn" id="btn-map-zoom-out" type="button" data-i18n-title="zoom_out" data-i18n-aria-label="zoom_out" title="Zoom out" aria-label="Zoom out">－</button>
+                <button class="zoom-btn" id="btn-map-zoom-reset" type="button" data-i18n-title="zoom_reset" data-i18n-aria-label="zoom_reset" title="Reset zoom" aria-label="Reset zoom">⟲</button>
+                <span class="muted editor-zoom-hint" data-i18n="map_zoom_hint">Drag an empty part of the map to move around.</span>
+              </div>
+              <!-- The map; booths can be dragged (mouse, pen or finger) -->
+              <div class="map-editor-canvas" id="map-editor-canvas" tabindex="0" role="application" data-i18n-aria-label="aria_map_editor" aria-label="Booth map editor"></div>
+            </div>
 
             <!-- Tools: add a booth, the chosen booth, map size, landmarks -->
             <div class="map-editor-side" id="map-editor-tools">
@@ -347,6 +359,10 @@
           </div>
         </div>
 
+      </section>
+
+      <!-- BOOTH TYPES AND PRICES (admin/booth-types.js): saves go live at once -->
+      <section class="admin-section" id="section-types" role="tabpanel" aria-labelledby="tab-types" hidden>
         <!-- BOOTH TYPES AND PRICES (admin/booth-types.js) -->
         <div class="admin-card" id="types-card">
           <div class="section-head">
@@ -355,8 +371,8 @@
               <button class="btn-primary-admin" id="btn-add-type" type="button" data-i18n="btn_add_type" hidden>+ Add booth type</button>
             </div>
           </div>
+          <p class="note-box note-strong" id="types-live-note" data-i18n="types_live_note">Saving here changes the live website straight away. New prices apply to new bookings only.</p>
           <p class="muted" data-i18n="types_intro">Each booth on the map has a booth type.</p>
-          <p class="note-box" data-i18n="types_price_note">Price changes apply to new bookings only.</p>
           <p class="muted" id="types-staff-note" data-i18n="types_staff_note" hidden>Only owners can change booth types.</p>
           <p class="form-message" id="types-message" role="alert" hidden></p>
           <div class="table-scroll">
@@ -537,6 +553,7 @@
             <div class="checks-box" id="event-checks" hidden></div>
             <div class="button-row">
               <button class="btn-primary-admin" id="btn-save-event" type="submit" data-i18n="btn_save_event">Save event details</button>
+              <p class="save-live-note" id="event-live-note" data-i18n="event_live_note">Saving here changes the live website straight away.</p>
             </div>
           </form>
         </div>

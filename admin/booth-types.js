@@ -1,6 +1,6 @@
 /*
-   BOOTH TYPES AND PRICES - part of the "Map & booth types" tab
-   ============================================================
+   BOOTH TYPES AND PRICES - the "Booth types & prices" tab
+   =======================================================
    Owners can add, edit and retire booth types: names in English and
    Hmong, short names for the legend, size, deposit, full price, whether
    vendors can book it online, and its colour. Staff can only look.
@@ -15,6 +15,8 @@
      the chosen colour (map-draw.js decides).
    Saving goes through adminApp.saveSettingsPart -> store.saveSettings,
    which checks that an owner is signed in and checks every field.
+   Saving changes the live website at once (there is no draft here,
+   unlike the Booth map tab); the note at the top of the tab says so.
 */
 (function () {
   'use strict';
@@ -294,7 +296,7 @@
     document.getElementById('type-color').addEventListener('input', updateColorPreview);
     render();
   });
-  app.onSection('map', render);
+  app.onSection('types', render);
   app.onSettings(render);
   app.onLanguage(() => {
     render();

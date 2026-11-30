@@ -1,17 +1,22 @@
 /*
-   BOOTH MAP EDITOR - part of the "Map & booth types" tab
-   ======================================================
+   BOOTH MAP EDITOR - the "Booth map" tab
+   ======================================
    Owners change the booth map on a DRAFT copy. Nothing changes for vendors
    until "Publish". "Discard changes" throws the draft away. "Preview"
    shows the draft the way the public page will show it, without saving.
+   Leaving the page with unpublished changes asks first (beforeunload).
 
    What owners can do (on a tablet or computer, 768 pixels wide or more):
    - choose a booth (click, tap, or Tab + Enter) and drag it; it snaps to a
-     grid of 2 map units. The small square at its bottom-right corner
-     changes its size. Arrow keys move the chosen booth (Shift: 10 units).
+     grid of 2 map units. The square at its bottom-right corner changes its
+     size (always 24 pixels to grab, 44 on touch screens, at any zoom).
+     Arrow keys move the chosen booth (Shift: 10 units).
+   - zoom in and out (+ / - / reset) so booths are big enough to touch, and
+     drag an empty part of the map to move around
    - change its number, painted label, type, position, size and the
      "pre-reserved" mark; duplicate it; delete it (Delete key, asks first)
-   - add a booth of a chosen type (it appears at a free spot)
+   - add a booth of a chosen type (it appears at a free spot in the part of
+     the map you can see, is chosen and flashes briefly)
    - change the map size, and move, edit, add or delete landmarks
    - undo and redo (the last 50 steps)
    Booths with an active booking can be moved, but their type cannot
@@ -20,7 +25,8 @@
 
    Warnings (overlaps, booths outside the map, ...) come from
    store.settingsWarnings and do not stop publishing; problems from
-   store.checkSettings do. Publish saves through store.saveSettings
+   store.checkSettings do. Booth numbers in the warnings are buttons that
+   choose that booth. Publish saves through store.saveSettings
    (owners only, checked there) and is written in the history log.
    The map is drawn by map-draw.js, the same code as the public page.
 */
@@ -33,8 +39,14 @@
   const UNDO_LIMIT = 50;       // how many steps can be undone
   const MIN_SIZE = 4;          // smallest booth width or height
   const MAX_MAP = 5000;        // largest map width or height in the editor
-  const HANDLE = 8;            // size of the resize square (map units)
+  const HANDLE_PX = 24;        // resize square: how big to grab, in screen pixels
+  const HANDLE_PX_TOUCH = 44;  // ... on touch screens
+  const ZOOM_STEP = 0.25;      // + and - change the zoom by this much
+  const ZOOM_MAX = 4;          // 400%: zoom 1 (100%) fits the map to its box
+  const FLASH_MS = 1600;       // how long a new booth flashes
   const SMALL_SCREEN = '(max-width: 767px)';
+  const WIDE_SCREEN = '(min-width: 1024px)';   // tools sit beside the map
+  const TOUCH_SCREEN = '(pointer: coarse)';
 
   // --- STATE ---
   let draft = null;            // { map, booths, prereservedIds, landmarks } being edited
@@ -46,6 +58,10 @@
   let bookings = [];           // all bookings (to protect booked booths)
   let drag = null;             // what is being dragged right now
   let frame = null;            // waiting redraw (while dragging)
+  let justDragged = false;     // the last pointer press moved something
+  let zoom = 1;                // 1 = the whole map fits its box
+  let pan = null;              // moving around the zoomed map (mouse or pen)
+  let flashId = null;          // a booth that was just added (flashes)
 
   // ===========================================================================
   // DRAFT, UNDO AND REDO
@@ -142,14 +158,33 @@
     return !draft.booths.some(b => b.id !== ignoreId && mapDraw.boxesOverlap(padded, b));
   }
 
-  // The first free spot for a box of this size, scanning from the top left
-  function freeSpot(w, h) {
-    for (let y = 10; y + h <= draft.map.height; y += 10) {
-      for (let x = 10; x + w <= draft.map.width; x += 10) {
+  // The first free spot for a box of this size inside `area` (map units),
+  // scanning from its top left; null if there is none
+  function freeSpotIn(area, w, h) {
+    const startX = snap(Math.max(0, area.x) + 10);
+    const startY = snap(Math.max(0, area.y) + 10);
+    for (let y = startY; y + h <= Math.min(draft.map.height, area.y + area.h); y += 10) {
+      for (let x = startX; x + w <= Math.min(draft.map.width, area.x + area.w); x += 10) {
         if (spotIsFree({ x, y, w, h })) return { x, y };
       }
     }
-    return { x: 10, y: 10 };
+    return null;
+  }
+
+  // The first free spot anywhere on the map, or the top left corner
+  function freeSpot(w, h) {
+    return freeSpotIn({ x: 0, y: 0, w: draft.map.width, h: draft.map.height }, w, h) || { x: 10, y: 10 };
+  }
+
+  // A free spot in the part of the map that is on the screen right now,
+  // else anywhere on the map, else the middle of what is on the screen
+  function freeSpotOnScreen(w, h) {
+    const area = visibleArea();
+    if (!area) return freeSpot(w, h);
+    const inView = freeSpotIn(area, w, h);
+    if (inView) return inView;
+    const anywhere = freeSpotIn({ x: 0, y: 0, w: draft.map.width, h: draft.map.height }, w, h);
+    return anywhere || { x: snap(area.x + area.w / 2 - w / 2), y: snap(area.y + area.h / 2 - h / 2) };
   }
 
   // The usual size of a booth type (the size of its first booth)
@@ -165,10 +200,22 @@
     const type = document.getElementById('new-booth-type').value;
     if (!app.settings.boothTypes[type]) return;
     const size = typicalSize(type);
-    const spot = freeSpot(size.w, size.h);
-    const booth = { id: nextBoothId(), type: type, x: spot.x, y: spot.y, w: size.w, h: size.h };
+    const spot = freeSpotOnScreen(size.w, size.h);
+    const booth = { id: nextBoothId(), type: type, x: Math.max(0, spot.x), y: Math.max(0, spot.y), w: size.w, h: size.h };
     change(d => d.booths.push(booth));
+    flashBooth(booth.id);
     selectBooth(booth.id);
+    showBooth(booth.id);
+  }
+
+  // Let a booth flash for a moment (a new booth, so it is easy to spot)
+  function flashBooth(id) {
+    flashId = id;
+    window.setTimeout(() => {
+      if (flashId !== id) return;
+      flashId = null;
+      if (draft) renderMap();
+    }, FLASH_MS);
   }
 
   function duplicateBooth() {
@@ -224,6 +271,30 @@
     selectedLandmark = null;
     app.hideMessage('map-message');
     render();
+  }
+
+  // Scroll the map (and page) so a booth can be seen
+  function showBooth(id) {
+    const rect = document.querySelector(`#map-editor-canvas [data-booth-id="${CSS.escape(id)}"]`);
+    if (rect && rect.scrollIntoView) rect.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // A booth number in a warning was pressed: choose that booth, show it and
+  // put the keyboard on it
+  function focusBooth(id) {
+    if (!findBooth(id)) return;
+    selectBooth(id);
+    showBooth(id);
+    const rect = document.querySelector(`#map-editor-canvas [data-booth-id="${CSS.escape(id)}"]`);
+    if (rect) rect.focus({ preventScroll: true });
+  }
+
+  // On screens where the form is under the map (narrower than 1024px),
+  // bring the chosen booth's form into view after a tap or click
+  function showBoothForm() {
+    if (isWideScreen()) return;
+    const panel = document.getElementById('booth-panel');
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: 'nearest' });
   }
 
   function setValue(id, value) {
@@ -423,6 +494,7 @@
   }
 
   function onDragMove(event) {
+    if (pan) return movePan(event);
     if (!drag) return;
     const point = mapPoint(event);
     const dx = point.x - drag.start.x;
@@ -454,24 +526,88 @@
   }
 
   function onDragEnd() {
+    endPan();
     if (!drag) return;
+    justDragged = drag.moved;
     if (drag.moved && JSON.stringify(draft) !== drag.before) remember(drag.before);
     drag = null;
     render();
   }
 
   // ===========================================================================
+  // ZOOM AND MOVING AROUND
+  // Zoom 1 (100%) fits the whole map to its box. Zoomed in, the box scrolls:
+  // drag an empty part of the map with a mouse or pen to move around
+  // (fingers scroll it the usual way).
+  // ===========================================================================
+  function setZoom(value) {
+    const box = document.getElementById('map-editor-canvas');
+    const before = zoom;
+    const middleX = (box.scrollLeft + box.clientWidth / 2) / before;
+    const middleY = (box.scrollTop + box.clientHeight / 2) / before;
+    zoom = Math.min(ZOOM_MAX, Math.max(1, Math.round(value * 100) / 100));
+    renderMap();
+    box.scrollLeft = middleX * zoom - box.clientWidth / 2;
+    box.scrollTop = middleY * zoom - box.clientHeight / 2;
+  }
+
+  function startPan(event) {
+    if (event.pointerType === 'touch' || event.button > 0 || drag) return;
+    if (event.target.closest && event.target.closest('.editor-booth, .editor-landmark, .resize-handle')) return;
+    const box = document.getElementById('map-editor-canvas');
+    if (box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight) return;
+    event.preventDefault();
+    pan = { x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop };
+    box.classList.add('map-panning');
+  }
+
+  function movePan(event) {
+    const box = document.getElementById('map-editor-canvas');
+    box.scrollLeft = pan.left - (event.clientX - pan.x);
+    box.scrollTop = pan.top - (event.clientY - pan.y);
+  }
+
+  function endPan() {
+    if (!pan) return;
+    pan = null;
+    document.getElementById('map-editor-canvas').classList.remove('map-panning');
+  }
+
+  // The part of the map that is on the screen now (map units), or null
+  function visibleArea() {
+    const box = document.getElementById('map-editor-canvas');
+    const svg = box.querySelector('svg');
+    if (!svg) return null;
+    const boxRect = box.getBoundingClientRect();
+    const svgRect = svg.getBoundingClientRect();
+    const scale = svgRect.width / draft.map.width;
+    const left = Math.max(boxRect.left, 0);
+    const top = Math.max(boxRect.top, 0);
+    const right = Math.min(boxRect.right, window.innerWidth);
+    const bottom = Math.min(boxRect.bottom, window.innerHeight);
+    if (!scale || right <= left || bottom <= top) return null;
+    return { x: (left - svgRect.left) / scale, y: (top - svgRect.top) / scale, w: (right - left) / scale, h: (bottom - top) / scale };
+  }
+
+  // ===========================================================================
   // DRAWING THE EDITOR
   // ===========================================================================
   const isSmallScreen = () => window.matchMedia && window.matchMedia(SMALL_SCREEN).matches;
+  const isWideScreen = () => window.matchMedia && window.matchMedia(WIDE_SCREEN).matches;
+  const isTouchScreen = () => window.matchMedia && window.matchMedia(TOUCH_SCREEN).matches;
   const isOwner = () => !!app.user && app.user.role === 'owner';
   const canEdit = () => isOwner() && !isSmallScreen();
 
   // Make a booth on the editor map choosable and draggable
   function addBoothTools(rect, booth) {
     rect.classList.add('editor-booth');
-    rect.addEventListener('pointerdown', (e) => startDrag(e, { booth: booth.id }, 'move'));
-    rect.addEventListener('click', () => { if (!drag) selectBooth(booth.id); });
+    if (booth.id === flashId) rect.classList.add('booth-flash');
+    rect.addEventListener('pointerdown', (e) => { justDragged = false; startDrag(e, { booth: booth.id }, 'move'); });
+    rect.addEventListener('click', () => {
+      if (drag) return;
+      selectBooth(booth.id);
+      if (!justDragged) showBoothForm();
+    });
     rect.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -480,10 +616,18 @@
     });
   }
 
-  // The small square for changing the chosen booth's size
+  // The square for changing the chosen booth's size, at its bottom-right
+  // corner. It is the same size on the screen at any zoom: an invisible
+  // grab area of 24 pixels (44 on touch screens) around a visible square.
   function resizeHandle(svg, booth) {
-    const handle = mapDraw.svgEl('rect', { x: booth.x + booth.w - HANDLE / 2, y: booth.y + booth.h - HANDLE / 2,
-      width: HANDLE, height: HANDLE, class: 'resize-handle', 'data-resize-handle': booth.id });
+    const scale = svg.getBoundingClientRect().width / draft.map.width || 1;
+    const grab = (isTouchScreen() ? HANDLE_PX_TOUCH : HANDLE_PX) / scale;
+    const mark = (isTouchScreen() ? 20 : 14) / scale;
+    const cornerX = booth.x + booth.w;
+    const cornerY = booth.y + booth.h;
+    const handle = mapDraw.svgEl('g', { class: 'resize-handle', 'data-resize-handle': booth.id });
+    handle.appendChild(mapDraw.svgEl('rect', { x: cornerX - grab / 2, y: cornerY - grab / 2, width: grab, height: grab, class: 'resize-handle-grab' }));
+    handle.appendChild(mapDraw.svgEl('rect', { x: cornerX - mark / 2, y: cornerY - mark / 2, width: mark, height: mark, class: 'resize-handle-mark' }));
     handle.addEventListener('pointerdown', (e) => startDrag(e, { booth: booth.id }, 'resize'));
     svg.appendChild(handle);
   }
@@ -510,12 +654,19 @@
       ariaLabel: (booth) => app.t('map_booth_title', { booth: booth.label || booth.id }),
       onBooth: editable ? addBoothTools : null
     });
+    svg.style.width = `${zoom * 100}%`;
     svg.style.height = 'auto';
-    const booth = selectedId && findBooth(selectedId);
-    if (editable && booth) resizeHandle(svg, booth);
     if (editable) addLandmarkTools(svg);
+    const scroll = { left: box.scrollLeft, top: box.scrollTop };
     box.innerHTML = '';
     box.appendChild(svg);
+    box.scrollLeft = scroll.left;
+    box.scrollTop = scroll.top;
+    const booth = selectedId && findBooth(selectedId);
+    if (editable && booth) resizeHandle(svg, booth);
+    document.getElementById('map-zoom-level').textContent = `${Math.round(zoom * 100)}%`;
+    document.getElementById('btn-map-zoom-in').disabled = zoom >= ZOOM_MAX;
+    document.getElementById('btn-map-zoom-out').disabled = zoom <= 1;
     if (hadFocus && selectedId) {
       const rect = box.querySelector(`[data-booth-id="${CSS.escape(selectedId)}"]`);
       if (rect) rect.focus();
@@ -549,6 +700,7 @@
     document.getElementById('map-toolbar').hidden = !editable;
     document.getElementById('map-editor-tools').hidden = !editable;
     document.getElementById('map-intro').hidden = !editable;
+    document.getElementById('map-draft-note').hidden = !editable;
     document.getElementById('map-status').hidden = !editable;
     document.getElementById('map-editor-card').classList.toggle('map-view-only', !editable);
     renderMap();
@@ -559,8 +711,14 @@
     setValue('map-width', draft.map.width);
     setValue('map-height', draft.map.height);
     const checks = currentChecks();
-    app.showChecks('map-checks', checks.problems, checks.warnings);
+    showMapChecks(checks.problems, checks.warnings);
     renderStatus();
+  }
+
+  // Problems and warnings under the buttons ("you can still publish");
+  // booth numbers in warnings are buttons that choose the booth
+  function showMapChecks(problems, warnings) {
+    app.showChecks('map-checks', problems, warnings, { publish: true, onBooth: focusBooth });
   }
 
   // ===========================================================================
@@ -580,10 +738,10 @@
     const broken = bookingProblems();
     if (broken.length) {
       app.showMessage('map-message', 'store_error_bookings_conflict');
-      return app.showChecks('map-checks', broken, []);
+      return showMapChecks(broken, []);
     }
     const checks = currentChecks();
-    app.showChecks('map-checks', checks.problems, checks.warnings);
+    showMapChecks(checks.problems, checks.warnings);
     if (checks.problems.length) return app.showMessage('map-message', 'map_error_publish_problems');
     if (checks.warnings.length && !window.confirm(app.t('confirm_publish_warnings'))) return;
     await app.whileSaving('btn-map-publish', savePublished);
@@ -601,8 +759,16 @@
       console.error('Could not publish the map:', err);
       const key = ['owner_only', 'not_signed_in'].includes(err.code) ? `auth_error_${err.code}` : app.errorKey(err, 'store_error_');
       app.showMessage('map-message', key);
-      if (err.problems) app.showChecks('map-checks', err.problems, []);
+      if (err.problems) showMapChecks(err.problems, []);
     }
+  }
+
+  // Leaving or reloading the page with unpublished changes: the browser
+  // asks "Leave site? Changes you made may not be saved."
+  function warnBeforeLeaving(event) {
+    if (!isOwner() || !isDirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
   }
 
   function discard() {
@@ -713,6 +879,11 @@
     on('btn-add-label', 'click', addLabel);
     on('btn-delete-landmark', 'click', deleteLandmark);
     on('map-editor-canvas', 'keydown', onMapKey);
+    on('map-editor-canvas', 'pointerdown', startPan);
+    on('btn-map-zoom-in', 'click', () => setZoom(zoom + ZOOM_STEP));
+    on('btn-map-zoom-out', 'click', () => setZoom(zoom - ZOOM_STEP));
+    on('btn-map-zoom-reset', 'click', () => setZoom(1));
+    window.addEventListener('beforeunload', warnBeforeLeaving);
     window.addEventListener('pointermove', onDragMove);
     window.addEventListener('pointerup', onDragEnd);
     window.addEventListener('pointercancel', onDragEnd);
@@ -735,6 +906,11 @@
     undo: undo,
     redo: redo,
     publish: publish,
-    render: render
+    render: render,
+    setZoom: setZoom,
+    get zoom() { return zoom; },
+    focusBooth: focusBooth,
+    // Tests only: forget unpublished changes without asking (before reloading)
+    resetDraft: () => { if (draft) { loadFromSettings(); render(); } }
   };
 })();

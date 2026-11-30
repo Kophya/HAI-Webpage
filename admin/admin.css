@@ -734,7 +734,7 @@ body.panel-open {
   margin-top: 4px;
 }
 
-/* --- MAP & BOOTH TYPES TAB --- */
+/* --- BOOTH MAP, BOOTH TYPES AND EVENT DETAILS TABS --- */
 /* A highlighted note, e.g. "Price changes apply to new bookings only" */
 .note-box {
   background: #eff6ff;
@@ -744,6 +744,43 @@ body.panel-open {
   font-size: 0.9rem;
   color: var(--text-secondary);
   margin: 8px 0;
+}
+
+.note-strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* "Saving here changes the live website straight away." next to Save */
+.save-live-note {
+  align-self: center;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #92400e;
+}
+
+/* A booth number inside a warning: a small button that chooses the booth */
+.booth-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  margin: 2px 2px;
+  padding: 0 8px;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.booth-link:hover,
+.booth-link:focus-visible {
+  background: #dbeafe;
 }
 
 .color-swatch {
@@ -804,11 +841,40 @@ body.panel-open {
   gap: 16px;
 }
 
+.map-editor-main {
+  min-width: 0;
+}
+
+/* Zoom buttons above the editor map (same buttons as the public page) */
+.editor-zoom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.editor-zoom .zoom-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-zoom-hint {
+  font-size: 0.85rem;
+}
+
+/* The map scrolls inside its box when zoomed in */
 .map-editor-canvas {
   border: 1px solid var(--border-color);
   border-radius: var(--border-radius-md);
   background: #ffffff;
-  overflow: hidden;
+  overflow: auto;
+  max-height: 75vh;
+  overscroll-behavior: contain;
+}
+
+.map-panning {
+  cursor: grabbing;
 }
 
 .map-editor-canvas:focus-visible {
@@ -820,11 +886,12 @@ body.panel-open {
 .map-preview-canvas svg {
   display: block;
   width: 100%;
+  max-width: none;
 }
 
 /* Booths and landmarks can be dragged with a finger without scrolling */
 .editor-booth,
-.resize-handle,
+.resize-handle *,
 .editor-landmark,
 .editor-landmark * {
   touch-action: none;
@@ -832,11 +899,39 @@ body.panel-open {
   cursor: move;
 }
 
-.resize-handle {
+/* Resize square: an invisible grab area around a small visible square */
+.resize-handle * {
+  cursor: nwse-resize;
+}
+
+.resize-handle-grab {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.resize-handle-mark {
   fill: #d97706;
   stroke: #ffffff;
-  stroke-width: 1px;
-  cursor: nwse-resize;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* A booth that was just added flashes a few times */
+.booth-flash {
+  animation: booth-flash 0.4s ease-in-out 4;
+}
+
+@keyframes booth-flash {
+  0%, 100% { stroke: #d97706; stroke-width: 3px; }
+  50% { stroke: #2563eb; stroke-width: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booth-flash {
+    animation: none;
+    stroke: #2563eb !important;
+    stroke-width: 6px !important;
+  }
 }
 
 .landmark-selected {
@@ -1134,10 +1229,20 @@ body.receipt-page {
   }
 }
 
-/* Map editor: map and tools side by side on computers */
-@media (min-width: 1100px) {
+/* Map editor: map on the left, tools on the right (1024px and wider).
+   The tools stay on screen while the page scrolls, so the chosen booth's
+   form is always next to the map. */
+@media (min-width: 1024px) {
   .map-editor-layout {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    align-items: start;
+  }
+
+  .map-editor-side {
+    position: sticky;
+    top: 8px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
   }
 
   .map-editor-side .form-grid {

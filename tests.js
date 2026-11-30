@@ -57,6 +57,11 @@ function testUrl(url) {
 // storage is cleared and before the page loads (e.g. to remember a language).
 function reloadApp(url = 'index.html', options = {}) {
   return new Promise((resolve) => {
+    // A map editor with unpublished changes would ask "Leave site?": forget them
+    try {
+      const old = iframe.contentWindow;
+      if (old && old.adminMapEditor) old.adminMapEditor.resetDraft();
+    } catch (err) { /* another page, nothing to forget */ }
     // Clear local storage to prevent test contamination between runs
     clearSiteStorage();
     if (options.beforeLoad) options.beforeLoad();
@@ -2339,7 +2344,7 @@ const testCases = [
     id: "admin-booth-types",
     name: "Booth types: owner adds, edits and retires types (key from the English name, deposit <= full, readable colour); bookings keep their price; staff can only look",
     fn: async () => {
-      await openAdmin('owner', 'admin.html#map', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      await openAdmin('owner', 'admin.html#types', { beforeLoad: () => seedBookings(adminTestBookings()) });
       let { win, doc } = getApp();
       await waitFor(() => doc.querySelectorAll('#types-table-body tr').length === 6, 3000, "The six booth types should be listed");
       assert(doc.getElementById('types-card').textContent.includes('Price changes apply to new bookings only'), "The page says price changes apply to new bookings only");
@@ -2387,7 +2392,7 @@ const testCases = [
       await waitFor(() => !doc.querySelector('#types-table-body tr[data-type-key="CraftsArt"]'), 3000, "An unused type can be retired");
 
       // Staff: can look, not change
-      await openAdmin('staff', 'admin.html?as=staff#map'); // a different address, so the page really reloads
+      await openAdmin('staff', 'admin.html?as=staff#types'); // a different address, so the page really reloads
       ({ win, doc } = getApp());
       await waitFor(() => doc.querySelectorAll('#types-table-body tr').length > 0, 3000, "Staff can see the booth types");
       assert(!isShown(doc.getElementById('btn-add-type')) && !doc.querySelector('[data-type-action]'), "Staff get no add, edit or retire buttons");
@@ -2428,6 +2433,198 @@ const testCases = [
       assert(isShown(doc.getElementById('map-staff-note')) && !isShown(doc.getElementById('map-editor-tools')), "Staff only look");
       iframe.style.width = "100%";
       iframe.style.height = "100%";
+    }
+  },
+  {
+    id: "admin-map-types-tabs",
+    name: "Admin: 'Booth map' (draft, Publish) and 'Booth types & prices' (live at once) are separate tabs with a clear line at the top; Event details says saving is live; map warnings say 'publish' and their booth numbers choose the booth; Undo/Redo name their shortcuts",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        const { win, doc } = getApp();
+        const en = win.ADMIN_TEXT.en;
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        assert(doc.getElementById('tab-map').textContent === 'Booth map' && doc.getElementById('tab-types').textContent === 'Booth types & prices', "Two tabs with clear names");
+        assert(doc.getElementById('section-types').contains(doc.getElementById('types-card')) && !doc.getElementById('section-map').contains(doc.getElementById('types-card')),
+          "Booth types are on their own tab");
+        const draftNote = doc.getElementById('map-draft-note');
+        assert(isShown(draftNote) && draftNote.textContent === 'Changes are a draft until you press Publish.', "The map tab starts with the draft line");
+        assert(draftNote.getBoundingClientRect().top < doc.getElementById('map-editor-canvas').getBoundingClientRect().top, "The draft line is above the map");
+        assert(doc.getElementById('btn-map-undo').title === 'Undo (Ctrl+Z)' && doc.getElementById('btn-map-redo').title === 'Redo (Ctrl+Y)', "Undo/Redo tooltips name the shortcuts");
+
+        // Map warnings: "you can still publish", booth numbers are buttons
+        const draft = win.adminMapEditor.draft;
+        Object.assign(draft.booths.find(b => b.id === '13'), { x: draft.booths.find(b => b.id === '12').x, y: draft.booths.find(b => b.id === '12').y + 4 });
+        win.adminMapEditor.render();
+        const checks = doc.getElementById('map-checks');
+        assert(checks.textContent.includes('you can still publish') && !checks.textContent.includes('you can still save'), `Map warnings say publish: ${checks.textContent}`);
+        const button = checks.querySelector('button[data-select-booth="12"]');
+        assert(button && button.textContent === '12' && button.getAttribute('aria-label').includes('12'), "Booth 12 in the overlap warning is a button");
+        const r = button.getBoundingClientRect();
+        assert(r.width >= 24 && r.height >= 24, `The booth button is easy to press: ${r.width}x${r.height}`);
+        button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        assert(doc.getElementById('booth-id').value === '12' && doc.activeElement.getAttribute('data-booth-id') === '12', "Pressing it chooses booth 12 and puts the keyboard on it");
+        win.adminApp.setLanguage('hm');
+        assert(checks.querySelector('button[data-select-booth="12"]') && checks.textContent.includes(win.ADMIN_TEXT.hm.warnings_title_map), "In Hmong too");
+        win.adminApp.setLanguage('en');
+        win.adminMapEditor.resetDraft();
+
+        // Booth types tab: live at once
+        win.adminApp.showSection('types');
+        const typesNote = doc.getElementById('types-live-note');
+        assert(isShown(typesNote) && typesNote.textContent === en.types_live_note && typesNote.textContent.includes('live website straight away') && typesNote.textContent.includes('new bookings only'),
+          "The types tab starts with the 'live straight away' line");
+        assert(typesNote.getBoundingClientRect().top < doc.getElementById('types-table-body').getBoundingClientRect().top, "The line is above the table");
+
+        // Event details: next to Save
+        win.adminApp.showSection('event');
+        const eventNote = doc.getElementById('event-live-note');
+        assert(isShown(eventNote) && eventNote.textContent === 'Saving here changes the live website straight away.' &&
+               eventNote.parentElement === doc.getElementById('btn-save-event').parentElement, "Event details: the live note is next to Save");
+        await openAdmin('staff', 'admin.html?as=staff#event');
+        assert(!isShown(getApp().doc.getElementById('event-live-note')), "Staff can't save, so no note");
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "admin-map-editor-layout",
+    name: "Map editor layout: tools beside the map and always visible at 1024px+; the form comes into view after a tap at 900px; a new booth appears in the visible part of the map, chosen and flashing",
+    fn: async () => {
+      try {
+        iframe.style.width = "1280px";
+        iframe.style.height = "800px";
+        await openAdmin('owner', 'admin.html#map', { beforeLoad: () => seedBookings(adminTestBookings()) });
+        let { win, doc } = getApp();
+        const canvas = doc.getElementById('map-editor-canvas');
+        await waitFor(() => canvas.querySelectorAll('rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        const side = doc.getElementById('map-editor-tools');
+        assert(side.getBoundingClientRect().left >= canvas.getBoundingClientRect().right - 1, "At 1280px the tools are to the right of the map");
+        win.adminMapEditor.selectBooth('39');
+        win.scrollTo(0, doc.documentElement.scrollHeight);
+        await new Promise(r => setTimeout(r, 50));
+        const panel = doc.getElementById('booth-panel').getBoundingClientRect();
+        assert(panel.top >= 0 && panel.top < win.innerHeight - 100, `The chosen booth's form stays on screen while scrolling (top ${panel.top})`);
+        win.scrollTo(0, 0);
+
+        // + Add booth: zoomed in and scrolled to the bottom right, the new booth appears there
+        win.adminMapEditor.setZoom(2);
+        canvas.scrollTop = canvas.scrollHeight;
+        canvas.scrollLeft = canvas.scrollWidth;
+        canvas.scrollIntoView({ block: 'start' });
+        doc.getElementById('btn-add-booth').dispatchEvent(new MouseEvent('click'));
+        const added = win.adminMapEditor.draft.booths[win.adminMapEditor.draft.booths.length - 1];
+        const rect = canvas.querySelector(`rect[data-booth-id="${added.id}"]`).getBoundingClientRect();
+        const view = canvas.getBoundingClientRect();
+        assert(rect.left >= view.left - 1 && rect.right <= view.right + 1 && rect.top >= view.top - 1 && rect.bottom <= view.bottom + 1 && rect.top >= 0 && rect.bottom <= win.innerHeight,
+          `The new booth is in the visible part of the map: ${JSON.stringify(rect)} in ${JSON.stringify(view)}`);
+        assert(added.x > 400 && added.y > 400, `It is placed where the owner is looking (bottom right), not the top left: ${added.x},${added.y}`);
+        assert(doc.getElementById('booth-id').value === added.id, "The new booth is chosen");
+        assert(canvas.querySelector(`rect[data-booth-id="${added.id}"]`).classList.contains('booth-flash'), "The new booth flashes");
+        assert(!win.adminMapEditor.draft.booths.some(b => b.id !== added.id && win.mapDraw.boxesOverlap(b, added)), "It does not overlap another booth");
+        win.adminMapEditor.resetDraft();
+
+        // 900px: the form is under the map and comes into view after a tap on a booth
+        iframe.style.width = "900px";
+        await openAdmin('owner', 'admin.html?width=900#map'); // another address, so the page loads again
+        ({ win, doc } = getApp());
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn at 900px");
+        win.scrollTo(0, 0);
+        const booth = doc.querySelector('#map-editor-canvas rect[data-booth-id="39"]');
+        booth.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, pointerId: 1, button: 0, clientX: 1, clientY: 1 }));
+        win.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, pointerId: 1, button: 0 }));
+        booth.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const form = doc.getElementById('booth-panel').getBoundingClientRect();
+        assert(form.top < win.innerHeight && form.bottom > 0, `At 900px the form is scrolled into view after choosing a booth (top ${form.top}, window ${win.innerHeight})`);
+        assert(doc.documentElement.scrollWidth <= win.innerWidth + 1, "No sideways scrolling at 900px");
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "admin-map-editor-touch",
+    name: "Map editor (tablets): the resize square is the same size on screen at any zoom (24px+, 44px on touch screens); zoom makes booths 44px+; dragging empty map moves around",
+    fn: async () => {
+      iframe.style.width = "1024px";
+      iframe.style.height = "768px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        const { win, doc } = getApp();
+        const canvas = doc.getElementById('map-editor-canvas');
+        await waitFor(() => canvas.querySelectorAll('rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        win.adminMapEditor.selectBooth('39');
+        const grabSize = () => doc.querySelector('[data-resize-handle="39"] .resize-handle-grab').getBoundingClientRect();
+        const atFit = grabSize();
+        assert(atFit.width >= 23.5 && atFit.height >= 23.5, `The resize square can be grabbed: ${atFit.width}px`);
+        const boothSize = () => canvas.querySelector('rect[data-booth-id="39"]').getBoundingClientRect();
+        const small = boothSize();
+        let clicks = 0;
+        while (Math.min(boothSize().width, boothSize().height) < 44 && clicks < 20) {
+          doc.getElementById('btn-map-zoom-in').dispatchEvent(new MouseEvent('click'));
+          clicks++;
+        }
+        assert(Math.min(boothSize().width, boothSize().height) >= 44, `Zooming in makes booth 39 at least 44px (from ${small.width}x${small.height})`);
+        assert(doc.getElementById('map-zoom-level').textContent === `${Math.round(win.adminMapEditor.zoom * 100)}%`, "The zoom level is shown");
+        const zoomed = grabSize();
+        assert(Math.abs(zoomed.width - atFit.width) < 1.5, `The resize square keeps its size on screen when zoomed (${atFit.width}px -> ${zoomed.width}px)`);
+
+        // Drag an empty part of the map (mouse) to move around
+        canvas.scrollLeft = 0;
+        canvas.scrollTop = 0;
+        const svg = canvas.querySelector('svg');
+        const box = canvas.getBoundingClientRect();
+        const at = (x, y) => ({ bubbles: true, pointerId: 2, button: 0, pointerType: 'mouse', clientX: box.left + x, clientY: box.top + y });
+        svg.dispatchEvent(new win.PointerEvent('pointerdown', at(300, 300)));
+        win.dispatchEvent(new win.PointerEvent('pointermove', at(200, 220)));
+        win.dispatchEvent(new win.PointerEvent('pointerup', at(200, 220)));
+        assert(Math.abs(canvas.scrollLeft - 100) <= 1 && Math.abs(canvas.scrollTop - 80) <= 1, `Dragging the empty map moves it: ${canvas.scrollLeft},${canvas.scrollTop}`);
+        assert(!win.adminMapEditor.isDirty(), "Moving around does not change the map");
+        doc.getElementById('btn-map-zoom-reset').dispatchEvent(new MouseEvent('click'));
+        assert(win.adminMapEditor.zoom === 1 && doc.getElementById('btn-map-zoom-out').disabled, "Reset zoom fits the map again");
+
+        // Touch screens get a bigger grab area (simulated)
+        const realMatch = win.matchMedia.bind(win);
+        win.matchMedia = (query) => (query === '(pointer: coarse)' ? { matches: true, addEventListener() {} } : realMatch(query));
+        win.adminMapEditor.render();
+        assert(grabSize().width >= 43.5, `On touch screens the resize square is 44px: ${grabSize().width}`);
+        win.matchMedia = realMatch;
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "admin-map-unpublished-leave",
+    name: "Map editor: leaving the page with unpublished changes asks first; nothing is asked without changes, after Discard or for staff",
+    fn: async () => {
+      iframe.style.width = "1200px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        let { win, doc } = getApp();
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        const leaving = () => {
+          const event = new win.Event('beforeunload', { cancelable: true });
+          win.dispatchEvent(event);
+          return event.defaultPrevented;
+        };
+        assert(!leaving(), "No changes: leaving is not stopped");
+        win.adminMapEditor.selectBooth('39');
+        doc.getElementById('map-editor-canvas').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        assert(win.adminMapEditor.isDirty() && leaving(), "Unpublished changes: the browser asks before leaving");
+        win.confirm = () => true;
+        doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+        assert(!leaving(), "After Discard changes: leaving is not stopped");
+        await openAdmin('staff', 'admin.html?as=staff#map');
+        ({ win } = getApp());
+        assert(!leaving(), "Staff are never asked");
+      } finally {
+        iframe.style.width = "100%";
+      }
     }
   },
   {
@@ -2483,7 +2680,8 @@ const testCases = [
         win.confirm = () => true;
         await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
 
-        // 1. A new booth type
+        // 1. A new booth type (Booth types & prices tab)
+        doc.getElementById('tab-types').dispatchEvent(new MouseEvent('click'));
         doc.getElementById('btn-add-type').dispatchEvent(new MouseEvent('click'));
         const fields = { 'type-name-en': 'Crafts', 'type-name-hm': 'Khoom Siv Tes', 'type-short-en': 'Crafts', 'type-short-hm': 'Khoom Tes',
                          'type-size': "10' x 20'", 'type-deposit': '120', 'type-full': '200', 'type-color': '#7c3aed' };
@@ -2492,7 +2690,8 @@ const testCases = [
         submitForm(doc, 'form-type');
         await waitFor(() => doc.querySelector('#types-table-body tr[data-type-key="Crafts"]'), 3000, "The Crafts type should be saved");
 
-        // 2. A booth of that type, published
+        // 2. A booth of that type, published (Booth map tab)
+        doc.getElementById('tab-map').dispatchEvent(new MouseEvent('click'));
         await waitFor(() => Array.from(doc.getElementById('new-booth-type').options).some(o => o.value === 'Crafts'), 2000, "The map editor offers the new type");
         const typeSelect = doc.getElementById('new-booth-type');
         typeSelect.value = 'Crafts';
@@ -2831,7 +3030,7 @@ const testCases = [
       const withCrafts = JSON.parse(JSON.stringify(getApp().win.HAI_DEFAULT_SETTINGS));
       withCrafts.boothTypes.Crafts = { name: { en: 'Crafts', hm: 'Khoom Tes' }, depositPrice: 50, fullPrice: 100, reservable: true, color: '#7c3aed' };
       const bookings = adminTestBookings().concat([rawBooking('old1', 'General', { boothType: 'Crafts', status: 'cancelled', fullPrice: 100, depositPrice: 50 })]);
-      await openAdmin('owner', 'admin.html#map', { beforeLoad: () => { seedBookings(bookings); localStorage.setItem('hai_demo_settings', JSON.stringify(withCrafts)); } });
+      await openAdmin('owner', 'admin.html#types', { beforeLoad: () => { seedBookings(bookings); localStorage.setItem('hai_demo_settings', JSON.stringify(withCrafts)); } });
       const { win, doc } = getApp();
       const fresh = async () => JSON.parse(JSON.stringify(await win.store.getSettings()));
       const refusal = async (settings) => {
@@ -3553,11 +3752,11 @@ const testCases = [
         .slice(0, 5).map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ')[0]}`).join(', ');
       for (const lang of ['en', 'hm']) {
         win.adminApp.setLanguage(lang);
-        for (const section of ['bookings', 'charts', 'map', 'event', 'admins']) {
+        for (const section of ['bookings', 'charts', 'map', 'types', 'event', 'admins']) {
           win.adminApp.showSection(section);
           await new Promise(r => setTimeout(r, 150));
           assert(doc.documentElement.scrollWidth <= win.innerWidth, `[${lang}, ${section}] page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen: ${tooWide()}`);
-          ['bookings', 'charts', 'map', 'event', 'admins'].forEach(name => {
+          ['bookings', 'charts', 'map', 'types', 'event', 'admins'].forEach(name => {
             const tab = doc.getElementById(`tab-${name}`).getBoundingClientRect();
             assert(tab.left >= 0 && tab.right <= win.innerWidth + 1 && tab.height >= 44, `[${lang}] the ${name} tab should be fully visible and at least 44px tall`);
           });

@@ -54,6 +54,7 @@
     const owner = isOwner();
     Object.keys(FIELDS).forEach(id => { document.getElementById(id).readOnly = !owner; });
     document.getElementById('btn-save-event').hidden = !owner;
+    document.getElementById('event-live-note').hidden = !owner;
     document.getElementById('event-staff-note').hidden = owner;
   }
 
