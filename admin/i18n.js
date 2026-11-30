@@ -341,6 +341,24 @@ window.ADMIN_TEXT = {
     charts_aria_list: "Chart: {title}. {items}.",
     charts_aria_booths_item: "{type}: {reserved} reserved, {available} available",
     charts_not_loaded: "The charts could not be drawn (the chart file did not load). The numbers are still shown in the tables.",
+
+    // --- Settings warnings (do not stop saving) ---
+    warnings_title: "Please check (you can still save):",
+    errors_title: "Fix these first (not saved):",
+    warning_booth_outside: "Booth {booth} is outside the map.",
+    warning_booth_overlap: "Booth {booth} overlaps booth {other}.",
+    warning_no_reservable: "No booths are reservable: vendors cannot book anything online.",
+    warning_landmark_outside: "Landmark \"{landmark}\" is outside the map.",
+    warning_type_no_hmong: "Booth type \"{type}\" has no Hmong name.",
+    warning_type_unused: "Booth type \"{type}\" has no booths on the map, so it is not shown in the legend.",
+    warning_type_free: "Booth type \"{type}\" can be booked online but costs $0.",
+    warning_colors_similar: "Booth types \"{type}\" and \"{other}\" have colours that look almost the same.",
+    warning_event_no_name: "The event has no name.",
+    warning_event_no_hmong: "The event name has no Hmong text.",
+    warning_event_sample: "The event name still says \"(sample)\". Change it before going live.",
+    warning_event_no_dates: "The event has no dates.",
+    warning_event_past: "The event dates are in the past.",
+    warning_event_no_contact: "There is no contact email or phone for vendors.",
   },
 
   hm: {
@@ -674,5 +692,23 @@ window.ADMIN_TEXT = {
     charts_aria_list: "Duab qhia: {title}. {items}.",
     charts_aria_booths_item: "{type}: {reserved} ceev lawm, {available} tseem khoob",
     charts_not_loaded: "Kos tsis tau cov duab qhia (daim ntawv duab qhia tsis tau thauj). Cov lej tseem qhia hauv cov rooj.",
+
+    // --- Settings warnings (do not stop saving) ---
+    warnings_title: "Thov kuaj xyuas (koj tseem khaws tau):",
+    errors_title: "Kho cov no ua ntej (tsis tau khaws):",
+    warning_booth_outside: "Booth {booth} nyob sab nraum daim map.",
+    warning_booth_overlap: "Booth {booth} tshooj booth {other}.",
+    warning_no_reservable: "Tsis muaj booth twg ceev tau: cov neeg muag khoom ceev tsis tau dab tsi hauv online.",
+    warning_landmark_outside: "Qhov chaw cim \"{landmark}\" nyob sab nraum daim map.",
+    warning_type_no_hmong: "Hom booth \"{type}\" tsis muaj npe lus Hmoob.",
+    warning_type_unused: "Hom booth \"{type}\" tsis muaj booth nyob ntawm daim map, yog li tsis qhia hauv cov xim piav qhia.",
+    warning_type_free: "Hom booth \"{type}\" ceev tau hauv online tab sis tus nqi yog $0.",
+    warning_colors_similar: "Hom booth \"{type}\" thiab \"{other}\" muaj xim zoo ib yam li.",
+    warning_event_no_name: "Lub koob tsheej tsis muaj npe.",
+    warning_event_no_hmong: "Lub npe koob tsheej tsis muaj lus Hmoob.",
+    warning_event_sample: "Lub npe koob tsheej tseem hais tias \"(sample)\". Hloov ua ntej siv tiag.",
+    warning_event_no_dates: "Lub koob tsheej tsis muaj hnub.",
+    warning_event_past: "Cov hnub koob tsheej dhau lawm.",
+    warning_event_no_contact: "Tsis muaj email lossis xov tooj rau cov neeg muag khoom tiv tauj.",
   }
 };

@@ -131,6 +131,54 @@
     }
   }
 
+  // --- SETTINGS: SAVING ONE PART AND TELLING THE OTHER TABS ---
+  // The map editor, booth types and event details each change only their
+  // own part of the settings. saveSettingsPart reads the latest saved
+  // settings, lets `change(copy)` change its part, and saves through the
+  // store (owners only, checked there). Every tab that registered with
+  // onSettings(fn) is then told about the new settings.
+  const settingsListeners = [];
+
+  function settingsSaved(saved) {
+    settings = saved;
+    settingsListeners.forEach(fn => fn(saved));
+  }
+
+  async function saveSettingsPart(part, change) {
+    const copy = JSON.parse(JSON.stringify(await store.getSettings()));
+    change(copy);
+    const saved = await store.saveSettings(copy, part);
+    settingsSaved(saved);
+    return saved;
+  }
+
+  // --- PROBLEMS AND WARNINGS LISTS ---
+  // Show settings problems (they stop saving) and warnings (they do not)
+  // in a box: problems are { code, values } from store.checkSettings,
+  // warnings come from store.settingsWarnings.
+  function showChecks(boxId, problems, warnings) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    box.innerHTML = '';
+    addCheckList(box, 'errors_title', 'problem-list', (problems || []).map(p => ({ key: `backup_error_${p.code}`, values: p.values })));
+    addCheckList(box, 'warnings_title', 'warning-list', (warnings || []).map(w => ({ key: `warning_${w.code}`, values: w.values })));
+    box.hidden = !box.children.length;
+  }
+
+  function addCheckList(box, titleKey, className, items) {
+    if (!items.length) return;
+    const title = makeEl('p', `${className}-title`);
+    setText(title, titleKey);
+    box.appendChild(title);
+    const list = makeEl('ul', className);
+    items.slice(0, 30).forEach(item => {
+      const li = makeEl('li');
+      setText(li, TEXT.en[item.key] ? item.key : 'error_unexpected', item.values);
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+
   // Text name for an error from auth.js or store.js (falls back to a general message)
   function errorKey(err, prefix) {
     const key = `${prefix || 'auth_error_'}${err && err.code}`;
@@ -371,6 +419,10 @@
     hideMessage: hideMessage,
     errorKey: errorKey,
     whileSaving: whileSaving,
+    saveSettingsPart: saveSettingsPart,
+    settingsSaved: settingsSaved,
+    onSettings: (fn) => settingsListeners.push(fn),
+    showChecks: showChecks,
     safeNext: safeNext,
     get nextAddress() { return nextAddress; },
     showSection: showSection,

@@ -290,6 +290,46 @@ const testCases = [
     }
   },
   {
+    id: "settings-checker",
+    name: "Settings checker: the starting template has no problems; plain-language warnings for overlaps, missing Hmong, no bookable booths, booths outside the map",
+    fn: async () => {
+      await openAdmin('owner');
+      const { win } = getApp();
+      const checked = win.store.checkSettings(JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS)));
+      assert(checked.problems.length === 0, `event-settings.default.js should pass checkSettings with no problems: ${JSON.stringify(checked.problems)}`);
+      assert(checked.settings.landmarks.length > 5 && checked.settings.boothTypes.Food.color === '#ffcc80', "Landmarks and colours are kept");
+      const codes = (settings) => win.store.settingsWarnings(settings, '2026-01-01').map(w => w.code);
+      assert(!codes(checked.settings).some(c => ['booth_overlap', 'booth_outside', 'no_reservable', 'type_no_hmong'].includes(c)),
+        `The template should have no map or name warnings: ${codes(checked.settings)}`);
+
+      const s = JSON.parse(JSON.stringify(checked.settings));
+      s.booths.find(b => b.id === '13').y = s.booths.find(b => b.id === '12').y + 5; // overlaps 12
+      s.booths.find(b => b.id === '40').x = s.map.width - 5;                          // sticks out
+      s.boothTypes.Boba.name.hm = '';
+      s.boothTypes.Food.color = '#90caf8';                                             // almost the Fruits colour
+      const warnings = win.store.settingsWarnings(s, '2026-01-01');
+      const text = (w) => win.fillText(win.ADMIN_TEXT.en[`warning_${w.code}`], w.values);
+      const all = warnings.map(text);
+      assert(all.includes('Booth 13 overlaps booth 12.') || all.includes('Booth 12 overlaps booth 13.'), `Overlap warning expected: ${all}`);
+      assert(all.includes('Booth 40 is outside the map.'), `Outside warning expected: ${all}`);
+      assert(all.includes('Booth type "Boba/Specialty Drink" has no Hmong name.'), `Hmong name warning expected: ${all}`);
+      assert(all.some(t => t.includes('look almost the same')), `Similar colour warning expected: ${all}`);
+      warnings.forEach(w => assert(win.ADMIN_TEXT.hm[`warning_${w.code}`], `Hmong text missing for warning_${w.code}`));
+
+      Object.values(s.boothTypes).forEach(t => { t.reservable = false; });
+      assert(codes(s).includes('no_reservable'), "No reservable booths is a warning");
+      assert(win.store.checkSettings(s).problems.length === 0, "Warnings are not problems: the settings can still be saved");
+
+      // Problems (errors) for wrong values
+      const bad = JSON.parse(JSON.stringify(checked.settings));
+      bad.event.venue.mapUrl = 'javascript:alert(1)';
+      bad.boothTypes.Food.color = 'red';
+      bad.landmarks.push({ kind: 'text', x: -5, y: 1, text: { en: 'x' } });
+      const problems = win.store.checkSettings(bad).problems.map(p => p.code);
+      ['map_url', 'type_color', 'landmark'].forEach(code => assert(problems.includes(code), `Expected the problem "${code}": ${problems}`));
+    }
+  },
+  {
     id: "pricing-rules",
     name: "Booths pricing rules consistency",
     fn: async () => {

@@ -619,6 +619,26 @@ body.panel-open {
   gap: 4px;
 }
 
+/* Warnings before saving settings (they do not stop saving) */
+.warning-list {
+  color: #92400e;
+  font-size: 0.9rem;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.problem-list-title,
+.warning-list-title {
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.checks-box {
+  margin: 8px 0;
+}
+
 /* Links that look like small buttons (e.g. "Receipt"), 44px tall to tap */
 .btn-link {
   display: inline-flex;

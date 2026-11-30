@@ -480,6 +480,92 @@
   }
 
   // ===========================================================================
+  // SETTINGS WARNINGS - things that are allowed but probably a mistake
+  // settingsWarnings(settings) takes settings that passed checkSettings and
+  // returns a list of { area, code, values }:
+  //   area    'map', 'types' or 'event' (which admin form shows it)
+  //   code    the admin page shows the text "warning_<code>"
+  // Warnings never stop saving; problems from checkSettings do.
+  // ===========================================================================
+  const SIMILAR_COLOR_DISTANCE = 40; // colours closer than this look the same
+
+  function typeLabel(settings, key) {
+    const type = settings.boothTypes[key];
+    return (type && type.name && type.name.en) || key;
+  }
+
+  function boothWarnings(settings) {
+    const list = [];
+    const booths = settings.booths;
+    booths.forEach((a, i) => {
+      if (a.x + a.w > settings.map.width || a.y + a.h > settings.map.height) list.push({ area: 'map', code: 'booth_outside', values: { booth: a.id } });
+      for (let j = i + 1; j < booths.length; j++) {
+        const b = booths[j];
+        if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+          list.push({ area: 'map', code: 'booth_overlap', values: { booth: a.id, other: b.id } });
+        }
+      }
+    });
+    const prereserved = settings.prereservedIds || [];
+    const bookable = booths.some(b => settings.boothTypes[b.type] && settings.boothTypes[b.type].reservable && !prereserved.includes(b.id));
+    if (!bookable) list.push({ area: 'map', code: 'no_reservable' });
+    return list;
+  }
+
+  function landmarkWarnings(settings) {
+    return (settings.landmarks || []).map((mark, index) => {
+      const right = mark.kind === 'line' ? Math.max(mark.x, mark.x2) : mark.x + (mark.w || 0);
+      const bottom = mark.kind === 'line' ? Math.max(mark.y, mark.y2) : mark.y + (mark.h || 0);
+      if (right <= settings.map.width && bottom <= settings.map.height) return null;
+      return { area: 'map', code: 'landmark_outside', values: { landmark: (mark.text && mark.text.en) || `#${index + 1}` } };
+    }).filter(Boolean);
+  }
+
+  function colorDistance(a, b) {
+    const rgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    const [x, y] = [rgb(a), rgb(b)];
+    return Math.sqrt(x.reduce((sum, v, i) => sum + (v - y[i]) * (v - y[i]), 0));
+  }
+
+  function typeWarnings(settings) {
+    const list = [];
+    const keys = Object.keys(settings.boothTypes);
+    const used = new Set(settings.booths.map(b => b.type));
+    keys.forEach((key, i) => {
+      const type = settings.boothTypes[key];
+      const values = { type: typeLabel(settings, key) };
+      if (!type.name.hm || !type.shortName.hm) list.push({ area: 'types', code: 'type_no_hmong', values });
+      if (!used.has(key)) list.push({ area: 'types', code: 'type_unused', values });
+      if (type.reservable && type.fullPrice === 0) list.push({ area: 'types', code: 'type_free', values });
+      keys.slice(i + 1).forEach(other => {
+        if (colorDistance(typeColor(type), typeColor(settings.boothTypes[other])) < SIMILAR_COLOR_DISTANCE) {
+          list.push({ area: 'types', code: 'colors_similar', values: { type: values.type, other: typeLabel(settings, other) } });
+        }
+      });
+    });
+    return list;
+  }
+
+  function eventWarnings(settings, today) {
+    const event = settings.event;
+    const list = [];
+    const add = (code) => list.push({ area: 'event', code: code, values: {} });
+    if (!event.name.en) add('event_no_name');
+    else if (!event.name.hm) add('event_no_hmong');
+    if (/\(sample\)|\(piv txwv\)/i.test(`${event.name.en} ${event.name.hm}`)) add('event_sample');
+    if (!event.dates.start) add('event_no_dates');
+    else if ((event.dates.end || event.dates.start) < today) add('event_past');
+    if (!event.contact.email && !event.contact.phone) add('event_no_contact');
+    return list;
+  }
+
+  function settingsWarnings(settings, today) {
+    if (!settings) return [];
+    const day = today || new Date().toISOString().slice(0, 10);
+    return boothWarnings(settings).concat(landmarkWarnings(settings), typeWarnings(settings), eventWarnings(settings, day));
+  }
+
+  // ===========================================================================
   // PAYMENTS AND DERIVED FIELDS
   // ===========================================================================
   const PAYMENT_METHODS = ['paypal', 'card', 'cash', 'check', 'other'];
@@ -1357,7 +1443,12 @@
 
   // Owners only (checked here, not only on the page). The settings are
   // checked and rebuilt from the known fields before they are saved.
-  async function saveSettings(settings) {
+  // `part` (optional) says what was changed, for the history log.
+  const SETTINGS_PARTS = {
+    map: 'Booth map published', types: 'Booth types and prices saved', event: 'Event details saved'
+  };
+
+  async function saveSettings(settings, part) {
     await requireOwner();
     const checked = checkSettings(settings);
     if (!checked.settings) {
@@ -1366,7 +1457,8 @@
       throw error;
     }
     const saved = await backend.saveSettings(checked.settings);
-    await logHistory('settings_saved', '', 'Event settings saved');
+    const known = Object.prototype.hasOwnProperty.call(SETTINGS_PARTS, part);
+    await logHistory('settings_saved', '', known ? SETTINGS_PARTS[part] : 'Event settings saved', known ? { part: part } : undefined);
     return saved;
   }
 
@@ -1409,6 +1501,9 @@
     buildDemoSeed: buildDemoSeed,
     matchesQuery: matchesQuery,
     checkSettings: checkSettings,
+    settingsWarnings: settingsWarnings,
+    idPattern: ID_PATTERN,                     // booth ids and booth type keys
+    hexColor: HEX_COLOR,                       // colours like "#ffcc80"
     fieldLimits: FIELD_LIMITS,
     settingsLimits: SETTINGS_LIMITS,
 
