@@ -23,9 +23,12 @@
        name, email, phone, business, notes,
        status: 'active' | 'cancelled', cancelReason, cancelledAt,
        fullPrice, depositPrice,           price of the booth when it was booked
-       payments: [ { amount, method, demo, txId, date, recordedBy } ],
+       payments: [ { amount, method, demo, txId, date, recordedBy,
+                     voided, voidedBy, voidedAt, voidReason } ],   oldest first
        createdAt, date,
-       amountPaid, balanceDue,            worked out from payments and fullPrice
+       amountPaid, balanceDue,            worked out from the payments that are
+                                          not voided; a cancelled booking's
+                                          balanceDue is always 0
        pricePaid, payMode, transactionId  older text fields, kept in step }
 
    `id` is the booth id for the first booking of a booth ("14"), and e.g.
@@ -177,7 +180,7 @@
 
   // --- INPUT LIMITS ---
   // The same limits as the form fields (maxlength) on the pages.
-  const FIELD_LIMITS = { name: 100, business: 100, email: 254, phone: 30, notes: 1000, cancelReason: 500, txId: 100 };
+  const FIELD_LIMITS = { name: 100, business: 100, email: 254, phone: 30, notes: 1000, cancelReason: 500, voidReason: 500, txId: 100 };
 
   // Throw an error if a text field is too long (code "invalid_field")
   function checkFieldLimits(fields) {
@@ -408,14 +411,27 @@
     ].filter(p => p.amount > 0);
   }
 
+  // Payments that count (voided payments stay listed but do not count)
+  function countedPayments(booking) {
+    return booking.payments.filter(p => !p.voided);
+  }
+
+  // Payments oldest first. Payments with the same date keep their order.
+  function sortPayments(payments) {
+    return payments.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+
   // Fill in amountPaid and balanceDue, and keep the older text fields
   // (pricePaid, payMode, transactionId) in step with the payments.
+  // A cancelled booking owes nothing: its balance due is always 0.
   function addDerivedFields(booking) {
-    booking.amountPaid = cents(booking.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
-    booking.balanceDue = cents(Math.max(0, booking.fullPrice - booking.amountPaid));
+    const counted = countedPayments(booking);
+    booking.amountPaid = cents(counted.reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
+    const owed = cents(Math.max(0, booking.fullPrice - booking.amountPaid));
+    booking.balanceDue = booking.status === 'cancelled' ? 0 : owed;
     booking.pricePaid = `$${booking.amountPaid}`;
-    booking.payMode = booking.balanceDue > 0 ? 'Deposit Payment Only' : 'Full Registration Fee';
-    booking.transactionId = booking.payments.map(p => p.txId).filter(Boolean).join(' / ');
+    booking.payMode = owed > 0 ? 'Deposit Payment Only' : 'Full Registration Fee';
+    booking.transactionId = counted.map(p => p.txId).filter(Boolean).join(' / ');
     booking.date = displayDate(booking.createdAt) || booking.date || '';
     return booking;
   }
@@ -435,7 +451,7 @@
     booking.fullPrice = cents(booking.fullPrice ?? type.fullPrice ?? moneyFromText(booking.pricePaid));
     booking.depositPrice = cents(booking.depositPrice ?? type.depositPrice ?? booking.fullPrice);
     if (!Array.isArray(booking.payments)) booking.payments = legacyPayments(booking, booking.depositPrice);
-    booking.payments = booking.payments.map(p => Object.assign({}, p, { amount: cents(p.amount) }));
+    booking.payments = sortPayments(booking.payments.map(p => Object.assign({}, p, { amount: cents(p.amount) })));
     return addDerivedFields(booking);
   }
 
@@ -453,6 +469,7 @@
   function checkPayment(payment, balanceDue, recordedBy) {
     const amount = cents(payment.amount);
     if (!(amount > 0)) throw storeError('invalid_amount', 'The amount must be more than 0.');
+    if (!hasCents(Number(payment.amount))) throw storeError('invalid_amount', 'The amount can have at most 2 decimals (cents).');
     if (amount > cents(balanceDue)) throw storeError('amount_too_high', 'The amount is more than the balance due.');
     if (!PAYMENT_METHODS.includes(payment.method)) throw storeError('invalid_method', 'Unknown payment method.');
     const date = payment.date ? new Date(payment.date) : new Date();
@@ -770,7 +787,7 @@
   // Can the older table (without the new columns) hold this booking?
   function fitsOlderTable(booking) {
     return booking.status === 'active' && !booking.notes &&
-           booking.payments.every(p => p.method === 'paypal' || p.method === 'card');
+           booking.payments.every(p => (p.method === 'paypal' || p.method === 'card') && !p.voided);
   }
 
   function requireNewColumns(booking) {
@@ -1021,10 +1038,35 @@
     return { id, seq };
   }
 
+  // --- ONE CHANGE AT A TIME ---
+  // While a booking is being saved, a second change to the same booking (or
+  // a second booking of the same booth) is refused with the code "busy".
+  // This stops a double click from saving a payment twice.
+  const busyKeys = new Set();
+
+  async function oneAtATime(keys, work) {
+    if (keys.some(key => busyKeys.has(key))) {
+      throw storeError('busy', 'This booking is being saved already. Please wait a moment.');
+    }
+    keys.forEach(key => busyKeys.add(key));
+    try {
+      return await work();
+    } finally {
+      keys.forEach(key => busyKeys.delete(key));
+    }
+  }
+
+  const bookingKey = (id) => `booking:${id}`;
+  const boothKey = (boothId) => `booth:${boothId}`;
+
   // Save a new booking. Payments may be given as `payments` (new shape) or
   // as the older pricePaid + transactionId fields.
   async function addBooking(details) {
     checkFieldLimits(details);
+    return oneAtATime([boothKey(details.boothId)], () => addBookingNow(details));
+  }
+
+  async function addBookingNow(details) {
     const settings = await backend.getSettings();
     const bookings = await listBookings();
     checkBoothFree(bookings, details.boothId);
@@ -1056,58 +1098,99 @@
 
   async function updateBooking(id, changes) {
     checkFieldLimits(changes);
-    const booking = await getBooking(id);
-    const changed = EDITABLE_FIELDS.filter(f => changes[f] !== undefined && String(changes[f]) !== String(booking[f] ?? ''));
-    changed.forEach(field => { booking[field] = String(changes[field]); });
-    if (!changed.length) return booking;
-    booking.updatedAt = new Date().toISOString();
-    await backend.save(booking);
-    await logHistory('booking_edited', booking.id, `Booth ${booking.boothId}: changed ${changed.join(', ')}`);
-    return booking;
+    return oneAtATime([bookingKey(id)], async () => {
+      const booking = await getBooking(id);
+      const changed = EDITABLE_FIELDS.filter(f => changes[f] !== undefined && String(changes[f]) !== String(booking[f] ?? ''));
+      changed.forEach(field => { booking[field] = String(changes[field]); });
+      if (!changed.length) return booking;
+      booking.updatedAt = new Date().toISOString();
+      await backend.save(booking);
+      await logHistory('booking_edited', booking.id, `Booth ${booking.boothId}: changed ${changed.join(', ')}`);
+      return booking;
+    });
   }
 
   // Add a payment: { amount, method, txId, date }. It may not be more than
   // the balance due, and the booking must not be cancelled.
   async function addPayment(id, details) {
-    const booking = await getBooking(id);
-    if (booking.status === 'cancelled') throw storeError('booking_cancelled', 'This booking is cancelled.');
-    const payment = checkPayment(details, booking.balanceDue, await actorName());
-    booking.payments.push(payment);
-    addDerivedFields(booking);
-    booking.updatedAt = new Date().toISOString();
-    await backend.save(booking);
-    await logHistory('payment_recorded', booking.id,
-      `Payment of $${payment.amount} (${payment.method}${payment.txId ? ', ' + payment.txId : ''}) for booth ${booking.boothId}`);
-    return booking;
+    return oneAtATime([bookingKey(id)], async () => {
+      const booking = await getBooking(id);
+      if (booking.status === 'cancelled') throw storeError('booking_cancelled', 'This booking is cancelled.');
+      const payment = checkPayment(details, booking.balanceDue, await actorName());
+      booking.payments = sortPayments(booking.payments.concat([payment]));
+      addDerivedFields(booking);
+      booking.updatedAt = new Date().toISOString();
+      await backend.save(booking);
+      await logHistory('payment_recorded', booking.id,
+        `Payment of $${payment.amount} (${payment.method}${payment.txId ? ', ' + payment.txId : ''}) for booth ${booking.boothId}`);
+      return booking;
+    });
+  }
+
+  // Online payments (PayPal, card) can only be voided by an owner, because
+  // the money has to be refunded through PayPal or the card company.
+  const ONLINE_METHODS = ['paypal', 'card'];
+
+  // Void a payment that was entered by mistake or refunded. `index` is the
+  // payment's place in booking.payments (oldest first). The payment stays
+  // listed (marked voided, with who, when and why) but no longer counts.
+  async function voidPayment(id, index, reason) {
+    checkFieldLimits({ voidReason: reason });
+    const admin = await signedInAdmin();
+    if (!admin) throw storeError('not_signed_in', 'Please sign in first.');
+    return oneAtATime([bookingKey(id)], async () => {
+      const booking = await getBooking(id);
+      const payment = booking.payments[index];
+      if (!payment) throw storeError('payment_not_found', 'This payment was not found.');
+      if (payment.voided) throw storeError('already_voided', 'This payment is already voided.');
+      if (ONLINE_METHODS.includes(payment.method) && admin.role !== 'owner') {
+        throw storeError('owner_only', 'Only an owner can void an online payment.');
+      }
+      Object.assign(payment, {
+        voided: true, voidedBy: admin.email, voidedAt: new Date().toISOString(), voidReason: String(reason || '').trim()
+      });
+      addDerivedFields(booking);
+      booking.updatedAt = payment.voidedAt;
+      await backend.save(booking);
+      const why = payment.voidReason ? `: ${payment.voidReason}` : '';
+      await logHistory('payment_voided', booking.id, `Payment of $${payment.amount} (${payment.method}) for booth ${booking.boothId} voided${why}`);
+      return booking;
+    });
   }
 
   // Cancel a booking: the booth becomes free again on the public map
   async function cancelBooking(id, reason) {
     checkFieldLimits({ cancelReason: reason });
-    const booking = await getBooking(id);
-    if (booking.status === 'cancelled') return booking;
-    booking.status = 'cancelled';
-    booking.cancelReason = String(reason || '').trim();
-    booking.cancelledAt = new Date().toISOString();
-    await backend.save(booking);
-    const why = booking.cancelReason ? `: ${booking.cancelReason}` : '';
-    await logHistory('booking_cancelled', booking.id, `Booth ${booking.boothId} (${booking.business}) cancelled${why}`);
-    return booking;
+    return oneAtATime([bookingKey(id)], async () => {
+      const booking = await getBooking(id);
+      if (booking.status === 'cancelled') return booking;
+      booking.status = 'cancelled';
+      booking.cancelReason = String(reason || '').trim();
+      booking.cancelledAt = new Date().toISOString();
+      addDerivedFields(booking);
+      await backend.save(booking);
+      const why = booking.cancelReason ? `: ${booking.cancelReason}` : '';
+      await logHistory('booking_cancelled', booking.id, `Booth ${booking.boothId} (${booking.business}) cancelled${why}`);
+      return booking;
+    });
   }
 
   // Undo a cancellation, only if nobody else has booked the booth since
   async function restoreBooking(id) {
-    const bookings = await listBookings();
-    const booking = bookings.find(b => b.id === id);
-    if (!booking) throw storeError('not_found', `No booking found with id ${id}.`);
-    if (booking.status === 'active') return booking;
-    checkBoothFree(bookings, booking.boothId, booking.id);
-    booking.status = 'active';
-    booking.cancelReason = '';
-    booking.cancelledAt = '';
-    await backend.save(booking);
-    await logHistory('booking_restored', booking.id, `Booth ${booking.boothId} (${booking.business}) restored`);
-    return booking;
+    const before = await getBooking(id);
+    return oneAtATime([bookingKey(id), boothKey(before.boothId)], async () => {
+      const bookings = await listBookings();
+      const booking = bookings.find(b => b.id === id);
+      if (booking.status === 'active') return booking;
+      checkBoothFree(bookings, booking.boothId, booking.id);
+      booking.status = 'active';
+      booking.cancelReason = '';
+      booking.cancelledAt = '';
+      addDerivedFields(booking);
+      await backend.save(booking);
+      await logHistory('booking_restored', booking.id, `Booth ${booking.boothId} (${booking.business}) restored`);
+      return booking;
+    });
   }
 
   // Vendor lookup: only active bookings can be found
@@ -1154,6 +1237,7 @@
     findBooking: findBooking,
     updateBooking: updateBooking,
     addPayment: addPayment,
+    voidPayment: voidPayment,
     cancelBooking: cancelBooking,
     restoreBooking: restoreBooking,
     listHistory: listHistory,
@@ -1168,6 +1252,7 @@
     bookingStatus: bookingStatus,
     paymentFromTxId: paymentFromTxId,
     paymentMethods: PAYMENT_METHODS,
+    onlineMethods: ONLINE_METHODS,
     resolveMode: resolveMode,
     buildDemoSeed: buildDemoSeed,
     matchesQuery: matchesQuery,

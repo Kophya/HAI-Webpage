@@ -323,10 +323,26 @@
                   <th scope="col" data-i18n="th_reference">Reference</th>
                   <th scope="col" class="num" data-i18n="th_amount">Amount</th>
                   <th scope="col" data-i18n="th_recorded_by">Recorded by</th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
                 </tr>
               </thead>
               <tbody id="detail-payments"></tbody>
             </table>
+          </div>
+
+          <!-- Void confirmation: "Void $200 cash payment?" -->
+          <div class="confirm-box" id="void-confirm" role="alertdialog" aria-labelledby="void-confirm-text" hidden>
+            <p id="void-confirm-text"></p>
+            <p class="muted" data-i18n="void_explain">The payment stays in the list, marked as voided, and no longer counts as paid. Any refund is arranged separately.</p>
+            <div class="field">
+              <label for="void-reason" data-i18n="label_void_reason">Reason (optional)</label>
+              <input id="void-reason" type="text" maxlength="500" autocomplete="off">
+              <p class="field-error" id="void-reason-error" hidden></p>
+            </div>
+            <div class="button-row">
+              <button class="btn-danger" id="btn-void-confirm" type="button" data-i18n="btn_void_confirm">Yes, void this payment</button>
+              <button class="btn-small" id="btn-void-keep" type="button" data-i18n="btn_void_keep">No, keep it</button>
+            </div>
           </div>
         </div>
 

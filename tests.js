@@ -1459,7 +1459,7 @@ const testCases = [
       const extra = Object.keys(hm).filter(key => !(key in en));
       assert(extra.length === 0, `Only in the Hmong admin table: ${extra.join(', ')}`);
       // Texts that are meant to be the same in both languages (names, codes)
-      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo'];
+      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo', 'void_method_paypal'];
       const same = Object.keys(en).filter(key => en[key] === hm[key] && !SAME_ON_PURPOSE.includes(key));
       assert(same.length === 0, `These Hmong admin texts are still English: ${same.join(', ')}`);
 
@@ -1796,7 +1796,7 @@ const testCases = [
       const cancelled = await win.store.getBooking('39');
       assert(cancelled.status === 'cancelled' && cancelled.cancelReason === 'Moved away', "The booking and reason should be saved as cancelled");
       assert(!isShown(doc.getElementById('btn-cancel-booking')) && !isShown(doc.getElementById('form-payment')), "A cancelled booking cannot be cancelled again or paid");
-      assert(!tableBoothIds(doc).includes('39'), "The cancelled booking leaves the 'Active' list");
+      assert(tableBoothIds(doc).includes('39'), "The just-cancelled booking stays in the list until the filters change (so it can be undone)");
 
       doc.getElementById('btn-restore-booking').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => !isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore did not finish");
@@ -1912,6 +1912,212 @@ const testCases = [
     }
   },
   // ===========================================================================
+  // ADMIN DATA INTEGRITY: double clicks, voiding payments, cancelled balances
+  // ===========================================================================
+  {
+    id: "admin-double-submit",
+    name: "Admin bookings: clicking Save twice saves once (payment, cancel, restore, edit, walk-in), and the store refuses overlapping changes",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const historyCount = async (action, id) => (await win.store.listHistory(id)).filter(e => e.action === action).length;
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+
+      // Record payment, twice in a row
+      doc.getElementById('payment-amount').value = '100';
+      submitForm(doc, 'form-payment');
+      assert(doc.getElementById('btn-record-payment').disabled, "Record payment should be disabled while saving");
+      submitForm(doc, 'form-payment');
+      await waitFor(() => !doc.getElementById('btn-record-payment').disabled, 3000, "Record payment should be enabled again after saving");
+      assert((await win.store.getBooking('14')).payments.length === 2, "Two clicks must save one payment");
+      assert(await historyCount('payment_recorded', '14') === 1, "Two clicks must log one history entry");
+
+      // Edit, twice in a row
+      doc.getElementById('edit-notes').value = 'Twice';
+      submitForm(doc, 'form-edit-booking');
+      assert(doc.getElementById('btn-save-booking').disabled, "Save changes should be disabled while saving");
+      submitForm(doc, 'form-edit-booking');
+      await waitFor(() => !doc.getElementById('btn-save-booking').disabled, 3000, "Save changes should be enabled again");
+      assert(await historyCount('booking_edited', '14') === 1, "Two clicks on Save changes must log one change");
+
+      // Cancel ("Yes"), twice in a row; then Restore twice
+      doc.getElementById('btn-cancel-booking').dispatchEvent(new MouseEvent('click'));
+      const yes = doc.getElementById('btn-cancel-confirm');
+      yes.dispatchEvent(new MouseEvent('click'));
+      assert(yes.disabled, "'Yes, cancel' should be disabled while saving");
+      yes.dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore should appear after cancelling");
+      assert(!yes.disabled, "'Yes, cancel' should be enabled again afterwards");
+      assert(await historyCount('booking_cancelled', '14') === 1, "Two clicks on Yes must cancel once");
+      const restore = doc.getElementById('btn-restore-booking');
+      restore.dispatchEvent(new MouseEvent('click'));
+      assert(restore.disabled, "Restore should be disabled while saving");
+      restore.dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => !isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore did not finish");
+      assert(await historyCount('booking_restored', '14') === 1, "Two clicks on Restore must restore once");
+      doc.getElementById('btn-detail-close').dispatchEvent(new MouseEvent('click'));
+
+      // Walk-in Save, twice in a row
+      doc.getElementById('btn-add-walkin').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('walkin-booth').value = '16';
+      doc.getElementById('walkin-name').value = 'Twice';
+      doc.getElementById('walkin-business').value = 'Twice Foods';
+      submitForm(doc, 'form-walkin');
+      assert(doc.getElementById('btn-walkin-save').disabled, "Add booking should be disabled while saving");
+      submitForm(doc, 'form-walkin');
+      await waitFor(() => !isShown(doc.getElementById('walkin-panel')), 3000, "Walk-in panel should close after saving");
+      assert((await win.store.listBookings()).filter(b => b.boothId === '16').length === 1, "Two clicks must add one walk-in booking");
+      assert(!isShown(doc.getElementById('walkin-message')), "The second click must not show an error");
+
+      // The store itself refuses a second change to the same booking while one is being saved
+      const results = await Promise.allSettled([
+        win.store.addPayment('21', { amount: 100, method: 'cash' }),
+        win.store.addPayment('21', { amount: 100, method: 'cash' })
+      ]);
+      assert(results.filter(r => r.status === 'fulfilled').length === 1, "Only one of two overlapping payments may be saved");
+      assert(results.some(r => r.status === 'rejected' && r.reason.code === 'busy'), "The other is refused with code 'busy'");
+      assert((await win.store.getBooking('21')).payments.length === 1 && await historyCount('payment_recorded', '21') === 1, "One payment and one history entry");
+      const twoBookings = await Promise.allSettled([
+        win.store.addBooking({ boothId: '17', name: 'A', email: '', phone: '1', business: 'A' }),
+        win.store.addBooking({ boothId: '17', name: 'B', email: '', phone: '1', business: 'B' })
+      ]);
+      assert(twoBookings.filter(r => r.status === 'fulfilled').length === 1, "Two overlapping bookings of one booth: only one is saved");
+      assert((await win.store.listBookings()).filter(b => b.boothId === '17').length === 1, "Booth 17 has one booking");
+    }
+  },
+  {
+    id: "admin-void-payment",
+    name: "Admin bookings: void a payment (staff: cash/check/other; owner: also online), kept listed but not counted",
+    fn: async () => {
+      await openAdmin('staff', 'admin.html', { beforeLoad: () => {
+        const list = adminTestBookings();
+        list[0].payments.push(rawPayment(200, 'cash', '', '2026-11-02T15:00:00.000Z'));
+        seedBookings(list);
+      } });
+      let { win, doc } = getApp();
+      await waitFor(() => doc.querySelectorAll('#bookings-table-body tr').length > 0, 3000, "The bookings table did not fill in");
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      const voidButtons = () => Array.from(doc.querySelectorAll('#detail-payments [data-void-payment]')).filter(isShown);
+      assert(voidButtons().length === 1, `Staff can void the cash payment but not the PayPal one; got ${voidButtons().length} Void buttons`);
+      let error = null;
+      try { await win.store.voidPayment('14', 0, 'test'); } catch (err) { error = err; }
+      assert(error && error.code === 'owner_only', `Staff voiding an online payment must be refused with owner_only, got ${error && error.code}`);
+
+      voidButtons()[0].dispatchEvent(new MouseEvent('click'));
+      const question = doc.getElementById('void-confirm-text').textContent;
+      assert(isShown(doc.getElementById('void-confirm')) && question === 'Void $200 cash payment?', `The question should be "Void $200 cash payment?", got "${question}"`);
+      assert((await win.store.getBooking('14')).payments.every(p => !p.voided), "Nothing is voided before confirming");
+      doc.getElementById('void-reason').value = 'Typed twice';
+      doc.getElementById('btn-void-confirm').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.querySelector('#detail-payments .payment-voided'), 3000, "The voided payment should stay listed, marked as voided");
+      const saved = await win.store.getBooking('14');
+      const voided = saved.payments[1];
+      assert(voided.voided && voided.voidedBy === 'staff@example.com' && voided.voidReason === 'Typed twice' && voided.voidedAt, "Who, when and why are saved");
+      assert(saved.amountPaid === 1000 && saved.balanceDue === 500, `A voided payment does not count: paid ${saved.amountPaid}, due ${saved.balanceDue}`);
+      const note = doc.querySelector('#detail-payments .void-note').textContent;
+      assert(note.includes('Voided by staff@example.com') && note.includes('Typed twice'), `The note should say who voided it and why: ${note}`);
+      const struck = win.getComputedStyle(doc.querySelector('#detail-payments .payment-voided td.num')).textDecorationLine;
+      assert(struck.includes('line-through'), "A voided payment's amount is struck through");
+      const row = (id) => doc.querySelector(`#bookings-table-body tr[data-booking-id="${id}"]`);
+      assert(Array.from(row('14').children).find(td => td.getAttribute('data-label') === 'Balance due').textContent === '$500', "The table balance ignores the voided payment");
+      await waitFor(() => doc.getElementById('detail-history').textContent.includes('Payment voided'), 2000, "Voiding is logged in the history");
+
+      // CSV: payments file lists the voided payment with a Voided column; booking totals ignore it
+      const files = catchDownloads(win);
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "Export payments did not offer a file");
+      const lines = files[0].text.slice(1).split('\r\n').filter(Boolean);
+      assert(lines[0].includes('"Voided"'), `The payments CSV needs a Voided column: ${lines[0]}`);
+      assert(lines.some(l => l.startsWith('"14",') && l.includes('"200.00"') && l.includes('"yes"') && l.includes('Typed twice')), "The voided payment is in the payments CSV, marked yes");
+      doc.getElementById('btn-export-csv').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 2, 2000, "Export to Excel did not offer a file");
+      assert(files[1].text.includes('"1000.00","500.00","1500.00"'), "The bookings CSV counts only payments that are not voided");
+
+      // The owner can void an online payment
+      await win.auth.signOut();
+      await win.auth.signIn('owner@example.com', 'demo');
+      const afterOwner = await win.store.voidPayment('14', 0, 'Refunded in PayPal');
+      assert(afterOwner.payments[0].voided && afterOwner.amountPaid === 0 && afterOwner.balanceDue === 1500, "An owner can void an online payment");
+      error = null;
+      try { await win.store.voidPayment('14', 0, 'again'); } catch (err) { error = err; }
+      assert(error && error.code === 'already_voided', "A payment can only be voided once");
+
+      // The receipt lists the voided payments struck through and does not count them
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=14'); });
+      ({ win, doc } = getApp());
+      assert(doc.querySelectorAll('.receipt-payments .payment-voided').length === 2, "The receipt marks both voided payments");
+      const total = Array.from(doc.querySelectorAll('.receipt-line')).find(l => l.textContent.startsWith('Total paid'));
+      assert(total.textContent.includes('$0'), `Receipt total paid should be $0, got ${total.textContent}`);
+    }
+  },
+  {
+    id: "admin-cancelled-balance",
+    name: "Admin bookings: a cancelled booking owes $0 everywhere; cancelling a paid booking mentions refunds; it stays visible to undo",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const cellOf = (id, label) => Array.from(doc.querySelector(`#bookings-table-body tr[data-booking-id="${id}"]`).children).find(td => td.getAttribute('data-label') === label);
+      setControl(doc, 'filter-status', 'all');
+      assert(cellOf('15', 'Balance due').textContent === '$0', `A cancelled booking's row should show $0 due, got ${cellOf('15', 'Balance due').textContent}`);
+      assert((await win.store.getBooking('15')).balanceDue === 0, "The store says a cancelled booking owes $0");
+      doc.querySelector('[data-open-booking="15"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      const summary = doc.getElementById('detail-summary').textContent;
+      assert(summary.includes('Balance due$0'), `The details should show $0 due for a cancelled booking: ${summary}`);
+      doc.getElementById('btn-detail-close').dispatchEvent(new MouseEvent('click'));
+      setControl(doc, 'filter-status', 'active');
+
+      // Cancelling a booking that has paid: the question mentions the money
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      doc.getElementById('btn-cancel-booking').dispatchEvent(new MouseEvent('click'));
+      const question = doc.getElementById('cancel-confirm-text').textContent;
+      assert(question.includes('$1,000 was paid') && question.includes('refund'), `The question should mention the $1,000 paid and refunds: ${question}`);
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('cancel-confirm-text').textContent.includes('$1,000'), "The refund note is in Hmong too, with the amount");
+      win.adminApp.setLanguage('en');
+      doc.getElementById('btn-cancel-confirm').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore should appear after cancelling");
+      assert(doc.getElementById('detail-message').textContent.includes('Restore'), "The message says how to undo");
+      assert(tableBoothIds(doc).includes('14'), "The just-cancelled booking stays in the list (with its Details button) until the filter changes");
+      assert(cellOf('14', 'Status').textContent === 'Cancelled', "It shows as Cancelled");
+      doc.getElementById('btn-detail-close').dispatchEvent(new MouseEvent('click'));
+      setControl(doc, 'filter-status', 'active');
+      assert(!tableBoothIds(doc).includes('14'), "After the filter changes, the cancelled booking leaves the Active list");
+    }
+  },
+  {
+    id: "admin-amounts-and-order",
+    name: "Admin bookings: amounts with more than 2 decimals are refused; payments are listed oldest first; CSV references match the screen",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      doc.getElementById('payment-amount').value = '10.555';
+      submitForm(doc, 'form-payment');
+      assert(isShown(doc.getElementById('payment-amount-error')) && doc.getElementById('payment-amount-error').textContent === win.ADMIN_TEXT.en.error_amount_decimals,
+        "An amount with 3 decimals should be refused next to the field");
+      let error = null;
+      try { await win.store.addPayment('14', { amount: 10.555, method: 'cash' }); } catch (err) { error = err; }
+      assert(error && error.code === 'invalid_amount', `The store refuses amounts with more than 2 decimals too, got ${error && error.code}`);
+
+      // A cash payment dated before the deposit is listed first
+      await win.store.addPayment('14', { amount: 50, method: 'cash', date: '2026-10-20T12:00:00.000Z' });
+      await win.adminBookings.reload();
+      const firstMethod = doc.querySelector('#detail-payments tr td:nth-child(2)').textContent;
+      assert(firstMethod === 'Cash (demo)', `Payments should be listed oldest first; first is ${firstMethod}`);
+      const files = catchDownloads(win);
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "Export payments did not offer a file");
+      const lines = files[0].text.slice(1).split('\r\n').filter(Boolean).filter(l => l.startsWith('"14",'));
+      assert(lines[0].includes('"Cash"') && lines[1].includes('"PayPal"'), "Payments CSV lists payments oldest first");
+      assert(lines[1].includes('"DEMO-MAI00001"') && !files[0].text.includes('demo-paypal:'), "The CSV reference is the same as on screen (no demo-paypal: prefix)");
+    }
+  },
+  // ===========================================================================
   // ADMIN EXPORT AND SETTINGS BACKUP (admin/export.js)
   // ===========================================================================
   {
@@ -1941,7 +2147,7 @@ const testCases = [
       assert(row.includes(`"'=HYPERLINK(""http://evil"")"`), `Formula in the business name was not neutralised: ${row}`);
       assert(row.includes(`"'+1 479"`) && row.includes(`"'@SUM(A1) ""quoted"""`), `+ and @ cells were not neutralised: ${row}`);
       assert(row.includes('"Deposit paid","1000.00","500.00","1500.00","2026-11-01"'), `Status, plain amounts and YYYY-MM-DD date expected: ${row}`);
-      assert(row.includes('"demo-paypal:DEMO-MAI00001"'), "Transaction id should be exported");
+      assert(row.includes('"DEMO-MAI00001"') && !row.includes('demo-paypal:'), "Transaction id should be exported as shown on screen (no demo-paypal: prefix)");
       assert(lines.every(line => line.split('","').length === lines[0].split('","').length), "Every row should have the same number of cells");
 
       // Payments: one row per payment of the shown bookings
@@ -1950,8 +2156,8 @@ const testCases = [
       await waitFor(() => files.length === 2, 2000, "Export payments did not offer a file");
       const payLines = files[1].text.slice(1).split('\r\n').filter(Boolean);
       assert(payLines.length === 4, `3 payments (14, 39, 15) expected, got ${payLines.length - 1}`);
-      assert(payLines[0] === '"Booth","Business","Contact","Payment date","Method","Demo","Reference","Amount","Recorded by","Booking status"', `Payments header unexpected: ${payLines[0]}`);
-      assert(payLines.some(l => l.startsWith('"15",') && l.includes('"Card","yes","demo-card:DEMO-KOU00001","1000.00"') && l.endsWith('"Cancelled"')),
+      assert(payLines[0] === '"Booth","Business","Contact","Payment date","Method","Demo","Reference","Amount","Recorded by","Booking status","Voided","Voided by","Voided on","Void reason"', `Payments header unexpected: ${payLines[0]}`);
+      assert(payLines.some(l => l.startsWith('"15",') && l.includes('"Card","yes","DEMO-KOU00001","1000.00"') && l.includes('"Cancelled","no"')),
         "The cancelled booking's payment should be exported with its status");
     }
   },

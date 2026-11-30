@@ -21,6 +21,8 @@
   let sortDir = 1;        // 1 = A to Z / low to high, -1 = the other way
   let openId = null;      // id of the booking shown in the details panel
   let lastFocus = null;   // what had the keyboard focus before a panel opened
+  let keepVisibleId = null; // a just-cancelled booking stays in the table (to undo) until the filters change
+  let voidIndex = null;   // payment (its place in the list) waiting for "Yes, void it"
 
   // ===========================================================================
   // LABELS - booth numbers, type names, status and payment method texts
@@ -79,7 +81,7 @@
     if (status === 'active' && bookingStatus === 'cancelled') return false;
     if (!['active', 'all'].includes(status) && bookingStatus !== status) return false;
     if (type && booking.boothType !== type) return false;
-    if (onlyBalance && !(booking.balanceDue > 0 && bookingStatus !== 'cancelled')) return false;
+    if (onlyBalance && !(booking.balanceDue > 0)) return false;
     return true;
   }
 
@@ -107,7 +109,13 @@
   // export.js uses this to export exactly what is on screen.
   function filteredRows() {
     const query = document.getElementById('bookings-search').value.trim();
-    return bookings.filter(b => matchesSearch(b, query) && matchesFilters(b)).sort(compareBookings);
+    return bookings.filter(b => b.id === keepVisibleId || (matchesSearch(b, query) && matchesFilters(b))).sort(compareBookings);
+  }
+
+  // Search or filters changed: show exactly what they ask for again
+  function filtersChanged() {
+    keepVisibleId = null;
+    renderTable();
   }
 
   // ===========================================================================
@@ -164,7 +172,7 @@
     label.colSpan = 7;
     row.appendChild(label);
     const paid = rows.reduce((sum, b) => sum + b.amountPaid, 0);
-    const due = rows.filter(b => b.status !== 'cancelled').reduce((sum, b) => sum + b.balanceDue, 0);
+    const due = rows.reduce((sum, b) => sum + b.balanceDue, 0); // cancelled bookings owe $0
     row.appendChild(cell(formatMoney(paid), 'th_paid', 'num cell-strong'));
     row.appendChild(cell(formatMoney(due), 'th_balance', 'num cell-strong'));
     row.appendChild(cell('', null));
@@ -255,6 +263,7 @@
     app.clearFieldErrors(document.getElementById('booking-panel'));
     app.hideMessage('detail-message');
     document.getElementById('cancel-confirm').hidden = true;
+    document.getElementById('void-confirm').hidden = true;
     await renderDetail(true);
     openPanel('booking-panel', opener);
   }
@@ -288,22 +297,62 @@
     if (!type) summaryItem(list, 'label_note', app.t('warning_unknown_type'));
   }
 
+  // Can the signed-in admin void this payment? Staff: cash, check, other.
+  // Owners: also online payments (they must refund them in PayPal first).
+  function canVoid(payment) {
+    if (payment.voided || !app.user) return false;
+    return app.user.role === 'owner' || !store.onlineMethods.includes(payment.method);
+  }
+
+  // "Voided by staff@example.com on Nov 30, 2026 (Typed twice)"
+  function voidNoteText(payment) {
+    const values = { user: payment.voidedBy || '', date: dateTimeText(payment.voidedAt), reason: payment.voidReason || '' };
+    return app.t(payment.voidReason ? 'void_note_reason' : 'void_note', values);
+  }
+
+  function voidButton(payment, index) {
+    const button = makeEl('button', 'btn-small btn-danger', app.t('btn_void'));
+    button.type = 'button';
+    button.setAttribute('data-void-payment', String(index));
+    button.setAttribute('aria-label', app.t('aria_void', { amount: formatMoney(payment.amount), method: methodText(payment) }));
+    button.addEventListener('click', () => askVoid(index));
+    return button;
+  }
+
+  function paymentRow(payment, index) {
+    const row = document.createElement('tr');
+    if (payment.voided) row.classList.add('payment-voided');
+    row.appendChild(cell(displayDay(payment.date, app.lang)));
+    row.appendChild(cell(methodText(payment)));
+    row.appendChild(cell(displayReference(payment.txId), null, 'cell-wrap'));
+    row.appendChild(cell(formatMoney(payment.amount), null, 'num'));
+    row.appendChild(cell(payment.recordedBy || '', null, 'cell-wrap'));
+    const actions = cell('', null, 'cell-actions');
+    if (canVoid(payment)) actions.appendChild(voidButton(payment, index));
+    row.appendChild(actions);
+    return row;
+  }
+
+  // The line under a voided payment: who voided it, when and why
+  function voidNoteRow(payment) {
+    const row = makeEl('tr', 'void-note-row');
+    const note = cell(voidNoteText(payment), null, 'void-note');
+    note.colSpan = 6;
+    row.appendChild(note);
+    return row;
+  }
+
   function renderPayments(booking) {
     const body = document.getElementById('detail-payments');
     body.innerHTML = '';
     if (!booking.payments.length) {
       const empty = cell(app.t('payments_none'), null, 'muted');
-      empty.colSpan = 5;
+      empty.colSpan = 6;
       body.appendChild(makeEl('tr')).appendChild(empty);
     }
-    booking.payments.forEach(p => {
-      const row = document.createElement('tr');
-      row.appendChild(cell(displayDay(p.date)));
-      row.appendChild(cell(methodText(p)));
-      row.appendChild(cell(displayReference(p.txId), null, 'cell-wrap'));
-      row.appendChild(cell(formatMoney(p.amount), null, 'num'));
-      row.appendChild(cell(p.recordedBy || ''));
-      body.appendChild(row);
+    booking.payments.forEach((payment, index) => {
+      body.appendChild(paymentRow(payment, index));
+      if (payment.voided) body.appendChild(voidNoteRow(payment));
     });
   }
 
@@ -407,6 +456,7 @@
     if (optional && String(text).trim() === '') return 0;
     const amount = parseAmount(text);
     if (!(amount > 0)) { app.showFieldError(inputId, 'error_amount_positive'); return null; }
+    if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) { app.showFieldError(inputId, 'error_amount_decimals'); return null; }
     if (roundMoney(amount) > roundMoney(max)) { app.showFieldError(inputId, 'error_amount_too_high', { amount: formatMoney(max) }); return null; }
     return roundMoney(amount);
   }
@@ -415,6 +465,7 @@
   function showStoreError(err, prefix, messageBoxId) {
     console.warn('Saving failed:', err);
     const fieldFor = { amount_too_high: 'amount', invalid_amount: 'amount', booth_taken: 'booth', invalid_date: 'date' };
+    if (err.code === 'owner_only' || err.code === 'not_signed_in') return app.showMessage(messageBoxId, `auth_error_${err.code}`);
     const field = err.code === 'invalid_field' ? err.field : fieldFor[err.code];
     const input = field && document.getElementById(`${prefix}-${field === 'txId' ? 'reference' : field}`);
     const key = app.errorKey(err, 'store_error_');
@@ -425,23 +476,28 @@
   // ===========================================================================
   // ACTIONS IN THE DETAILS PANEL
   // ===========================================================================
-  async function saveEdit(event) {
+  // Each action first checks the form (messages appear at once), then saves
+  // with app.whileSaving(), which disables the button so a double click
+  // saves only once.
+  function saveEdit(event) {
     event.preventDefault();
     const form = document.getElementById('form-edit-booking');
     app.clearFieldErrors(form);
     app.hideMessage('detail-message');
     const values = readContact('edit');
     if (!values) return;
-    try {
-      await store.updateBooking(openId, values);
-      app.showMessage('detail-message', 'booking_saved', null, 'success');
-    } catch (err) {
-      showStoreError(err, 'edit', 'detail-message');
-    }
-    await reload();
+    return app.whileSaving('btn-save-booking', async () => {
+      try {
+        await store.updateBooking(openId, values);
+        app.showMessage('detail-message', 'booking_saved', null, 'success');
+      } catch (err) {
+        showStoreError(err, 'edit', 'detail-message');
+      }
+      await reload();
+    });
   }
 
-  async function recordPayment(event) {
+  function recordPayment(event) {
     event.preventDefault();
     const booking = currentBooking();
     const form = document.getElementById('form-payment');
@@ -451,61 +507,104 @@
     const date = dateFromInput(document.getElementById('payment-date').value);
     if (!date) app.showFieldError('payment-date', 'error_date');
     if (amount === null || !date) return;
-    try {
-      await store.addPayment(openId, {
-        amount: amount,
-        method: document.getElementById('payment-method').value,
-        txId: document.getElementById('payment-reference').value.trim(),
-        date: date.toISOString()
-      });
-      app.showMessage('detail-message', 'payment_recorded_msg', { amount: formatMoney(amount) }, 'success');
-    } catch (err) {
-      showStoreError(err, 'payment', 'detail-message');
-    }
-    await reload();
-    fillPaymentForm(currentBooking());
+    const payment = {
+      amount: amount,
+      method: document.getElementById('payment-method').value,
+      txId: document.getElementById('payment-reference').value.trim(),
+      date: date.toISOString()
+    };
+    return app.whileSaving('btn-record-payment', async () => {
+      try {
+        await store.addPayment(openId, payment);
+        app.showMessage('detail-message', 'payment_recorded_msg', { amount: formatMoney(amount) }, 'success');
+      } catch (err) {
+        showStoreError(err, 'payment', 'detail-message');
+      }
+      await reload();
+      fillPaymentForm(currentBooking());
+    });
   }
 
-  // Ask before cancelling: names the booth and the business
+  // Ask before cancelling: names the booth and the business, and the money
+  // already paid (any refund is arranged separately)
   function askCancel() {
     const booking = currentBooking();
-    app.setText(document.getElementById('cancel-confirm-text'), 'confirm_cancel',
-      { booth: boothText(booking.boothId), business: booking.business || booking.name });
+    const values = { booth: boothText(booking.boothId), business: booking.business || booking.name, amount: formatMoney(booking.amountPaid) };
+    app.setText(document.getElementById('cancel-confirm-text'), booking.amountPaid > 0 ? 'confirm_cancel_paid' : 'confirm_cancel', values);
     document.getElementById('cancel-reason').value = '';
     document.getElementById('cancel-confirm').hidden = false;
     document.getElementById('cancel-reason').focus();
   }
 
-  async function confirmCancel() {
+  function confirmCancel() {
     const reason = document.getElementById('cancel-reason').value.trim();
     app.clearFieldErrors(document.getElementById('cancel-confirm'));
     if (reason.length > store.fieldLimits.cancelReason) {
       app.showFieldError('cancel-reason', 'error_too_long', { limit: store.fieldLimits.cancelReason });
       return;
     }
-    try {
-      await store.cancelBooking(openId, reason);
-      document.getElementById('cancel-confirm').hidden = true;
-      app.showMessage('detail-message', 'booking_cancelled_msg', null, 'success');
-    } catch (err) {
-      showStoreError(err, 'cancel', 'detail-message');
-    }
-    await reload();
-    fillPaymentForm(currentBooking());
+    return app.whileSaving('btn-cancel-confirm', async () => {
+      try {
+        await store.cancelBooking(openId, reason);
+        keepVisibleId = openId;
+        document.getElementById('cancel-confirm').hidden = true;
+        app.showMessage('detail-message', 'booking_cancelled_msg', null, 'success');
+      } catch (err) {
+        showStoreError(err, 'cancel', 'detail-message');
+      }
+      await reload();
+      fillPaymentForm(currentBooking());
+    });
   }
 
-  async function restore() {
+  function restore() {
     const booking = currentBooking();
     app.hideMessage('detail-message');
-    try {
-      await store.restoreBooking(openId);
-      app.showMessage('detail-message', 'booking_restored_msg', null, 'success');
-    } catch (err) {
-      const key = err.code === 'booth_taken' ? 'error_restore_taken' : app.errorKey(err, 'store_error_');
-      app.showMessage('detail-message', key, { booth: boothText(booking.boothId) });
+    return app.whileSaving('btn-restore-booking', async () => {
+      try {
+        await store.restoreBooking(booking.id);
+        app.showMessage('detail-message', 'booking_restored_msg', null, 'success');
+      } catch (err) {
+        const key = err.code === 'booth_taken' ? 'error_restore_taken' : app.errorKey(err, 'store_error_');
+        app.showMessage('detail-message', key, { booth: boothText(booking.boothId) });
+      }
+      await reload();
+      fillPaymentForm(currentBooking());
+    });
+  }
+
+  // Ask before voiding: "Void $200 cash payment?" with an optional reason
+  function askVoid(index) {
+    const payment = currentBooking().payments[index];
+    voidIndex = index;
+    app.clearFieldErrors(document.getElementById('void-confirm'));
+    app.setText(document.getElementById('void-confirm-text'), 'confirm_void',
+      { amount: formatMoney(payment.amount), method: app.t(`void_method_${payment.method}`) });
+    document.getElementById('void-reason').value = '';
+    document.getElementById('void-confirm').hidden = false;
+    document.getElementById('void-reason').focus();
+  }
+
+  function confirmVoid() {
+    const reason = document.getElementById('void-reason').value.trim();
+    app.clearFieldErrors(document.getElementById('void-confirm'));
+    app.hideMessage('detail-message');
+    if (reason.length > store.fieldLimits.voidReason) {
+      app.showFieldError('void-reason', 'error_too_long', { limit: store.fieldLimits.voidReason });
+      return;
     }
-    await reload();
-    fillPaymentForm(currentBooking());
+    const payment = currentBooking().payments[voidIndex];
+    return app.whileSaving('btn-void-confirm', async () => {
+      try {
+        await store.voidPayment(openId, voidIndex, reason);
+        document.getElementById('void-confirm').hidden = true;
+        app.showMessage('detail-message', 'payment_voided_msg', { amount: formatMoney(payment.amount) }, 'success');
+      } catch (err) {
+        showStoreError(err, 'void', 'detail-message');
+      }
+      await reload();
+      fillPaymentForm(currentBooking());
+    });
   }
 
   // ===========================================================================
@@ -551,7 +650,7 @@
     openPanel('walkin-panel', document.getElementById('btn-add-walkin'));
   }
 
-  async function saveWalkin(event) {
+  function saveWalkin(event) {
     event.preventDefault();
     const form = document.getElementById('form-walkin');
     app.clearFieldErrors(form);
@@ -563,16 +662,19 @@
     const fullPrice = booth ? app.settings.boothTypes[booth.type].fullPrice : 0;
     const amount = checkAmount('walkin-amount', fullPrice, true);
     if (!booth || !contact || amount === null) return;
-    try {
-      const saved = await store.addBooking(walkinBooking(booth, contact, amount));
-      closePanel('walkin-panel');
-      app.showMessage('bookings-message', 'walkin_added', { booth: boothText(saved.boothId) }, 'success');
-      await reload();
-    } catch (err) {
-      showStoreError(err, 'walkin', 'walkin-message');
-      await reload();
-      fillBoothSelect();
-    }
+    const booking = walkinBooking(booth, contact, amount);
+    return app.whileSaving('btn-walkin-save', async () => {
+      try {
+        const saved = await store.addBooking(booking);
+        closePanel('walkin-panel');
+        app.showMessage('bookings-message', 'walkin_added', { booth: boothText(saved.boothId) }, 'success');
+        await reload();
+      } catch (err) {
+        showStoreError(err, 'walkin', 'walkin-message');
+        await reload();
+        fillBoothSelect();
+      }
+    });
   }
 
   // The new booking for the store, with the booth type's current prices
@@ -596,9 +698,9 @@
   // EVENTS
   // ===========================================================================
   function setupTableEvents() {
-    document.getElementById('bookings-search').addEventListener('input', renderTable);
+    document.getElementById('bookings-search').addEventListener('input', filtersChanged);
     ['filter-status', 'filter-type', 'filter-balance'].forEach(id => {
-      document.getElementById(id).addEventListener('change', renderTable);
+      document.getElementById(id).addEventListener('change', filtersChanged);
     });
     document.querySelectorAll('#bookings-table th[data-sort] .sort-btn').forEach(button => {
       button.addEventListener('click', () => {
@@ -619,6 +721,8 @@
     document.getElementById('btn-cancel-confirm').addEventListener('click', confirmCancel);
     document.getElementById('btn-cancel-keep').addEventListener('click', () => { document.getElementById('cancel-confirm').hidden = true; });
     document.getElementById('btn-restore-booking').addEventListener('click', restore);
+    document.getElementById('btn-void-confirm').addEventListener('click', confirmVoid);
+    document.getElementById('btn-void-keep').addEventListener('click', () => { document.getElementById('void-confirm').hidden = true; });
     document.getElementById('btn-add-walkin').addEventListener('click', openWalkin);
     document.getElementById('form-walkin').addEventListener('submit', saveWalkin);
     document.addEventListener('keydown', (e) => {

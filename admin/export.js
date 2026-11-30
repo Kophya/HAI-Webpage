@@ -41,24 +41,31 @@
   const BOOKING_COLUMNS = ['Booth', 'Business', 'Contact', 'Phone', 'Email', 'Booth type', 'Status',
     'Paid', 'Balance due', 'Full price', 'Booked', 'Cancelled on', 'Cancel reason', 'Notes', 'Transaction ids'];
 
+  // One row per booking. Paid and balance count only payments that are not
+  // voided; a cancelled booking's balance is 0 (store.js works both out).
+  // Transaction ids are shown like on screen (no "demo-paypal:" prefix).
   function bookingCells(b) {
     return [b.boothId, b.business, b.name, b.phone, b.email, typeNameEn(b), STATUS_WORDS[store.bookingStatus(b)],
-      plainAmount(b.amountPaid), plainAmount(b.status === 'cancelled' ? 0 : b.balanceDue), plainAmount(b.fullPrice),
+      plainAmount(b.amountPaid), plainAmount(b.balanceDue), plainAmount(b.fullPrice),
       isoDay(b.createdAt), b.status === 'cancelled' ? isoDay(b.cancelledAt) : '', b.cancelReason || '', b.notes,
-      b.payments.map(p => p.txId).filter(Boolean).join(' / ')];
+      b.payments.filter(p => !p.voided).map(p => displayReference(p.txId)).filter(Boolean).join(' / ')];
   }
 
   function buildBookingsCsv(bookings) {
     return toCsv([BOOKING_COLUMNS].concat(bookings.map(bookingCells)));
   }
 
-  const PAYMENT_COLUMNS = ['Booth', 'Business', 'Contact', 'Payment date', 'Method', 'Demo', 'Reference', 'Amount', 'Recorded by', 'Booking status'];
+  const PAYMENT_COLUMNS = ['Booth', 'Business', 'Contact', 'Payment date', 'Method', 'Demo', 'Reference', 'Amount', 'Recorded by',
+    'Booking status', 'Voided', 'Voided by', 'Voided on', 'Void reason'];
 
+  // One row per payment (oldest first), voided payments included and
+  // marked "yes" in the Voided column, so the spreadsheet can leave them out
   function buildPaymentsCsv(bookings) {
     const rows = [PAYMENT_COLUMNS];
     bookings.forEach(b => b.payments.forEach(p => rows.push([
       b.boothId, b.business, b.name, isoDay(p.date), METHOD_WORDS[p.method] || p.method, p.demo ? 'yes' : 'no',
-      p.txId, plainAmount(p.amount), p.recordedBy, STATUS_WORDS[store.bookingStatus(b)]
+      displayReference(p.txId), plainAmount(p.amount), p.recordedBy, STATUS_WORDS[store.bookingStatus(b)],
+      p.voided ? 'yes' : 'no', p.voided ? p.voidedBy || '' : '', p.voided ? isoDay(p.voidedAt) : '', p.voided ? p.voidReason || '' : ''
     ])));
     return toCsv(rows);
   }

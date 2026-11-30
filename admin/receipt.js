@@ -158,7 +158,11 @@
     if (!booking.payments.length) body.insertRow().appendChild(makeEl('td', 'muted', t('payments_none'))).colSpan = 4;
     booking.payments.forEach(p => {
       const row = body.insertRow();
-      [displayDay(p.date), methodText(p), displayReference(p.txId)].forEach(text => row.appendChild(makeEl('td', null, text)));
+      // Voided payments stay listed, struck through, and do not count
+      if (p.voided) row.className = 'payment-voided';
+      const method = p.voided ? `${methodText(p)} – ${t('receipt_voided')}` : methodText(p);
+      [displayDay(p.date, lang), method].forEach(text => row.appendChild(makeEl('td', null, text)));
+      row.appendChild(makeEl('td', 'cell-wrap', displayReference(p.txId)));
       row.appendChild(makeEl('td', 'num', formatMoney(p.amount)));
     });
     block.appendChild(table);
@@ -169,7 +173,7 @@
     block.classList.add('receipt-totals');
     line(block, 'label_full_price', formatMoney(booking.fullPrice));
     line(block, 'receipt_total_paid', formatMoney(booking.amountPaid), 'receipt-strong');
-    line(block, 'th_balance', formatMoney(booking.status === 'cancelled' ? 0 : booking.balanceDue), 'receipt-strong');
+    line(block, 'th_balance', formatMoney(booking.balanceDue), 'receipt-strong'); // 0 when cancelled
     line(block, 'th_status', t(`status_${store.bookingStatus(booking)}`));
     if (booking.status === 'cancelled') block.appendChild(makeEl('p', 'receipt-note', t('receipt_cancelled_note', { date: displayDay(booking.cancelledAt) })));
     if (store.mode === 'demo') block.appendChild(makeEl('p', 'receipt-note', t('receipt_demo_note')));

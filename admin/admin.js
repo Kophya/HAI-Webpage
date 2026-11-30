@@ -105,6 +105,32 @@
     if (box) box.hidden = true;
   }
 
+  // --- SAVING ONCE ---
+  // Run `work` (an async function) with the button disabled, so a double
+  // click or pressing Enter twice saves only once. While it runs, further
+  // calls with the same button do nothing. The button is enabled again
+  // afterwards, also when saving fails.
+  const savingButtons = new Set();
+
+  async function whileSaving(buttonId, work) {
+    if (savingButtons.has(buttonId)) return;
+    savingButtons.add(buttonId);
+    const button = document.getElementById(buttonId);
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
+    try {
+      await work();
+    } finally {
+      savingButtons.delete(buttonId);
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+    }
+  }
+
   // Text name for an error from auth.js or store.js (falls back to a general message)
   function errorKey(err, prefix) {
     const key = `${prefix || 'auth_error_'}${err && err.code}`;
@@ -266,6 +292,7 @@
     showMessage: showMessage,
     hideMessage: hideMessage,
     errorKey: errorKey,
+    whileSaving: whileSaving,
     showSection: showSection,
     setLanguage: setLanguage,
     onReady: (fn) => readyListeners.push(fn),

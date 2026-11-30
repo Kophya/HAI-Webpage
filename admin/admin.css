@@ -555,6 +555,19 @@ body.panel-open {
   font-weight: 600;
 }
 
+/* Voided payments: still listed, struck through, with a note below */
+.payment-voided td:not(.cell-actions) {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.void-note {
+  color: #991b1b;
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .history-list {
   list-style: none;
   display: flex;
