@@ -4308,6 +4308,193 @@ const testCases = [
         "Hmong marks them the same way");
       win.adminApp.setLanguage('en');
     }
+  },
+  // ===========================================================================
+  // PUBLIC PAGE: confirmation, look-up and small fixes
+  // ===========================================================================
+  {
+    id: "zoom-controls-no-overlap-landmarks",
+    name: "Desktop (1280px): the zoom buttons never cover a landmark (dumpster, tents, labels, arrows) or a booth",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      iframe.style.height = "800px";
+      try {
+        await reloadApp();
+        const { win, doc } = getApp();
+        const viewport = doc.getElementById('canvas-viewport');
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const check = (where) => {
+          const controls = doc.querySelector('.zoom-controls').getBoundingClientRect();
+          const view = viewport.getBoundingClientRect();
+          const marks = Array.from(doc.querySelectorAll('g.map-landmark > *, rect.svg-booth'));
+          assert(marks.length > 59, "Landmarks and booths are drawn");
+          marks.forEach(el => {
+            const r = el.getBoundingClientRect();
+            const visible = { left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
+                              top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom) };
+            if (visible.left >= visible.right || visible.top >= visible.bottom) return; // scrolled out of sight
+            const name = el.closest('g.map-landmark') ? `landmark "${el.closest('g.map-landmark').textContent.trim() || el.tagName}"` : `booth ${el.getAttribute('data-booth-id')}`;
+            assert(!overlaps(visible, controls), `[${where}] The zoom buttons cover ${name}`);
+          });
+        };
+        for (const zoomClicks of [0, 2]) {
+          for (let i = 0; i < zoomClicks; i++) doc.getElementById('btn-zoom-in').dispatchEvent(new MouseEvent('click'));
+          viewport.scrollTo(0, 0);
+          await new Promise(r => setTimeout(r, 50));
+          check(`zoom ${win.currentZoom}, top left`);
+          viewport.scrollTo(viewport.scrollWidth, 0);
+          await new Promise(r => setTimeout(r, 50));
+          check(`zoom ${win.currentZoom}, top right`);
+        }
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "booking-confirmation-txid",
+    name: "Booking confirmation (375px): the Transaction ID is big at the top with Copy, 'Keep this ID…', and 'Print or save this confirmation' prints only the confirmation",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      try {
+        await reloadApp();
+        const { win, doc } = getApp();
+        fillAndSelect(win, doc, '39');
+        doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('modal-receipt').classList.contains('active'), 3000, "The booking should complete");
+        const saved = await win.store.getBooking('39');
+        const idEl = doc.getElementById('rec-transaction-id');
+        const id = idEl.textContent;
+        assert(id === win.displayReference(saved.transactionId) && id.startsWith('DEMO-'), `The ID shown is the booking's: ${id}`);
+        const box = idEl.closest('.txid-box');
+        assert(box && box === doc.querySelector('.receipt-content').firstElementChild, "The ID box is the first thing in the confirmation");
+        assert(parseFloat(win.getComputedStyle(idEl).fontSize) >= 18, "The ID is big");
+        assert(box.textContent.includes('Keep this ID — you need it to look up your booking.'), "Vendors are told to keep the ID");
+        assert(box.getBoundingClientRect().right <= doc.documentElement.clientWidth, "The ID box fits a 375px screen");
+        const copy = doc.getElementById('btn-copy-txid');
+        assert(copy.textContent === 'Copy' && copy.getAttribute('aria-label') === 'Copy the Transaction ID' && copy.getBoundingClientRect().height >= 44, "A Copy button, easy to tap");
+
+        // Copy: to the clipboard, or (if the browser refuses) the ID is selected
+        let copied = null;
+        Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: (text) => { copied = text; return Promise.resolve(); } } });
+        copy.dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('rec-txid-copied').textContent === 'Copied.', 2000, "Copy should say Copied.");
+        assert(copied === id, `The ID is copied: ${copied}`);
+        Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('not allowed')) } });
+        copy.dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('rec-txid-copied').textContent === win.TRANSLATIONS.en.txid_copy_failed, 2000, "A refused copy says so");
+        assert(win.getSelection().toString() === id, "The ID is selected so it can be copied by hand");
+
+        // Print: only the confirmation
+        const print = doc.getElementById('btn-print-receipt');
+        assert(print.textContent === '🖨 Print or save this confirmation', `Print button: ${print.textContent}`);
+        let printedWith = null;
+        win.print = () => { printedWith = doc.body.className; };
+        print.dispatchEvent(new MouseEvent('click'));
+        assert(printedWith && printedWith.includes('print-receipt'), "Printing marks which confirmation is printed");
+        win.dispatchEvent(new Event('afterprint'));
+        assert(!doc.body.classList.contains('print-receipt'), "The mark is removed after printing");
+
+        win.setLanguage('hm');
+        assert(box.textContent.includes(win.TRANSLATIONS.hm.txid_keep_note) && copy.textContent === win.TRANSLATIONS.hm.btn_copy_txid, "The box switches to Hmong");
+        assert(doc.getElementById('rec-txid-copied').textContent === win.TRANSLATIONS.hm.txid_copy_failed, "The copy message switches too");
+        win.setLanguage('en');
+        assert(await win.store.findBooking({ email: 'race@example.com', transactionId: id }), "The ID shown finds the booking");
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "balance-confirmation-txid",
+    name: "Balance payment confirmation: shows the new Transaction ID with Copy, what was paid, and 'Print or save this confirmation' (print styles show only it)",
+    fn: async () => {
+      const { win, doc } = getApp();
+      await win.store.addBooking(rawBooking('16', 'Food', { name: 'Neng Her', email: 'neng@example.com', business: 'Her Kitchen',
+        payments: [rawPayment(1000, 'paypal', 'demo-paypal:DEMO-BALTEST1')] }));
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('input-lookup-email').value = 'neng@example.com';
+      doc.getElementById('input-lookup-txid').value = 'DEMO-BALTEST1';
+      doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
+      doc.getElementById('btn-demo-pay-paypal-balance').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('lookup-success').style.display === 'block', 3000, "Balance payment did not finish");
+      const saved = await win.store.getBooking('16');
+      const newId = win.displayReference(saved.payments[1].txId);
+      const success = doc.getElementById('lookup-success');
+      assert(doc.getElementById('balance-transaction-id').textContent === newId && newId !== 'DEMO-BALTEST1', `The new ID is shown: ${doc.getElementById('balance-transaction-id').textContent}`);
+      assert(doc.getElementById('balance-paid-now').textContent === '$500' && doc.getElementById('balance-booth').textContent === '#16' &&
+             doc.getElementById('balance-business').textContent === 'Her Kitchen', "What was paid is shown");
+      assert(success.textContent.includes('Keep this ID') && !success.textContent.includes('**'), "Keep-this-ID note, and no stray ** marks");
+      assert(isShown(doc.getElementById('btn-copy-balance-txid')), "A Copy button");
+      let printedWith = null;
+      win.print = () => { printedWith = doc.body.className; };
+      doc.getElementById('btn-print-balance').dispatchEvent(new MouseEvent('click'));
+      assert(printedWith && printedWith.includes('print-balance'), "Printing marks the balance confirmation");
+      win.dispatchEvent(new Event('afterprint'));
+
+      // The print styles show only the confirmation, without buttons
+      const printRules = [];
+      Array.from(doc.styleSheets).filter(sheet => (sheet.href || '').includes('styles.css')).forEach(sheet => Array.from(sheet.cssRules).forEach(rule => {
+        if (rule.media && rule.media.mediaText === 'print') Array.from(rule.cssRules).forEach(r => printRules.push(r.cssText));
+      }));
+      const printCss = printRules.join('\n');
+      assert(/body\.print-balance[^{]*#lookup-success[^{]*\{[^}]*visibility: visible/.test(printCss), "Printing a balance shows the confirmation");
+      assert(/\.txid-copy[^{]*\{[^}]*display: none/.test(printCss), "The Copy and Print buttons are not printed");
+      assert(await win.store.findBooking({ email: 'neng@example.com', transactionId: newId }), "The new ID finds the booking too");
+    }
+  },
+  {
+    id: "lookup-forgiving",
+    name: "Look up by contact details is forgiving: email any case with spaces, name any case with extra spaces, phone by digits (with or without +1)",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const match = win.store.matchesQuery;
+      const booking = { email: 'Mai@Example.com', name: 'Mai Vang', phone: '(479) 555-0101', transactionId: 'demo-paypal:DEMO-ABCD2345' };
+      assert(match(booking, { email: '  MAI@example.COM ', name: '  mai   VANG ', phone: '479-555-0101' }), "Email and name: any case, extra spaces");
+      assert(match({ ...booking, name: 'Mai  Vang ' }, { email: 'mai@example.com', name: 'mai vang', phone: '4795550101' }), "Extra spaces saved in the booking don't matter either");
+      assert(match(booking, { email: 'mai@example.com', name: 'Mai Vang', phone: '+1 (479) 555-0101' }), "A +1 in front of the phone number is fine");
+      assert(!match(booking, { email: 'mai@example.com', name: 'Mai Vang', phone: '479-555-0102' }), "A different phone number does not match");
+      assert(!match(booking, { email: 'mai@example.com', name: 'Pa Lee', phone: '479-555-0101' }), "A different name does not match");
+
+      // Through the page
+      await win.store.addBooking(rawBooking('16', 'Food', { name: 'Neng Her', email: 'neng@example.com', phone: '479-555-0199',
+        payments: [rawPayment(1000, 'paypal', 'demo-paypal:DEMO-FORGIVE1')] }));
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      win.switchLookupTab('details');
+      doc.getElementById('input-lookup-email').value = ' NENG@Example.com ';
+      doc.getElementById('input-lookup-name').value = '  neng    HER ';
+      doc.getElementById('input-lookup-phone').value = '+1 479.555.0199';
+      doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "The booking should be found");
+    }
+  },
+  {
+    id: "public-small-fixes",
+    name: "Public page: 'Search Reservation' looks like the other primary buttons; the empty checkout hint names no colours; the subtitle hides once a booth is chosen",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const search = win.getComputedStyle(doc.getElementById('btn-lookup-search'));
+      const directions = win.getComputedStyle(doc.getElementById('btn-directions'));
+      assert(search.backgroundColor === 'rgb(37, 99, 235)' && search.color === 'rgb(255, 255, 255)', `Search Reservation is a blue primary button: ${search.backgroundColor} / ${search.color}`);
+      assert(directions.backgroundColor === search.backgroundColor, "Same look as Get Directions");
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('btn-lookup-search').getBoundingClientRect().height >= 44, "Easy to tap");
+      doc.getElementById('btn-lookup-close').dispatchEvent(new MouseEvent('click'));
+
+      const colourWords = /white|peach|green|blue|grey|gray|red|yellow|orange|purple|pink|xim/i;
+      ['en', 'hm'].forEach(lang => {
+        const hint = win.TRANSLATIONS[lang].checkout_empty_hint;
+        assert(!colourWords.test(hint), `The ${lang} hint must not name colours (they come from the settings): ${hint}`);
+      });
+      const subtitle = doc.getElementById('checkout-subtitle');
+      assert(isShown(subtitle), "Before choosing, the subtitle says what to do");
+      doc.querySelector('rect.svg-booth[data-booth-id="39"]').dispatchEvent(new MouseEvent('click'));
+      assert(!isShown(subtitle), "After choosing a booth the subtitle is hidden");
+    }
   }
 ];
 

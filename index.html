@@ -113,7 +113,7 @@
     <aside class="sidebar-checkout" aria-label="Reserve Spot" data-i18n-aria-label="sidebar_title">
       <div class="checkout-title">
         <h2 data-i18n="sidebar_title">Reserve Spot</h2>
-        <p data-i18n="sidebar_subtitle">Select an available booth on the layout to begin</p>
+        <p id="checkout-subtitle" data-i18n="sidebar_subtitle">Select an available booth on the layout to begin</p>
       </div>
 
       <!-- Messages such as "this booth was just taken" (filled in by app.js) -->
@@ -122,7 +122,7 @@
       <!-- State 1: No booth selected -->
       <div class="checkout-empty-state" id="checkout-empty">
         <div class="checkout-empty-icon">📍</div>
-        <p data-i18n="checkout_empty_hint">Click on any light-colored booth (white, peach, green, blue) on the floor map to configure your registration.</p>
+        <p data-i18n="checkout_empty_hint">Click any open booth on the map to start your booking.</p>
       </div>
 
       <!-- State 2: Booth selected -->
@@ -285,6 +285,18 @@
       </div>
       
       <div class="receipt-content">
+        <!-- The Transaction ID, big and with a Copy button: vendors need it
+             to look up their booking or pay the balance later -->
+        <div class="txid-box">
+          <span class="txid-label" data-i18n="txid_your_id">Your Transaction ID</span>
+          <div class="txid-row">
+            <code class="txid-value" id="rec-transaction-id">--</code>
+            <button class="txid-copy" id="btn-copy-txid" type="button" data-copy-from="rec-transaction-id" data-copy-status="rec-txid-copied"
+                    data-i18n="btn_copy_txid" data-i18n-aria-label="aria_copy_txid" aria-label="Copy the Transaction ID">Copy</button>
+          </div>
+          <p class="txid-keep" data-i18n="txid_keep_note">Keep this ID — you need it to look up your booking.</p>
+          <p class="txid-copied" id="rec-txid-copied" role="status"></p>
+        </div>
         <!-- Vendor info -->
         <div>
           <div class="receipt-sec-title" data-i18n="receipt_sec_registrant">Registrant Info</div>
@@ -340,10 +352,6 @@
               <span class="receipt-value" id="rec-payment-method">--</span>
             </div>
             <div class="receipt-row">
-              <span class="receipt-label" data-i18n="receipt_label_txid">Transaction ID</span>
-              <span class="receipt-value" id="rec-transaction-id" style="font-family: monospace;">PAYID-XXXXXX</span>
-            </div>
-            <div class="receipt-row">
               <span class="receipt-label" data-i18n="receipt_label_date">Date & Time</span>
               <span class="receipt-value" id="rec-date">--</span>
             </div>
@@ -358,8 +366,8 @@
 
       <!-- Receipt Actions -->
       <div class="receipt-footer">
-        <button class="receipt-btn-print" id="btn-print-receipt" data-i18n="btn_print_receipt">🖨 Print / Save PDF</button>
-        <button class="receipt-btn-close" id="btn-close-receipt" data-i18n="btn_close">Close</button>
+        <button class="receipt-btn-print" id="btn-print-receipt" type="button" data-i18n="btn_print_receipt">🖨 Print or save this confirmation</button>
+        <button class="receipt-btn-close" id="btn-close-receipt" type="button" data-i18n="btn_close">Close</button>
       </div>
     </div>
   </div>
@@ -408,7 +416,7 @@
             </div>
           </div>
 
-          <button class="btn-primary" id="btn-lookup-search" type="submit" style="width: 100%; padding: 12px; font-weight: 700; margin-top: 6px;" data-i18n="btn_lookup_search">
+          <button class="btn-primary btn-wide" id="btn-lookup-search" type="submit" data-i18n="btn_lookup_search">
             Search Reservation
           </button>
         </form>
@@ -474,7 +482,27 @@
         <!-- Success Payment State -->
         <div id="lookup-success" style="display: none; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; padding: 16px; border-radius: var(--border-radius-md); font-size: 0.85rem; line-height: 1.5; margin-top: 16px;">
           ✓ <strong data-i18n="lookup_success_title">Payment Successful!</strong>
-          <p style="font-size: 0.8rem; margin-top: 6px; color: #047857;" data-i18n="lookup_success_msg">Your remaining balance has been paid in full and your reservation has been updated to **Fully Paid**. Thank you!</p>
+          <p style="font-size: 0.8rem; margin-top: 6px; color: #047857;" data-i18n="lookup_success_msg">Your remaining balance has been paid in full. Your booking is now fully paid. Thank you!</p>
+          <!-- What was paid, and the new Transaction ID (filled in by app.js) -->
+          <dl class="balance-summary">
+            <dt data-i18n="lookup_res_business">Business / Vendor</dt>
+            <dd id="balance-business">--</dd>
+            <dt data-i18n="lookup_res_booth">Reserved Booth</dt>
+            <dd id="balance-booth">#--</dd>
+            <dt data-i18n="balance_paid_now">Paid now</dt>
+            <dd id="balance-paid-now">$0</dd>
+          </dl>
+          <div class="txid-box">
+            <span class="txid-label" data-i18n="txid_your_id">Your Transaction ID</span>
+            <div class="txid-row">
+              <code class="txid-value" id="balance-transaction-id">--</code>
+              <button class="txid-copy" id="btn-copy-balance-txid" type="button" data-copy-from="balance-transaction-id" data-copy-status="balance-txid-copied"
+                      data-i18n="btn_copy_txid" data-i18n-aria-label="aria_copy_txid" aria-label="Copy the Transaction ID">Copy</button>
+            </div>
+            <p class="txid-keep" data-i18n="txid_keep_note">Keep this ID — you need it to look up your booking.</p>
+            <p class="txid-copied" id="balance-txid-copied" role="status"></p>
+          </div>
+          <button class="receipt-btn-print btn-wide" id="btn-print-balance" type="button" data-i18n="btn_print_receipt">🖨 Print or save this confirmation</button>
         </div>
       </div>
 

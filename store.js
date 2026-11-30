@@ -160,18 +160,23 @@
     }
   }
 
-  // Only the digits of a phone number: "(479) 555-0101" -> "4795550101"
+  // Only the digits of a phone number: "(479) 555-0101" -> "4795550101".
+  // A US country code in front is left out: "+1 479 555 0101" -> "4795550101".
   function phoneDigits(value) {
-    return (value || '').toString().replace(/\D/g, '');
+    const digits = (value || '').toString().replace(/\D/g, '');
+    return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   }
 
   // Does a booking match a lookup query?
   //   { email, transactionId }  or  { email, name, phone }
+  // Forgiving about how things are typed: upper/lower case and spaces at
+  // the start or end never matter, several spaces in a row count as one
+  // ("Mai   Vang" = "mai vang"), and phone numbers are compared by their
+  // digits only (a leading US "1" is ignored).
   // The transaction id must be complete (one of the ids on the booking, with
-  // or without its "demo-card:"-style prefix), ignoring upper/lower case.
-  // Phone numbers are compared by their digits only.
+  // or without its "demo-card:"-style prefix).
   function matchesQuery(booking, query) {
-    const lower = (value) => (value || '').toString().trim().toLowerCase();
+    const lower = (value) => (value || '').toString().trim().replace(/\s+/g, ' ').toLowerCase();
     if (!lower(query.email) || lower(booking.email) !== lower(query.email)) return false;
     if (query.transactionId) {
       const wanted = lower(query.transactionId);
