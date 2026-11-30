@@ -323,12 +323,13 @@ const testCases = [
       const wrongEmail = await store.findBooking({ email: "someone@example.com", transactionId: "TEST1234" });
       assert(wrongEmail === null, "findBooking must not return a booking for a different email");
 
-      const updated = await store.updateBooking("4", { pricePaid: "$999", notAllowed: "x" });
-      assert(updated.pricePaid === "$999", "updateBooking did not change the price paid");
+      const updated = await store.updateBooking("4", { phone: "479-555-0999", pricePaid: "$999", notAllowed: "x" });
+      assert(updated.phone === "479-555-0999", "updateBooking did not change the phone number");
+      assert(updated.pricePaid === "$350", "updateBooking must not change amounts (they come from the payments)");
       assert(updated.notAllowed === undefined, "updateBooking should ignore unknown fields");
 
       const all = await store.listBookings();
-      assert(all.length === 1 && all[0].pricePaid === "$999", "listBookings does not show the updated booking");
+      assert(all.length === 1 && all[0].phone === "479-555-0999", "listBookings does not show the updated booking");
 
       // The app picks up the new booking on its next refresh
       await win.loadReservations();
@@ -841,6 +842,10 @@ const testCases = [
 
       const saved = (await win.store.listBookings()).find(b => b.boothId === "16");
       assert(saved.payMode === "Full Registration Fee", "Booking should now be fully paid");
+      assert(saved.payments.length === 2, `The balance should be added as a second payment, got ${saved.payments.length}`);
+      assert(saved.payments[1].amount === 500 && saved.payments[1].method === 'paypal' && saved.payments[1].demo === true,
+        "The balance payment should be $500 by PayPal (demo)");
+      assert(saved.amountPaid === 1500 && saved.balanceDue === 0, "Amount paid should be 1500 with nothing left to pay");
       assert(saved.pricePaid === "$1500", `Price paid should be $1500, got ${saved.pricePaid}`);
       assert(/^demo-paypal:DEMO-BALTEST1 \/ demo-paypal:DEMO-/.test(saved.transactionId), `Balance id should be added after ' / ', got ${saved.transactionId}`);
       assert(doc.querySelector('[data-i18n="lookup_success_title_demo"]'), "Demo balance success message must say it is not real");
@@ -1388,6 +1393,187 @@ const testCases = [
       assert(doc.getElementById('tab-bookings').textContent === hm.tab_bookings, "Tabs should switch to Hmong");
       assert(doc.getElementById('topbar-user-role').textContent === hm.role_owner, "Role should switch to Hmong");
       assert(localStorage.getItem('hai_language_pref') === 'hm', "Admin language choice is remembered like on the public page");
+    }
+  },
+  // ===========================================================================
+  // BOOKING DATA: payments, balance, cancel/restore, history (store.js)
+  // ===========================================================================
+  {
+    id: "store-legacy-records",
+    name: "Store: older saved bookings still load, with payments worked out from their old fields",
+    fn: async () => {
+      // Write bookings in the old shape (keyed by booth id, money as text)
+      await reloadApp('index.html', { beforeLoad: () => {
+        localStorage.setItem('hai_demo_bookings', JSON.stringify({
+          "14": { boothId: "14", boothCategory: "Food Vendor", boothDimensions: "20' x 30'", name: "Old Deposit", email: "old@example.com",
+                  phone: "1", business: "Old Foods", pricePaid: "$1000", payMode: "Deposit Payment Only",
+                  transactionId: "demo-paypal:DEMO-OLD00001", createdAt: "2026-10-01T15:00:00.000Z" },
+          "15": { boothId: "15", boothCategory: "Food Vendor", boothDimensions: "20' x 30'", name: "Old Full", email: "full@example.com",
+                  phone: "2", business: "Full Foods", pricePaid: "$1,500", payMode: "Full Registration Fee",
+                  transactionId: "demo-card:DEMO-OLD00002 / stripe:pi_123", createdAt: "2026-10-02T15:00:00.000Z" }
+        }));
+      } });
+      const { win, doc } = getApp();
+      const all = await win.store.listBookings();
+      const deposit = all.find(b => b.boothId === "14");
+      const full = all.find(b => b.boothId === "15");
+      assert(deposit.id === "14" && deposit.status === 'active', "Old bookings should get their booth id as id and be active");
+      assert(deposit.payments.length === 1 && deposit.payments[0].amount === 1000 && deposit.payments[0].method === 'paypal',
+        "An old deposit should become one PayPal payment of $1000");
+      assert(deposit.fullPrice === 1500 && deposit.amountPaid === 1000 && deposit.balanceDue === 500, "Old deposit: $500 should still be due");
+      assert(win.store.bookingStatus(deposit) === 'deposit', "Old deposit should have status 'deposit'");
+      assert(full.payments.length === 2 && full.payments[0].amount === 1000 && full.payments[1].amount === 500,
+        "An old booking with two ids should become a deposit and a balance payment");
+      assert(full.payments[1].method === 'card', "A stripe: id should count as a card payment");
+      assert(full.balanceDue === 0 && win.store.bookingStatus(full) === 'paid', "Old full payment should be paid in full");
+      assert(doc.querySelector('rect.svg-booth.disabled[data-booth-id="14"]'), "Old bookings still show as taken on the map");
+    }
+  },
+  {
+    id: "store-payments",
+    name: "Store: payments add up, can't exceed the balance, and the price is fixed at booking time",
+    fn: async () => {
+      const { win } = getApp();
+      const store = win.store;
+      const booking = await store.addBooking({
+        boothId: "16", boothType: "Food", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+        name: "Pay Test", email: "pay@example.com", phone: "1", business: "Pay Foods",
+        payments: [{ amount: 1000, method: 'card', txId: 'demo-card:DEMO-PAY00001' }]
+      });
+      assert(booking.fullPrice === 1500 && booking.depositPrice === 1000, "The booth type's prices should be saved with the booking");
+      assert(booking.amountPaid === 1000 && booking.balanceDue === 500, "After the deposit $500 should be due");
+      assert(booking.pricePaid === "$1000" && booking.payMode === "Deposit Payment Only" && booking.transactionId === "demo-card:DEMO-PAY00001",
+        "The older text fields should be kept in step for the public page and the live database");
+
+      // A later price change does not change what this vendor owes
+      const settings = await store.getSettings();
+      settings.boothTypes.Food.fullPrice = 2000;
+      await store.saveSettings(settings);
+      assert((await store.getBooking("16")).balanceDue === 500, "Changing the price later must not change an existing booking");
+
+      const refused = async (payment, code) => {
+        let error = null;
+        try { await store.addPayment("16", payment); } catch (err) { error = err; }
+        assert(error && error.code === code, `Payment ${JSON.stringify(payment)} should be refused with ${code}, got ${error && error.code}`);
+      };
+      await refused({ amount: 0, method: 'cash' }, 'invalid_amount');
+      await refused({ amount: -5, method: 'cash' }, 'invalid_amount');
+      await refused({ amount: 500.01, method: 'cash' }, 'amount_too_high');
+      await refused({ amount: 100, method: 'bitcoin' }, 'invalid_method');
+
+      const afterCash = await store.addPayment("16", { amount: 200.5, method: 'cash', date: '2026-11-20' });
+      assert(afterCash.amountPaid === 1200.5 && afterCash.balanceDue === 299.5, "Cash payment should add up to the cent");
+      assert(afterCash.payments[1].demo === true, "Payments recorded in demo mode are marked as demo");
+      const paid = await store.addPayment("16", { amount: 299.5, method: 'check', txId: 'Check 1042' });
+      assert(paid.balanceDue === 0 && store.bookingStatus(paid) === 'paid', "Paying the rest makes it paid in full");
+      assert(paid.payMode === "Full Registration Fee", "Older payMode text should follow");
+      await refused({ amount: 1, method: 'cash' }, 'amount_too_high');
+    }
+  },
+  {
+    id: "store-cancel-restore",
+    name: "Store: cancelling frees the booth on the public map; restore only while the booth is free",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const store = win.store;
+      const add = (name) => store.addBooking({
+        boothId: "39", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: name, email: `${name}@example.com`, phone: "1", business: name,
+        payments: [{ amount: 350, method: 'paypal', txId: `demo-paypal:DEMO-${name}` }]
+      });
+      await add("first");
+      await win.loadReservations();
+      assert(doc.querySelector('rect.svg-booth.disabled[data-booth-id="39"]'), "Booked booth 39 should be taken");
+
+      await store.cancelBooking("39", "Changed plans");
+      await win.loadReservations();
+      assert(!doc.querySelector('rect.svg-booth.disabled[data-booth-id="39"]'), "Cancelled booth 39 should be free again on the public map");
+      const cancelled = await store.getBooking("39");
+      assert(cancelled.status === 'cancelled' && cancelled.cancelReason === "Changed plans", "Cancel reason should be saved");
+      assert(store.bookingStatus(cancelled) === 'cancelled', "Status should be cancelled");
+      assert(await store.findBooking({ email: "first@example.com", transactionId: "DEMO-first" }) === null, "Vendors cannot look up a cancelled booking");
+
+      // Restore works while the booth is free
+      await store.restoreBooking("39");
+      assert((await store.getBooking("39")).status === 'active', "Restore should make the booking active again");
+      await store.cancelBooking("39");
+
+      // Someone else books the booth: it gets a new id, and restore is refused
+      const second = await add("second");
+      assert(second.id === "39~2" && second.seq === 2, `A second booking of booth 39 should get id 39~2, got ${second.id}`);
+      let error = null;
+      try { await store.restoreBooking("39"); } catch (err) { error = err; }
+      assert(error && error.code === 'booth_taken', "Restoring must be refused when the booth was booked again");
+      assert((await store.listBookings()).length === 2, "Both bookings are kept (one cancelled, one active)");
+    }
+  },
+  {
+    id: "store-history",
+    name: "Store: every change is written to the history log with who made it",
+    fn: async () => {
+      const { win } = getApp();
+      const store = win.store;
+      await store.addBooking({
+        boothId: "40", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+        name: "Web Vendor", email: "web@example.com", phone: "1", business: "Web Shop",
+        payments: [{ amount: 350, method: 'paypal', txId: 'demo-paypal:DEMO-HIST0001' }]
+      });
+      store.setActor({ email: 'owner@example.com' });
+      await store.addBooking({ boothId: "16", name: "Walk In", email: "w@example.com", phone: "2", business: "Walk-in Foods" });
+      await store.updateBooking("16", { notes: "Needs electricity" });
+      await store.addPayment("16", { amount: 1000, method: 'cash' });
+      await store.cancelBooking("40", "Duplicate");
+      await store.restoreBooking("40");
+      await store.saveSettings(await store.getSettings());
+
+      const history = await store.listHistory();
+      const actions = history.map(e => e.action);
+      ['booking_added', 'booking_edited', 'payment_recorded', 'booking_cancelled', 'booking_restored', 'settings_saved'].forEach(action => {
+        assert(actions.includes(action), `History should contain a "${action}" entry; it has: ${actions.join(', ')}`);
+      });
+      assert(history[0].user === 'website' && history[0].bookingId === '40', "A vendor's own booking is logged as made by the website");
+      assert(history.slice(1).every(e => e.user === 'owner@example.com'), "Admin changes are logged with the admin's email");
+      assert(history.every(e => e.date && !isNaN(new Date(e.date))), "Every history entry needs a date");
+      const forBooking = await store.listHistory("16");
+      assert(forBooking.length === 3 && forBooking.every(e => e.bookingId === "16"), "History can be listed for one booking");
+      assert(forBooking[1].summary.includes('notes'), `Edit entry should say what changed: ${forBooking[1].summary}`);
+    }
+  },
+  {
+    id: "store-history-admins",
+    name: "Store: adding and removing admins is written to the history log",
+    fn: async () => {
+      await openAdmin('owner');
+      const { win } = getApp();
+      await win.auth.addAdmin({ email: 'logged@example.com', name: 'Logged', role: 'staff' });
+      await win.auth.removeAdmin('logged@example.com');
+      const history = await win.store.listHistory();
+      assert(history.some(e => e.action === 'admin_added' && e.user === 'owner@example.com' && e.summary.includes('logged@example.com')), "Adding an admin should be logged");
+      assert(history.some(e => e.action === 'admin_removed' && e.summary.includes('logged@example.com')), "Removing an admin should be logged");
+    }
+  },
+  {
+    id: "store-demo-seed-payments",
+    name: "Store (demo): sample bookings have realistic payment histories (deposits, balances, cash and check)",
+    fn: async () => {
+      const { win } = getApp();
+      const now = new Date();
+      const seed = win.store.buildDemoSeed(win.SETTINGS, now);
+      const allPayments = seed.flatMap(b => b.payments);
+      assert(seed.some(b => b.payments.length === 2), "Some sample bookings should have paid the balance later");
+      assert(allPayments.some(p => p.method === 'cash') && allPayments.some(p => p.method === 'check'), "Sample balances should include cash and check");
+      assert(allPayments.every(p => p.demo === true), "All sample payments are demo payments");
+      seed.forEach(b => {
+        assert(b.amountPaid <= b.fullPrice, `Sample ${b.boothId} paid more than the price`);
+        b.payments.forEach(p => {
+          assert(new Date(p.date) >= new Date(b.createdAt) && new Date(p.date) <= now, `Sample ${b.boothId} has a payment outside its booking dates`);
+        });
+      });
+      assert(seed.filter(b => b.status === 'cancelled').length === 1, "One sample booking should be cancelled");
+      assert(seed.some(b => win.store.bookingStatus(b) === 'deposit') && seed.some(b => win.store.bookingStatus(b) === 'paid'),
+        "Samples should mix deposits and paid-in-full");
+      const again = win.store.buildDemoSeed(win.SETTINGS, now);
+      assert(JSON.stringify(again) === JSON.stringify(seed), "The same settings should always give the same samples");
     }
   }
 ];

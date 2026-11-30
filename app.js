@@ -764,8 +764,9 @@ async function loadReservations() {
     return;
   }
 
+  // Cancelled bookings free their booth, so only active ones are shown as taken
   const byBooth = {};
-  bookings.forEach(b => { byBooth[b.boothId] = b; });
+  bookings.filter(b => b.status !== 'cancelled').forEach(b => { byBooth[b.boothId] = b; });
   localReservations = byBooth;
 
   // If currently selected booth was booked by someone else in the background,
@@ -1615,6 +1616,13 @@ function renderBalancePayment(booking, balanceDue) {
   });
 }
 
+// --- PAYMENT RECORDS ---
+// One payment for the store from an online payment's transaction id, e.g.
+// { amount: 1000, method: 'card', demo: true, txId: 'demo-card:DEMO-...' }
+function paymentFor(amount, transactionId) {
+  return Object.assign({ amount: amount, txId: transactionId }, store.paymentFromTxId(transactionId));
+}
+
 // --- PAYMENT MODE LABELS ---
 // Bookings store the payment mode as English text ("Deposit Payment Only" or
 // "Full Registration Fee"). This returns the translation key to display it.
@@ -1649,20 +1657,22 @@ async function completeBooking(transactionId, checkout) {
   }
   const booth = checkout.booth;
   const catMeta = checkout.type;
-  const payModeLabel = checkout.payMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
 
-  // Create booking object
+  // Create booking object. The prices of the booth type are saved with the
+  // booking, so a later price change does not change what this vendor owes.
+  // The store works out pricePaid, payMode and transactionId from `payments`.
   const booking = {
     boothId: booth.id,
+    boothType: booth.type,
     boothCategory: catMeta.name.en, // saved in English so records stay consistent
     boothDimensions: catMeta.size,
+    fullPrice: catMeta.fullPrice,
+    depositPrice: catMeta.depositPrice,
     name: checkout.contact.name,
     email: checkout.contact.email,
     phone: checkout.contact.phone,
     business: checkout.contact.business,
-    pricePaid: `$${checkout.amount}`,
-    payMode: payModeLabel,
-    transactionId: transactionId
+    payments: [paymentFor(checkout.amount, transactionId)]
   };
 
   // Save through the store (browser storage in demo mode, database in live mode)
@@ -1697,11 +1707,11 @@ async function completeBooking(transactionId, checkout) {
   // Booth type and payment mode are re-translated when the language changes
   elements.recBoothCategory.setAttribute('data-type-key', booth.type);
   elements.recBoothCategory.textContent = boothTypeName(booth.type);
-  elements.recBoothDimensions.textContent = booking.boothDimensions;
-  setTranslatedText(elements.recPayMode, payModeKey(booking.payMode));
-  elements.recPaymentMethod.setAttribute('data-txid-method', booking.transactionId);
-  elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
-  elements.recTransactionId.textContent = payments.displayTxId(booking.transactionId);
+  elements.recBoothDimensions.textContent = saved.boothDimensions;
+  setTranslatedText(elements.recPayMode, payModeKey(saved.payMode));
+  elements.recPaymentMethod.setAttribute('data-txid-method', saved.transactionId);
+  elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(saved.transactionId);
+  elements.recTransactionId.textContent = payments.displayTxId(saved.transactionId);
   elements.recDate.textContent = saved.date;
   elements.recTotalPaid.textContent = formatMoney(checkout.amount);
 
@@ -1758,7 +1768,9 @@ async function performLookup(email, transactionId, name, phone) {
   displayLookupResults(booking);
 }
 
-function displayLookupResults(booking) {
+function displayLookupResults(found) {
+  // Make sure amountPaid and balanceDue are filled in (older records)
+  const booking = store.normalizeBooking(found, SETTINGS);
   const balanceSection = document.getElementById('lookup-balance-due-section');
   const statusBadge = document.getElementById('lookup-res-status');
 
@@ -1778,21 +1790,16 @@ function displayLookupResults(booking) {
     resCategory.removeAttribute('data-type-key');
     resCategory.textContent = booking.boothCategory || '--';
   }
-  document.getElementById('lookup-res-paid').textContent = booking.pricePaid ? formatMoney(parseMoney(booking.pricePaid)) : '--';
+  document.getElementById('lookup-res-paid').textContent = formatMoney(booking.amountPaid);
 
-  // Check reservation payment status
-  if (booking.payMode === "Full Registration Fee") {
+  // Check reservation payment status (balanceDue comes from the store)
+  const balanceDue = booking.balanceDue;
+  if (balanceDue <= 0) {
     setTranslatedText(statusBadge, 'lookup_status_paid');
     statusBadge.style.background = "rgba(16, 185, 129, 0.15)";
     statusBadge.style.color = "#10b981";
     if (balanceSection) balanceSection.style.display = 'none';
   } else {
-    // Balance due details lookup & calculation
-    const catMeta = getBoothType(typeKeyForBooking(booking.boothId, booking.boothCategory));
-    const fullPrice = catMeta ? catMeta.fullPrice : 0;
-    const paidAmount = parseMoney(booking.pricePaid);
-    const balanceDue = Math.max(0, fullPrice - paidAmount);
-
     setTranslatedText(statusBadge, 'lookup_status_deposit');
     statusBadge.style.background = "rgba(245, 158, 11, 0.15)";
     statusBadge.style.color = "#f59e0b";
@@ -1822,20 +1829,11 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
     if (textEl) textEl.textContent = t('lookup_processing_balance');
   }
 
-  // New total = amount paid before + the balance just paid
-  const paidBefore = parseMoney(booking.pricePaid);
-  const updatedPricePaid = `$${paidBefore + balanceDue}`;
-  const updatedPayMode = "Full Registration Fee";
-  const updatedTxId = `${booking.transactionId} / ${balanceTxId}`;
-
-  // Save the new totals through the store
+  // Add the balance as a new payment on the booking (the store works out
+  // the new total and status)
   try {
-    const updated = await store.updateBooking(booking.boothId, {
-      pricePaid: updatedPricePaid,
-      payMode: updatedPayMode,
-      transactionId: updatedTxId
-    });
-    localReservations[booking.boothId] = Object.assign({}, booking, updated);
+    const updated = await store.addPayment(booking.id, paymentFor(balanceDue, balanceTxId));
+    localReservations[booking.boothId] = updated;
   } catch (err) {
     console.error("Could not save the balance payment:", err);
     balanceInProgress = false;
