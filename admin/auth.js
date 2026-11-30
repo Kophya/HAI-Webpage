@@ -194,19 +194,41 @@
     return session;
   }
 
-  // A sign-in link from the email returns here with the token in the address
-  // (#access_token=...). Save it and remove it from the address bar.
-  async function readTokenFromAddress() {
-    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    if (!hash.get('access_token')) return;
-    const user = await liveRequest('/auth/v1/user', { headers: liveHeaders(hash.get('access_token')) });
-    saveLiveSession({
+  // --- SIGN-IN LINKS (emailed "magic links") ---
+  // The link always returns to admin.html in the same folder as this page,
+  // with no query string, e.g. https://example.org/hai/admin.html
+  function magicLinkRedirect(loc) {
+    const folder = loc.pathname.replace(/[^/]*$/, '');
+    return `${loc.origin}${folder}admin.html`;
+  }
+
+  // The token from a sign-in link in the address, or null. Only accepted on
+  // admin.html (some hosts show it as "/admin") and only with
+  // type=magiclink, so other kinds of tokens are never used to sign in.
+  function tokenFromAddress(loc) {
+    if (!/\/admin(\.html)?$/.test(loc.pathname)) return null;
+    const hash = new URLSearchParams(String(loc.hash || '').replace(/^#/, ''));
+    if (hash.get('type') !== 'magiclink' || !hash.get('access_token')) return null;
+    return {
       access_token: hash.get('access_token'),
       refresh_token: hash.get('refresh_token'),
-      expires_in: hash.get('expires_in'),
-      user: user
-    });
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      expires_in: hash.get('expires_in')
+    };
+  }
+
+  // A sign-in link from the email returns here with the token in the address
+  // (#access_token=...&type=magiclink). Save it, and always remove it from
+  // the address bar, even if it is refused or checking it fails.
+  async function readTokenFromAddress() {
+    if (!String(window.location.hash).includes('access_token')) return;
+    try {
+      const token = tokenFromAddress(window.location);
+      if (!token) return;
+      const user = await liveRequest('/auth/v1/user', { headers: liveHeaders(token.access_token) });
+      saveLiveSession(Object.assign({}, token, { user: user }));
+    } finally {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   }
 
   const liveBackend = {
@@ -233,7 +255,7 @@
     },
 
     async sendMagicLink(email) {
-      const back = encodeURIComponent(window.location.href.split('#')[0]);
+      const back = encodeURIComponent(magicLinkRedirect(window.location));
       await liveRequest(`/auth/v1/otp?redirect_to=${back}`, {
         method: 'POST',
         headers: liveHeaders(null),
@@ -312,6 +334,15 @@
     return admin;
   }
 
+  function forgetSessionData() {
+    try {
+      Object.keys(window.sessionStorage).filter(key => key.startsWith('hai_')).forEach(key => removeKey('sessionStorage', key));
+    } catch (err) {
+      // Storage is blocked; nothing was kept
+    }
+    if (window.store && window.store.forgetPrivateData) window.store.forgetPrivateData();
+  }
+
   // ===========================================================================
   // PUBLIC AUTH - the only thing the admin pages use
   // ===========================================================================
@@ -335,7 +366,12 @@
       return backend.sendMagicLink(email);
     },
 
-    signOut: () => backend.signOut(),
+    // Sign out, and forget everything with personal details kept for this
+    // tab: every "hai_" key in sessionStorage and the store's memory copy
+    signOut: async () => {
+      await backend.signOut();
+      forgetSessionData();
+    },
     currentUser: () => backend.currentUser(),
 
     listAdmins: async () => {
@@ -365,6 +401,9 @@
       await logHistory('admin_removed', `${target} (${admin.role}) removed by ${owner.email}`);
     },
 
-    limits: { name: NAME_LIMIT, email: EMAIL_LIMIT }
+    limits: { name: NAME_LIMIT, email: EMAIL_LIMIT },
+
+    // Only for tests.js: the sign-in link helpers
+    forTests: { magicLinkRedirect, tokenFromAddress, readTokenFromAddress }
   };
 })();

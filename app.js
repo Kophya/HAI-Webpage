@@ -550,7 +550,9 @@ function renderLegend() {
 function renderEventInfo() {
   const event = SETTINGS.event || {};
   const venue = event.venue || {};
-  const address = (venue.address || '').trim();
+  // settingText() turns any value into text, so a number or a missing
+  // setting can never break the page
+  const address = settingText(venue.address).trim();
   const encodedAddress = encodeURIComponent(address).replace(/%20/g, '+');
 
   // Address, map and direction links
@@ -577,14 +579,14 @@ function renderEventInfo() {
       btnDirections.href = `https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}`;
     }
     if (btnOpenMaps) {
-      const customUrl = (venue.mapUrl || '').trim();
+      const customUrl = settingText(venue.mapUrl).trim();
       btnOpenMaps.href = /^https:\/\//i.test(customUrl) ? customUrl : `https://maps.google.com/maps?q=${encodedAddress}`;
     }
   }
 
   // Optional details: each row shows only when its setting is filled in
   setOptionalRow('event-name-row', 'event-name', localized(event.name));
-  setOptionalRow('venue-name-row', 'venue-name', venue.name || '');
+  setOptionalRow('venue-name-row', 'venue-name', settingText(venue.name));
   setOptionalRow('event-dates-row', 'event-dates', formatEventDates(event.dates));
 
   const contact = event.contact || {};
@@ -592,9 +594,12 @@ function renderEventInfo() {
   if (contactValue) {
     contactValue.innerHTML = '';
     const parts = [];
-    if (contact.name) parts.push(document.createTextNode(contact.name));
-    if (contact.email) parts.push(makeLink(`mailto:${contact.email}`, contact.email));
-    if (contact.phone) parts.push(makeLink(`tel:${contact.phone.replace(/[^0-9+]/g, '')}`, contact.phone));
+    const name = settingText(contact.name);
+    const email = settingText(contact.email);
+    const phone = settingText(contact.phone);
+    if (name) parts.push(document.createTextNode(name));
+    if (email) parts.push(makeLink(`mailto:${email}`, email));
+    if (phone) parts.push(makeLink(`tel:${phone.replace(/[^0-9+]/g, '')}`, phone));
     parts.forEach((part, i) => {
       if (i > 0) contactValue.appendChild(document.createTextNode(' · '));
       contactValue.appendChild(part);
@@ -608,6 +613,11 @@ function renderEventInfo() {
     const anyShown = Array.from(infoBlock.children).some(row => row.style.display !== 'none');
     infoBlock.style.display = anyShown ? 'flex' : 'none';
   }
+}
+
+// A setting as text: missing -> "", numbers -> "12345"
+function settingText(value) {
+  return value === undefined || value === null ? '' : String(value);
 }
 
 // Show a row with a value, or hide the row when the value is empty
@@ -629,8 +639,9 @@ function makeLink(href, text) {
 // Turn { start: "2027-06-05", end: "2027-06-06" } into readable text
 function formatEventDates(dates) {
   if (!dates || !dates.start) return '';
+  if (typeof dates.start !== 'string') return settingText(dates.start);
   const format = (iso) => {
-    const parts = iso.split('-').map(Number);
+    const parts = settingText(iso).split('-').map(Number);
     if (parts.length !== 3 || parts.some(isNaN)) return iso;
     const date = new Date(parts[0], parts[1] - 1, parts[2]);
     return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });

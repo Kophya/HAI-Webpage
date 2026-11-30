@@ -153,7 +153,8 @@ def main():
     parser = argparse.ArgumentParser(description="Automated Headless Test Runner for HAI Webpage")
     parser.add_argument("--browser", choices=["chrome", "edge", "auto"], default="auto", help="Select browser to run tests in (default: auto)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port to run the test server on (default: {DEFAULT_PORT})")
-    parser.add_argument("--timeout", type=int, default=120, help="Maximum seconds to wait for test completion (default: 120)")
+    parser.add_argument("--timeout", type=int, default=300, help="Maximum seconds to wait for test completion (default: 300)")
+    parser.add_argument("--only", default="", help="Run only these tests: test ids separated by commas (e.g. --only admin-export-csv,receipt-content)")
     args = parser.parse_args()
 
     # Find the browser
@@ -182,7 +183,7 @@ def main():
         "--headless",
         "--disable-gpu",
         "--no-sandbox",
-        f"http://localhost:{args.port}/tests.html?auto=true"
+        f"http://localhost:{args.port}/tests.html?auto=true" + (f"&only={args.only}" if args.only else "")
     ]
     
     browser_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

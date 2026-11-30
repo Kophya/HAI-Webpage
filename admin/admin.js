@@ -185,7 +185,6 @@
   // ===========================================================================
   async function showApp(signedInUser) {
     user = signedInUser;
-    if (store.setActor) store.setActor(user);
     document.getElementById('view-signin').hidden = true;
     document.getElementById('view-app').hidden = false;
     document.getElementById('btn-sign-out').hidden = false;
@@ -220,7 +219,6 @@
   // Sign out and reload, so no personal data stays on the screen
   async function signOut() {
     await auth.signOut();
-    if (store.setActor) store.setActor(null);
     window.location.replace(`${window.location.pathname}${window.location.search}`);
   }
 

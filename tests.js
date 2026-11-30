@@ -1512,6 +1512,7 @@ const testCases = [
     id: "store-payments",
     name: "Store: payments add up, can't exceed the balance, and the price is fixed at booking time",
     fn: async () => {
+      await openAdmin('owner'); // only a signed-in owner may change the prices
       const { win } = getApp();
       const store = win.store;
       const booking = await store.addBooking({
@@ -1590,14 +1591,16 @@ const testCases = [
     id: "store-history",
     name: "Store: every change is written to the history log with who made it",
     fn: async () => {
+      await openAdmin(null);
       const { win } = getApp();
       const store = win.store;
+      // Nobody signed in: a vendor booking on the website
       await store.addBooking({
         boothId: "40", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
         name: "Web Vendor", email: "web@example.com", phone: "1", business: "Web Shop",
         payments: [{ amount: 350, method: 'paypal', txId: 'demo-paypal:DEMO-HIST0001' }]
       });
-      store.setActor({ email: 'owner@example.com' });
+      await win.auth.signIn('owner@example.com', 'demo');
       await store.addBooking({ boothId: "16", name: "Walk In", email: "w@example.com", phone: "2", business: "Walk-in Foods" });
       await store.updateBooking("16", { notes: "Needs electricity" });
       await store.addPayment("16", { amount: 1000, method: 'cash' });
@@ -2027,6 +2030,248 @@ const testCases = [
     }
   },
   // ===========================================================================
+  // SECURITY: settings checks, owner-only saving, sign-in links, private data
+  // ===========================================================================
+  {
+    id: "security-settings-checks",
+    name: "Security: settings backups are checked field by field and rebuilt from known fields only",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win } = getApp();
+      const fresh = () => win.adminExport.buildBackup(JSON.parse(JSON.stringify(win.HAI_DEFAULT_SETTINGS)));
+      const problemsOf = (backup) => win.adminExport.validateBackup(backup).map(p => p.key);
+      const expectProblem = (backup, key, why) => {
+        const found = problemsOf(backup);
+        assert(found.includes(key), `${why}: expected ${key}, got ${found.join(', ') || 'no problems'}`);
+      };
+      assert(problemsOf(fresh()).length === 0, `The built-in settings should pass the checks, got ${problemsOf(fresh()).join(', ')}`);
+
+      // Booth types named after built-in object names must not count as types
+      let b = fresh();
+      b.settings.booths[0].type = 'constructor';
+      expectProblem(b, 'backup_error_booth_type', "A booth of type 'constructor' must be refused");
+      b = fresh();
+      b.settings.booths[0].type = 'toString';
+      expectProblem(b, 'backup_error_booth_type', "A booth of type 'toString' must be refused");
+      // "__proto__" keys (they change how every object behaves) are refused anywhere
+      b = JSON.parse(JSON.stringify(fresh()).replace('"General":{', '"__proto__":{"reservable":true},"General":{'));
+      expectProblem(b, 'backup_error_bad_key', "A __proto__ booth type must be refused");
+      b = JSON.parse(JSON.stringify(fresh()).replace('"event":{', '"event":{"constructor":{"x":1},'));
+      expectProblem(b, 'backup_error_bad_key', "A constructor key must be refused");
+      // Booth ids and type keys: letters, digits, _ ~ - only, at most 20 characters
+      b = fresh();
+      b.settings.booths[0].id = '<img src=x>';
+      expectProblem(b, 'backup_error_booth_id_format', "A booth id with < > must be refused");
+      b = fresh();
+      b.settings.boothTypes['Bad key!'] = b.settings.boothTypes.General;
+      expectProblem(b, 'backup_error_type_key', "A type key with spaces and ! must be refused");
+      // Text fields are text of at most 200 characters
+      b = fresh();
+      b.settings.event.venue.address = { evil: 1 };
+      expectProblem(b, 'backup_error_text', "A venue address that is not text must be refused");
+      b = fresh();
+      b.settings.boothTypes.Food.name.hm = 'x'.repeat(201);
+      expectProblem(b, 'backup_error_text', "A 201-character type name must be refused");
+      b = fresh();
+      b.settings.boothTypes.Food.size = 20;
+      expectProblem(b, 'backup_error_text', "A size that is not text must be refused");
+      // Prices: 0 to 100000 with at most 2 decimals
+      b = fresh();
+      b.settings.boothTypes.Food.fullPrice = 1500.555;
+      expectProblem(b, 'backup_error_type_price', "A price with 3 decimals must be refused");
+      b = fresh();
+      b.settings.boothTypes.Food.fullPrice = 100001;
+      expectProblem(b, 'backup_error_type_price', "A price over 100000 must be refused");
+      // Size limits: at most 1000 booths and 50 booth types
+      b = fresh();
+      for (let i = 0; i < 1000; i++) b.settings.booths.push({ id: `x${i}`, type: 'General', x: 1, y: 1, w: 1, h: 1 });
+      expectProblem(b, 'backup_error_too_many_booths', "More than 1000 booths must be refused");
+      b = fresh();
+      for (let i = 0; i < 50; i++) b.settings.boothTypes[`T${i}`] = JSON.parse(JSON.stringify(b.settings.boothTypes.General));
+      expectProblem(b, 'backup_error_too_many_types', "More than 50 booth types must be refused");
+
+      // A good backup with unknown extra fields: only the known fields are saved
+      b = fresh();
+      b.settings.evil = '<script>';
+      b.settings.boothTypes.Food.onclick = 'alert(1)';
+      b.settings.booths[0].style = 'x';
+      b.settings.event.venue.extra = 'x';
+      assert(problemsOf(b).length === 0, `Unknown extra fields alone are not a problem, got ${problemsOf(b).join(', ')}`);
+      win.confirm = () => true;
+      await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      const saved = await win.store.getSettings();
+      assert(saved.evil === undefined && saved.boothTypes.Food.onclick === undefined && saved.booths[0].style === undefined && saved.event.venue.extra === undefined,
+        "Unknown fields must be dropped when the settings are saved");
+      assert(saved.boothTypes.Food.fullPrice === 1500 && saved.booths.length === 59, "Known fields are kept");
+    }
+  },
+  {
+    id: "security-settings-restore-warns",
+    name: "Settings restore: warns (by booth) when booths with active bookings are removed or change type",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win } = getApp();
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.settings.booths = b.settings.booths.filter(booth => booth.id !== '14');   // 14 has an active booking
+      b.settings.booths.find(booth => booth.id === '39').type = 'Food';          // 39 has an active booking
+      b.settings.booths = b.settings.booths.filter(booth => booth.id !== '15');   // 15 is cancelled: no warning
+      b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '15');
+      let asked = '';
+      win.confirm = (question) => { asked = question; return true; };
+      await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      assert(asked.includes(win.ADMIN_TEXT.en.confirm_restore_removed.split('{')[0]) && /#14\b/.test(asked), `The question should warn that booth 14 (booked) is removed: ${asked}`);
+      assert(asked.includes(win.ADMIN_TEXT.en.confirm_restore_type_changed.split('{')[0]) && /#39\b/.test(asked), `The question should warn that booth 39 (booked) changes type: ${asked}`);
+      assert(!/#15\b/.test(asked), "A cancelled booking's booth needs no warning");
+      const saved = await win.store.getSettings();
+      assert(!saved.booths.some(booth => booth.id === '14'), "The owner can still go ahead");
+    }
+  },
+  {
+    id: "settings-odd-but-valid",
+    name: "Public and admin pages work with unusual but valid settings (missing optional texts, labels, no short names)",
+    fn: async () => {
+      const odd = JSON.parse(JSON.stringify(window.HAI_DEFAULT_SETTINGS || getApp().win.HAI_DEFAULT_SETTINGS));
+      odd.event = { organizer: { en: 'Org Only English' } };   // no name, dates, venue or contact
+      Object.values(odd.boothTypes).forEach(type => { delete type.shortName; delete type.colorClass; delete type.size; type.name = { en: type.name.en }; });
+      await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', JSON.stringify(odd)) });
+      let { win, doc } = getApp();
+      assert(win.SETTINGS.event.organizer.en === 'Org Only English', "The saved settings should be used");
+      assert(doc.querySelectorAll('rect.svg-booth').length === 59, "The map should still be drawn");
+      win.setLanguage('hm');
+      win.renderEventInfo();
+      // Wrong kinds of values (e.g. typed by hand into the settings file) do not break the page
+      win.SETTINGS.event = { venue: { address: 12345, mapUrl: 7 }, contact: { name: 5, phone: 4795550100, email: '' }, dates: { start: 20270605 } };
+      win.renderEventInfo();
+      assert(doc.getElementById('venue-address').textContent === '12345', "A number address is shown as text");
+
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => { localStorage.setItem('hai_demo_settings', JSON.stringify(odd)); seedBookings(adminTestBookings()); } });
+      ({ win, doc } = getApp());
+      await waitFor(() => doc.querySelectorAll('#bookings-table-body tr').length === 3, 3000, "The admin bookings table should fill in");
+      win.adminApp.setLanguage('hm');
+      assert(doc.querySelector('#bookings-table-body tr[data-booking-id="14"]').textContent.includes('Food Vendor'), "A type without a Hmong name falls back to English");
+      await waitForReload(() => { iframe.src = testUrl('receipt.html?booth=14'); });
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('receipt-root').textContent.includes('Org Only English'), "The receipt works with the unusual settings");
+    }
+  },
+  {
+    id: "security-settings-owner-only",
+    name: "Security: only a signed-in owner can save settings, checked by the store itself",
+    fn: async () => {
+      // The public page (nobody signed in) cannot save settings
+      let { win } = getApp();
+      let error = null;
+      const before = await win.store.getSettings();
+      try { await win.store.saveSettings(Object.assign({}, before, { map: { width: 1, height: 1 } })); } catch (err) { error = err; }
+      assert(error && error.code === 'not_signed_in', `Saving settings with nobody signed in must be refused, got ${error && error.code}`);
+
+      // Staff calling the store directly are refused, and nothing changes
+      await openAdmin('staff', 'admin.html#event');
+      ({ win } = getApp());
+      const settings = await win.store.getSettings();
+      settings.boothTypes.Food.fullPrice = 9999;
+      error = null;
+      try { await win.store.saveSettings(settings); } catch (err) { error = err; }
+      assert(error && error.code === 'owner_only', `Staff saving settings must be refused with owner_only, got ${error && error.code}`);
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Settings must be unchanged after a refused save");
+
+      // The page checks the role fresh: an owner page whose session became staff cannot restore
+      // (a different address than above: the same one would not reload the page)
+      await openAdmin('owner', 'admin.html');
+      ({ win } = getApp());
+      await win.auth.signOut();
+      await win.auth.signIn('staff@example.com', 'demo');
+      assert(win.adminApp.user.role === 'owner', "(test setup) the page still thinks an owner is signed in");
+      win.confirm = () => true;
+      const backup = win.adminExport.buildBackup(await win.store.getSettings());
+      backup.settings.boothTypes.Food.fullPrice = 9999;
+      await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "A staff session must not restore settings, whatever the page thinks");
+      assert(getApp().doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.auth_error_owner_only, "The owner-only message should be shown");
+    }
+  },
+  {
+    id: "security-magic-link",
+    name: "Security: sign-in links return to admin.html only; the token in the address is always removed",
+    fn: async () => {
+      await openAdmin(null);
+      const { win } = getApp();
+      const tools = win.auth.forTests;
+      const loc = (pathname, hash, search) => ({ origin: 'https://hai.example.org', pathname, hash: hash || '', search: search || '' });
+      assert(tools.magicLinkRedirect(loc('/site/admin.html', '', '?next=https://evil.example')) === 'https://hai.example.org/site/admin.html',
+        "The sign-in link must return to <site>/admin.html with no query string");
+      assert(tools.magicLinkRedirect(loc('/site/receipt.html', '#x', '?booth=1')) === 'https://hai.example.org/site/admin.html',
+        "From any page the sign-in link returns to admin.html");
+      assert(tools.tokenFromAddress(loc('/site/admin.html', '#access_token=abc&type=magiclink')).access_token === 'abc', "A magic-link token on admin.html is read");
+      assert(tools.tokenFromAddress(loc('/site/admin', '#access_token=abc&type=magiclink')), "Hosts that drop .html (admin) are allowed");
+      assert(tools.tokenFromAddress(loc('/site/admin.html', '#access_token=abc&type=recovery')) === null, "Only type=magiclink tokens are accepted");
+      assert(tools.tokenFromAddress(loc('/site/admin.html', '#access_token=abc')) === null, "A token without type=magiclink is refused");
+      assert(tools.tokenFromAddress(loc('/site/receipt.html', '#access_token=abc&type=magiclink')) === null, "Tokens are only accepted on admin.html");
+
+      // The token is removed from the address even when checking it fails
+      win.history.replaceState(null, '', win.location.pathname + win.location.search + '#access_token=abc&type=magiclink');
+      win.fetch = () => Promise.reject(new Error('offline'));
+      let failed = false;
+      try { await tools.readTokenFromAddress(); } catch (err) { failed = true; }
+      assert(failed, "(test setup) checking the token should fail while offline");
+      assert(win.location.hash === '', `The token must be removed from the address, got "${win.location.hash}"`);
+      win.history.replaceState(null, '', win.location.pathname + win.location.search + '#access_token=abc&type=recovery');
+      await tools.readTokenFromAddress();
+      assert(win.location.hash === '', "A refused token is removed from the address too");
+      assert(win.sessionStorage.getItem('hai_live_session') === null, "No session is saved from a refused token");
+    }
+  },
+  {
+    id: "security-live-cache",
+    name: "Security: live mode never keeps vendors' personal details in localStorage; Sign out forgets them",
+    fn: async () => {
+      await openAdmin('owner');
+      const { win } = getApp();
+      const live = win.store.forTests.liveBackend;
+      const row = { booth_id: '14', booth_category: 'Food Vendor', contact_name: 'Secret Name', email: 'secret@example.com',
+                    phone: '479-555-0199', business_name: 'Secret Biz', price_paid: '$1000', transaction_id: 'demo-paypal:X', created_at: '2026-11-01T15:00:00Z' };
+      win.fetch = () => Promise.resolve(new win.Response(JSON.stringify([row]), { status: 200 }));
+      const all = await live.readAll();
+      assert(all['14'] && all['14'].email === 'secret@example.com', "The admin page still gets the full bookings (kept in memory)");
+      const cached = localStorage.getItem('hai_booth_bookings') || '';
+      assert(cached.includes('"14"'), "The browser copy still lists booth 14 as taken (for the map when offline)");
+      ['Secret Name', 'secret@example.com', '479-555-0199', 'Secret Biz', 'demo-paypal:X'].forEach(value => {
+        assert(!cached.includes(value), `The browser copy in localStorage must not contain "${value}"`);
+      });
+      // An older browser copy with personal details is cleaned up when read
+      localStorage.setItem('hai_booth_bookings', JSON.stringify({ '15': Object.assign({ boothId: '15', id: '15' }, { name: 'Old Name', email: 'old@example.com' }) }));
+      win.fetch = () => Promise.reject(new Error('offline'));
+      await live.readAll();
+      assert(!(localStorage.getItem('hai_booth_bookings') || '').includes('old@example.com'), "Older browser copies with personal details are cleaned");
+
+      // Sign out forgets the in-memory copy and every hai_ key in sessionStorage
+      sessionStorage.setItem('hai_live_session', '{"accessToken":"t"}');
+      sessionStorage.setItem('hai_live_bookings', '{"x":1}');
+      await win.auth.signOut();
+      const offline = await live.readAll();
+      assert(!JSON.stringify(offline).includes('secret@example.com'), "After Sign out the personal details are gone from memory");
+      assert(Object.keys(sessionStorage).filter(k => k.startsWith('hai_')).length === 0, "Sign out removes every hai_ key from sessionStorage");
+    }
+  },
+  {
+    id: "security-recorded-by",
+    name: "Security: 'Recorded by' is always the signed-in admin (or 'website'), never what the caller says",
+    fn: async () => {
+      await openAdmin('staff', 'admin.html', { beforeLoad: () => seedBookings(adminTestBookings()) });
+      const { win } = getApp();
+      const paid = await win.store.addPayment('14', { amount: 100, method: 'cash', recordedBy: 'boss@example.com' });
+      assert(paid.payments[paid.payments.length - 1].recordedBy === 'staff@example.com', "A payment must be recorded as made by the signed-in staff member");
+      const walkin = await win.store.addBooking({ boothId: '16', name: 'W', email: '', phone: '1', business: 'W',
+        payments: [{ amount: 100, method: 'cash', recordedBy: 'boss@example.com' }] });
+      assert(walkin.payments[0].recordedBy === 'staff@example.com', "A walk-in payment must be recorded as made by the signed-in staff member");
+      const history = await win.store.listHistory();
+      assert(history.every(e => e.user === 'staff@example.com'), "History entries name the signed-in admin");
+      await win.auth.signOut();
+      const web = await win.store.addPayment('21', { amount: 100, method: 'paypal', txId: 'demo-paypal:W1', recordedBy: 'owner@example.com' });
+      assert(web.payments[0].recordedBy === 'website', "With nobody signed in, payments are recorded as made by the website");
+    }
+  },
+  // ===========================================================================
   // RECEIPTS (receipt.html, admin/receipt.js)
   // ===========================================================================
   {
@@ -2168,14 +2413,32 @@ const testCases = [
   }
 ];
 
+// A test that takes longer than this fails (instead of stopping the whole run)
+const TEST_TIME_LIMIT_MS = 30000;
+
+// Run a step, failing with a clear message if it never finishes
+function withTimeLimit(promise, what) {
+  let timer;
+  const limit = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not finish within ${TEST_TIME_LIMIT_MS / 1000} seconds`)), TEST_TIME_LIMIT_MS);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+// tests.html?only=id1,id2 (or run_tests.py --only id1,id2) runs only those tests
+function selectedTests() {
+  const only = (new URLSearchParams(window.location.search).get('only') || '').split(',').filter(Boolean);
+  return only.length ? testCases.filter(tc => only.includes(tc.id)) : testCases;
+}
+
 // Initialize list of test cases in UI
 function initUI() {
   listContainer.innerHTML = '';
-  stats.total.textContent = testCases.length;
+  stats.total.textContent = selectedTests().length;
   stats.pass.textContent = 0;
   stats.fail.textContent = 0;
 
-  testCases.forEach(tc => {
+  selectedTests().forEach(tc => {
     const card = document.createElement('div');
     card.className = 'test-card';
     card.id = `tc-${tc.id}`;
@@ -2201,7 +2464,7 @@ async function runDiagnostics() {
   let failedCount = 0;
   const results = [];
 
-  for (const tc of testCases) {
+  for (const tc of selectedTests()) {
     const badge = document.getElementById(`badge-${tc.id}`);
     const errBlock = document.getElementById(`err-${tc.id}`);
     const timeBlock = document.getElementById(`time-${tc.id}`);
@@ -2209,15 +2472,14 @@ async function runDiagnostics() {
     badge.textContent = 'Running';
     badge.className = 'test-badge badge-running';
 
-    // Reset app state
-    await reloadApp();
-
     const start = performance.now();
     let passed = false;
     let errMsg = null;
     let errStack = null;
     try {
-      await tc.fn();
+      // Reset app state
+      await withTimeLimit(reloadApp(), 'Opening the page before the test');
+      await withTimeLimit(tc.fn(), 'The test');
       const duration = Math.round(performance.now() - start);
       
       badge.textContent = 'Pass';

@@ -46,7 +46,9 @@
     demoBookings: 'hai_demo_bookings',
     demoSettings: 'hai_demo_settings',
     demoHistory: 'hai_demo_history',
-    liveCache: 'hai_booth_bookings' // live mode keeps a copy for offline use
+    // Live mode keeps a copy for the map when offline. It holds only which
+    // booths are taken, never names, emails, phones or payments.
+    liveCache: 'hai_booth_bookings'
   };
 
   // TODO(milestone-4): the live "bookings" table only has the older columns
@@ -189,6 +191,191 @@
   }
 
   // ===========================================================================
+  // SETTINGS CHECKS - used before any settings are saved (backups, editors)
+  // checkSettings(raw) returns { problems, settings }:
+  //   problems  a list of { code, values } (empty when everything is fine);
+  //             the admin page shows them as "backup_error_<code>" texts
+  //   settings  a clean copy built only from the fields listed below, so
+  //             unknown or harmful extra fields are never saved
+  // ===========================================================================
+  const SETTINGS_LIMITS = { text: 200, booths: 1000, types: 50, price: 100000, mapSize: 100000 };
+  const ID_PATTERN = /^[A-Za-z0-9_~-]{1,20}$/;          // booth ids and booth type keys
+  const COLOR_PATTERN = /^color-[a-z0-9-]{1,30}$/;       // style names like "color-food"
+  const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;             // dates like 2027-06-05
+  // Key names that change how every object behaves; never allowed anywhere
+  const BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+  const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isFiniteNumber = (value) => typeof value === 'number' && isFinite(value);
+  const hasOwn = (obj, key) => isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+
+  // True for a money amount with at most 2 decimals, e.g. 12.5 but not 12.555
+  function hasCents(amount) {
+    return Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+  }
+
+  // Look for BAD_KEYS anywhere inside a value
+  function findBadKey(value, depth) {
+    if (depth > 20 || value === null || typeof value !== 'object') return null;
+    for (const key of Object.keys(value)) {
+      if (BAD_KEYS.includes(key)) return key;
+      const inner = findBadKey(value[key], depth + 1);
+      if (inner) return inner;
+    }
+    return null;
+  }
+
+  // A text setting: missing -> "", text of at most 200 characters is kept,
+  // anything else is a problem (named by `field`, e.g. "event.venue.address")
+  function cleanText(value, field, problems) {
+    if (value === undefined || value === null) return '';
+    if (typeof value !== 'string' || value.length > SETTINGS_LIMITS.text) {
+      problems.push({ code: 'text', values: { field: field, limit: SETTINGS_LIMITS.text } });
+      return '';
+    }
+    return value;
+  }
+
+  // A text in both languages: { en: "...", hm: "..." }
+  function cleanTwoLanguages(value, field, problems) {
+    if (value === undefined || value === null) return { en: '', hm: '' };
+    if (!isPlainObject(value)) {
+      problems.push({ code: 'text', values: { field: field, limit: SETTINGS_LIMITS.text } });
+      return { en: '', hm: '' };
+    }
+    return { en: cleanText(value.en, `${field}.en`, problems), hm: cleanText(value.hm, `${field}.hm`, problems) };
+  }
+
+  function cleanEvent(event, problems) {
+    const raw = isPlainObject(event) ? event : {};
+    const part = (name) => (isPlainObject(raw[name]) ? raw[name] : {});
+    const clean = {
+      organizer: cleanTwoLanguages(raw.organizer, 'event.organizer', problems),
+      name: cleanTwoLanguages(raw.name, 'event.name', problems),
+      dates: { start: cleanText(part('dates').start, 'event.dates.start', problems),
+               end: cleanText(part('dates').end, 'event.dates.end', problems) },
+      venue: { name: cleanText(part('venue').name, 'event.venue.name', problems),
+               address: cleanText(part('venue').address, 'event.venue.address', problems),
+               mapUrl: cleanText(part('venue').mapUrl, 'event.venue.mapUrl', problems) },
+      contact: { name: cleanText(part('contact').name, 'event.contact.name', problems),
+                 email: cleanText(part('contact').email, 'event.contact.email', problems),
+                 phone: cleanText(part('contact').phone, 'event.contact.phone', problems) }
+    };
+    ['start', 'end'].forEach(key => {
+      if (clean.dates[key] && !DAY_PATTERN.test(clean.dates[key])) problems.push({ code: 'date', values: { field: `event.dates.${key}` } });
+    });
+    return clean;
+  }
+
+  function isPrice(value) {
+    return isFiniteNumber(value) && value >= 0 && value <= SETTINGS_LIMITS.price && hasCents(value);
+  }
+
+  function cleanBoothType(key, type, problems) {
+    if (!isPlainObject(type)) {
+      problems.push({ code: 'type_name', values: { type: key } });
+      return null;
+    }
+    const clean = {
+      name: cleanTwoLanguages(type.name, `boothTypes.${key}.name`, problems),
+      shortName: cleanTwoLanguages(type.shortName, `boothTypes.${key}.shortName`, problems),
+      depositPrice: type.depositPrice,
+      fullPrice: type.fullPrice,
+      size: cleanText(type.size, `boothTypes.${key}.size`, problems),
+      reservable: type.reservable === true,
+      colorClass: typeof type.colorClass === 'string' && COLOR_PATTERN.test(type.colorClass) ? type.colorClass : 'color-general'
+    };
+    if (!clean.name.en) problems.push({ code: 'type_name', values: { type: key } });
+    if (!isPrice(type.depositPrice) || !isPrice(type.fullPrice)) problems.push({ code: 'type_price', values: { type: key, limit: SETTINGS_LIMITS.price } });
+    else if (type.depositPrice > type.fullPrice) problems.push({ code: 'type_deposit', values: { type: key } });
+    if (type.reservable !== undefined && typeof type.reservable !== 'boolean') problems.push({ code: 'type_reservable', values: { type: key } });
+    if (!clean.shortName.en) clean.shortName = { en: clean.name.en, hm: clean.shortName.hm || clean.name.hm };
+    return clean;
+  }
+
+  function cleanBoothTypes(types, problems) {
+    const clean = {};
+    if (!isPlainObject(types) || !Object.keys(types).length) {
+      problems.push({ code: 'no_types' });
+      return clean;
+    }
+    const keys = Object.keys(types);
+    if (keys.length > SETTINGS_LIMITS.types) problems.push({ code: 'too_many_types', values: { limit: SETTINGS_LIMITS.types } });
+    keys.slice(0, SETTINGS_LIMITS.types).forEach(key => {
+      if (!ID_PATTERN.test(key) || BAD_KEYS.includes(key)) {
+        problems.push({ code: 'type_key', values: { type: key.slice(0, 40) } });
+        return;
+      }
+      const type = cleanBoothType(key, types[key], problems);
+      if (type) clean[key] = type;
+    });
+    return clean;
+  }
+
+  function cleanBooth(booth, index, types, seen, problems) {
+    const name = isPlainObject(booth) && typeof booth.id === 'string' && booth.id ? booth.id.slice(0, 40) : `#${index + 1}`;
+    if (!isPlainObject(booth) || typeof booth.id !== 'string' || !booth.id) {
+      problems.push({ code: 'booth_id', values: { booth: name } });
+      return null;
+    }
+    if (!ID_PATTERN.test(booth.id) || BAD_KEYS.includes(booth.id)) problems.push({ code: 'booth_id_format', values: { booth: name } });
+    else if (seen.has(booth.id)) problems.push({ code: 'booth_twice', values: { booth: name } });
+    seen.add(booth.id);
+    if (!hasOwn(types, booth.type)) problems.push({ code: 'booth_type', values: { booth: name, type: String(booth.type).slice(0, 40) } });
+    const inMap = (value) => isFiniteNumber(value) && value >= 0 && value <= SETTINGS_LIMITS.mapSize;
+    if (!['x', 'y', 'w', 'h'].every(k => inMap(booth[k]))) problems.push({ code: 'booth_position', values: { booth: name } });
+    const clean = { id: booth.id, type: booth.type, x: booth.x, y: booth.y, w: booth.w, h: booth.h };
+    if (booth.label !== undefined) clean.label = cleanText(booth.label, `booths.${name}.label`, problems);
+    return clean;
+  }
+
+  function cleanBooths(booths, types, problems) {
+    if (!Array.isArray(booths) || !booths.length) {
+      problems.push({ code: 'no_booths' });
+      return [];
+    }
+    if (booths.length > SETTINGS_LIMITS.booths) {
+      problems.push({ code: 'too_many_booths', values: { limit: SETTINGS_LIMITS.booths } });
+      return [];
+    }
+    const seen = new Set();
+    return booths.map((booth, index) => cleanBooth(booth, index, types, seen, problems)).filter(Boolean);
+  }
+
+  function cleanPrereserved(ids, booths, problems) {
+    if (ids === undefined) return [];
+    if (!Array.isArray(ids) || ids.length > SETTINGS_LIMITS.booths) {
+      problems.push({ code: 'prereserved_list' });
+      return [];
+    }
+    const known = new Set(booths.map(b => b.id));
+    ids.forEach(id => {
+      if (typeof id !== 'string' || !known.has(id)) problems.push({ code: 'prereserved', values: { booth: String(id).slice(0, 40) } });
+    });
+    return ids.filter(id => typeof id === 'string' && known.has(id));
+  }
+
+  function checkSettings(raw) {
+    const problems = [];
+    if (!isPlainObject(raw)) return { problems: [{ code: 'not_backup' }], settings: null };
+    const badKey = findBadKey(raw, 0);
+    if (badKey) problems.push({ code: 'bad_key', values: { key: badKey } });
+    const map = isPlainObject(raw.map) ? raw.map : {};
+    const mapOk = ['width', 'height'].every(k => isFiniteNumber(map[k]) && map[k] > 0 && map[k] <= SETTINGS_LIMITS.mapSize);
+    if (!mapOk) problems.push({ code: 'map' });
+    const boothTypes = cleanBoothTypes(raw.boothTypes, problems);
+    const booths = cleanBooths(raw.booths, raw.boothTypes, problems);
+    const settings = {
+      event: cleanEvent(raw.event, problems),
+      map: { width: map.width, height: map.height },
+      boothTypes: boothTypes,
+      booths: booths,
+      prereservedIds: cleanPrereserved(raw.prereservedIds, booths, problems)
+    };
+    return { problems: problems, settings: problems.length ? null : settings };
+  }
+
+  // ===========================================================================
   // PAYMENTS AND DERIVED FIELDS
   // ===========================================================================
   const PAYMENT_METHODS = ['paypal', 'card', 'cash', 'check', 'other'];
@@ -238,8 +425,8 @@
   function normalizeBooking(raw, settings, key) {
     const booking = Object.assign({}, raw);
     const booth = ((settings && settings.booths) || []).find(b => b.id === booking.boothId);
-    const typeKey = booking.boothType || (booth && booth.type) || '';
-    const type = (settings && settings.boothTypes && settings.boothTypes[typeKey]) || {};
+    const typeKey = String(booking.boothType || (booth && booth.type) || '');
+    const type = (settings && hasOwn(settings.boothTypes, typeKey) && settings.boothTypes[typeKey]) || {};
     booking.id = booking.id || key || booking.boothId;
     booking.seq = Number(booking.seq) || 1;
     booking.boothType = typeKey;
@@ -260,8 +447,10 @@
     return booking.amountPaid > 0 ? 'deposit' : 'unpaid';
   }
 
-  // Check one payment before it is saved; returns the cleaned-up payment
-  function checkPayment(payment, balanceDue) {
+  // Check one payment before it is saved; returns the cleaned-up payment.
+  // `recordedBy` is worked out by the store (the signed-in admin or
+  // "website"), never taken from the payment details.
+  function checkPayment(payment, balanceDue, recordedBy) {
     const amount = cents(payment.amount);
     if (!(amount > 0)) throw storeError('invalid_amount', 'The amount must be more than 0.');
     if (amount > cents(balanceDue)) throw storeError('amount_too_high', 'The amount is more than the balance due.');
@@ -275,7 +464,7 @@
       demo: MODE === 'demo' ? true : !!payment.demo,
       txId: String(payment.txId || '').trim(),
       date: date.toISOString(),
-      recordedBy: payment.recordedBy || actorName()
+      recordedBy: recordedBy
     };
   }
 
@@ -453,7 +642,11 @@
   const demoBackend = {
     async getSettings() {
       const saved = readJson(KEYS.demoSettings, null);
-      if (saved && Array.isArray(saved.booths) && saved.boothTypes) return saved;
+      if (saved) {
+        const checked = checkSettings(saved);
+        if (checked.settings) return checked.settings;
+        console.warn('The saved demo settings have problems; using the built-in template.', checked.problems);
+      }
       return deepCopy(window.HAI_DEFAULT_SETTINGS);
     },
 
@@ -586,6 +779,38 @@
     }
   }
 
+  // Full bookings (with personal details) are kept only in this page's
+  // memory, and forgotten on Sign out (store.forgetPrivateData).
+  let liveMemory = {};
+
+  // The fields of a booking that may be kept in localStorage: enough to show
+  // the booth as taken on the map, nothing about the vendor
+  const CACHE_FIELDS = ['id', 'seq', 'boothId', 'boothType', 'boothCategory', 'boothDimensions', 'status', 'createdAt'];
+
+  function cacheCopy(booking) {
+    const copy = {};
+    CACHE_FIELDS.forEach(field => { if (booking[field] !== undefined) copy[field] = booking[field]; });
+    return copy;
+  }
+
+  function writeCache(bookings) {
+    const copy = {};
+    Object.keys(bookings).forEach(id => { copy[id] = cacheCopy(bookings[id]); });
+    writeJson(KEYS.liveCache, copy);
+  }
+
+  // The browser copy; an older copy that still has personal details is
+  // cleaned up straight away
+  function readCache() {
+    const saved = readJson(KEYS.liveCache, {});
+    const cached = isPlainObject(saved) ? saved : {};
+    const hasPrivate = Object.values(cached).some(b => isPlainObject(b) && Object.keys(b).some(f => !CACHE_FIELDS.includes(f)));
+    if (hasPrivate) writeCache(cached);
+    const clean = {};
+    Object.keys(cached).forEach(id => { if (isPlainObject(cached[id])) clean[id] = cacheCopy(cached[id]); });
+    return clean;
+  }
+
   const liveBackend = {
     async getSettings() {
       // TODO(milestone-2): load settings from the database settings table.
@@ -598,8 +823,9 @@
     },
 
     async readAll() {
-      // Start from the browser copy so the map works offline
-      let bookings = readJson(KEYS.liveCache, {});
+      // Start from the browser copy (booths only) and this page's memory,
+      // so the map works offline
+      let bookings = Object.assign({}, readCache(), liveMemory);
       try {
         const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, { method: 'GET', headers: supabaseHeaders() });
         if (response.ok) {
@@ -610,7 +836,8 @@
           });
           // Database entries win over the browser copy
           bookings = Object.assign({}, bookings, fromDatabase);
-          writeJson(KEYS.liveCache, bookings);
+          liveMemory = fromDatabase;
+          writeCache(bookings);
         } else {
           console.warn("Supabase fetch failed: ", response.statusText);
         }
@@ -622,9 +849,10 @@
 
     async insert(booking) {
       requireNewColumns(booking);
-      const cache = readJson(KEYS.liveCache, {});
+      liveMemory[booking.id] = booking;
+      const cache = readCache();
       cache[booking.id] = booking;
-      writeJson(KEYS.liveCache, cache);
+      writeCache(cache);
       try {
         const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, {
           method: 'POST',
@@ -651,9 +879,10 @@
       } catch (err) {
         console.error("Failed to patch Supabase database: ", err);
       }
-      const cache = readJson(KEYS.liveCache, {});
+      liveMemory[booking.id] = booking;
+      const cache = readCache();
       cache[booking.id] = booking;
-      writeJson(KEYS.liveCache, cache);
+      writeCache(cache);
     },
 
     async findBooking(query) {
@@ -672,9 +901,10 @@
       try {
         response = await fetch(queryUrl, { method: 'GET', headers: supabaseHeaders() });
       } catch (err) {
-        // Offline: search the browser copy instead
+        // Offline: search what this page has in memory (the browser copy
+        // has no emails, so it cannot be searched)
         console.error("Supabase lookup failed: ", err);
-        return Object.values(readJson(KEYS.liveCache, {})).find(b => matchesQuery(b, query)) || null;
+        return Object.values(liveMemory).find(b => matchesQuery(b, query)) || null;
       }
       if (!response.ok) throw storeError('lookup_failed', `Database query failed: ${response.statusText}`);
       const data = await response.json();
@@ -711,6 +941,7 @@
     // "Reset Map": forget the browser copy (the database is not changed)
     async resetLocalBookings() {
       removeKey(KEYS.liveCache);
+      liveMemory = {};
     }
   };
 
@@ -719,17 +950,37 @@
   // ===========================================================================
   // HISTORY LOG - every change is written down: who, what, when
   // ===========================================================================
-  let actor = null; // the signed-in admin (set by the admin page), or null
+  // The signed-in admin, asked fresh from admin/auth.js every time (so a
+  // page cannot claim to be someone else), or null. The public page has no
+  // auth.js, so there it is always null.
+  async function signedInAdmin() {
+    if (!window.auth || typeof window.auth.currentUser !== 'function') return null;
+    try {
+      return await window.auth.currentUser();
+    } catch (err) {
+      console.warn('Could not check who is signed in:', err);
+      return null;
+    }
+  }
 
   // Who is making changes: the admin's email, or "website" for vendors
-  function actorName() {
-    return (actor && actor.email) || 'website';
+  async function actorName() {
+    const admin = await signedInAdmin();
+    return (admin && admin.email) || 'website';
+  }
+
+  // Throw unless a signed-in owner is making this change
+  async function requireOwner() {
+    const admin = await signedInAdmin();
+    if (!admin) throw storeError('not_signed_in', 'Please sign in as an owner first.');
+    if (admin.role !== 'owner') throw storeError('owner_only', 'Only an owner can do this.');
+    return admin;
   }
 
   async function logHistory(action, bookingId, summary) {
     await backend.addHistory({
       date: new Date().toISOString(),
-      user: actorName(),
+      user: await actorName(),
       action: action,
       bookingId: bookingId || '',
       summary: String(summary || '')
@@ -786,8 +1037,9 @@
 
     if (Array.isArray(details.payments)) {
       let left = booking.fullPrice;
+      const recordedBy = await actorName();
       booking.payments = details.payments.map(p => {
-        const payment = checkPayment(Object.assign({ date: createdAt }, p), left);
+        const payment = checkPayment(Object.assign({ date: createdAt }, p), left, recordedBy);
         left = cents(left - payment.amount);
         return payment;
       });
@@ -819,7 +1071,7 @@
   async function addPayment(id, details) {
     const booking = await getBooking(id);
     if (booking.status === 'cancelled') throw storeError('booking_cancelled', 'This booking is cancelled.');
-    const payment = checkPayment(details, booking.balanceDue);
+    const payment = checkPayment(details, booking.balanceDue, await actorName());
     booking.payments.push(payment);
     addDerivedFields(booking);
     booking.updatedAt = new Date().toISOString();
@@ -868,8 +1120,17 @@
     return all.find(b => b.status === 'active' && matchesQuery(b, query)) || null;
   }
 
+  // Owners only (checked here, not only on the page). The settings are
+  // checked and rebuilt from the known fields before they are saved.
   async function saveSettings(settings) {
-    const saved = await backend.saveSettings(settings);
+    await requireOwner();
+    const checked = checkSettings(settings);
+    if (!checked.settings) {
+      const error = storeError('invalid_settings', 'The settings have problems and were not saved.');
+      error.problems = checked.problems;
+      throw error;
+    }
+    const saved = await backend.saveSettings(checked.settings);
     await logHistory('settings_saved', '', 'Event settings saved');
     return saved;
   }
@@ -899,7 +1160,8 @@
     logHistory: logHistory,
     resetLocalBookings: () => backend.resetLocalBookings(),
     setAccessToken: (token) => { accessToken = token || null; },
-    setActor: (user) => { actor = user || null; },
+    // Sign out: forget the bookings with personal details kept in memory
+    forgetPrivateData: () => { liveMemory = {}; },
 
     // Helpers for the pages and the tests
     normalizeBooking: normalizeBooking,
@@ -909,6 +1171,11 @@
     resolveMode: resolveMode,
     buildDemoSeed: buildDemoSeed,
     matchesQuery: matchesQuery,
-    fieldLimits: FIELD_LIMITS
+    checkSettings: checkSettings,
+    fieldLimits: FIELD_LIMITS,
+    settingsLimits: SETTINGS_LIMITS,
+
+    // Only for tests.js: the live backend, to check what it keeps in the browser
+    forTests: { liveBackend: liveBackend }
   };
 })();

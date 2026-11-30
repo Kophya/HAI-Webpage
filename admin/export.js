@@ -96,59 +96,36 @@
     downloadFile(JSON.stringify(buildBackup(settings), null, 2), `hai-settings-backup-${isoDay()}.json`, 'application/json');
   }
 
-  const isNumber = (value) => typeof value === 'number' && isFinite(value);
-  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-  // Problems with the booth types; each problem is { key, values }
-  function checkBoothTypes(types, problems) {
-    if (!isObject(types) || !Object.keys(types).length) {
-      problems.push({ key: 'backup_error_no_types' });
-      return;
-    }
-    Object.keys(types).forEach(key => {
-      const type = types[key];
-      if (!isObject(type) || !isObject(type.name) || !type.name.en) problems.push({ key: 'backup_error_type_name', values: { type: key } });
-      if (!isObject(type) || !isNumber(type.depositPrice) || !isNumber(type.fullPrice) || type.depositPrice < 0 || type.fullPrice < 0) {
-        problems.push({ key: 'backup_error_type_price', values: { type: key } });
-      } else if (type.depositPrice > type.fullPrice) {
-        problems.push({ key: 'backup_error_type_deposit', values: { type: key } });
-      }
-    });
-  }
-
-  // Problems with the booths: unique ids, known types, number positions
-  function checkBooths(booths, types, problems) {
-    if (!Array.isArray(booths) || !booths.length) {
-      problems.push({ key: 'backup_error_no_booths' });
-      return;
-    }
-    const seen = new Set();
-    booths.forEach((booth, index) => {
-      const id = isObject(booth) && typeof booth.id === 'string' ? booth.id.trim() : '';
-      const name = id || `#${index + 1}`;
-      if (!id) problems.push({ key: 'backup_error_booth_id', values: { booth: name } });
-      else if (seen.has(id)) problems.push({ key: 'backup_error_booth_twice', values: { booth: id } });
-      seen.add(id);
-      if (!isObject(booth)) return;
-      if (!isObject(types) || !types[booth.type]) problems.push({ key: 'backup_error_booth_type', values: { booth: name, type: String(booth.type) } });
-      if (!['x', 'y', 'w', 'h'].every(k => isNumber(booth[k]))) problems.push({ key: 'backup_error_booth_position', values: { booth: name } });
-    });
-  }
-
-  // Check a backup file's contents. Returns a list of problems ([] = fine).
+  // Check a backup file's contents with the store's settings checks.
+  // Returns a list of problems ([] = fine); each is { key, values } where
+  // key is a text name like "backup_error_booth_twice".
   function validateBackup(data) {
-    const problems = [];
-    if (!isObject(data) || !isObject(data.settings)) return [{ key: 'backup_error_not_backup' }];
-    const settings = data.settings;
-    checkBoothTypes(settings.boothTypes, problems);
-    checkBooths(settings.booths, settings.boothTypes, problems);
-    if (!isObject(settings.map) || !isNumber(settings.map.width) || !isNumber(settings.map.height)) problems.push({ key: 'backup_error_map' });
-    const ids = Array.isArray(settings.booths) ? settings.booths.map(b => b && b.id) : [];
-    (Array.isArray(settings.prereservedIds) ? settings.prereservedIds : []).forEach(id => {
-      if (!ids.includes(id)) problems.push({ key: 'backup_error_prereserved', values: { booth: String(id) } });
+    const isObject = data !== null && typeof data === 'object' && !Array.isArray(data);
+    if (!isObject || data.settings === null || typeof data.settings !== 'object') return [{ key: 'backup_error_not_backup' }];
+    return store.checkSettings(data.settings).problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values }));
+  }
+
+  // Booths with an active booking that the new settings remove, or give
+  // another booth type. Returns { removed: ["#14", ...], retyped: [...] }.
+  async function bookedBoothChanges(newSettings) {
+    const removed = [];
+    const retyped = [];
+    const active = (await store.listBookings()).filter(b => b.status === 'active');
+    active.forEach(booking => {
+      const booth = newSettings.booths.find(b => b && b.id === booking.boothId);
+      if (!booth) removed.push(`#${booking.boothId}`);
+      else if (booth.type !== booking.boothType) retyped.push(`#${booking.boothId}`);
     });
-    if (settings.prereservedIds !== undefined && !Array.isArray(settings.prereservedIds)) problems.push({ key: 'backup_error_prereserved_list' });
-    return problems;
+    return { removed, retyped };
+  }
+
+  // The question asked before restoring, with any warnings about booked booths
+  async function restoreQuestion(data) {
+    const parts = [app.t('confirm_restore_settings', { date: isoDay(data.exportedAt) || '?' })];
+    const changes = await bookedBoothChanges(data.settings);
+    if (changes.removed.length) parts.push(app.t('confirm_restore_removed', { booths: changes.removed.join(', ') }));
+    if (changes.retyped.length) parts.push(app.t('confirm_restore_type_changed', { booths: changes.retyped.join(', ') }));
+    return parts.join('\n\n');
   }
 
   // Show the problems as a list (plain text, in the active language)
@@ -163,11 +140,22 @@
     list.hidden = !problems.length;
   }
 
+  // Is the signed-in admin an owner right now? (asked fresh, not from the
+  // page's memory; store.saveSettings checks this again)
+  async function isOwnerNow() {
+    try {
+      const user = await auth.currentUser();
+      return !!user && user.role === 'owner';
+    } catch (err) {
+      return false;
+    }
+  }
+
   // Read the chosen file, check it, ask, then replace the settings
   async function restoreBackup(file) {
     app.hideMessage('backup-message');
     showProblems([]);
-    if (!app.user || app.user.role !== 'owner') return app.showMessage('backup-message', 'auth_error_owner_only');
+    if (!(await isOwnerNow())) return app.showMessage('backup-message', 'auth_error_owner_only');
     if (!file) return;
     if (file.size > MAX_BACKUP_BYTES) return app.showMessage('backup-message', 'backup_error_too_big');
     let data;
@@ -181,19 +169,21 @@
       app.showMessage('backup-message', 'backup_has_problems');
       return showProblems(problems);
     }
-    if (!window.confirm(app.t('confirm_restore_settings', { date: isoDay(data.exportedAt) || '?' }))) return;
+    if (!window.confirm(await restoreQuestion(data))) return;
     await saveRestored(data, file.name);
   }
 
   async function saveRestored(data, fileName) {
     try {
       app.settings = await store.saveSettings(data.settings);
-      await store.logHistory('settings_restored', '', `Settings restored from ${fileName} (exported ${data.exportedAt || 'unknown'})`);
+      await store.logHistory('settings_restored', '', `Settings restored from ${String(fileName).slice(0, 100)} (exported ${String(data.exportedAt || 'unknown').slice(0, 40)})`);
       app.showMessage('backup-message', 'backup_restored', null, 'success');
       await adminBookings.reload();
     } catch (err) {
       console.error('Could not restore the settings:', err);
-      app.showMessage('backup-message', app.errorKey(err, 'store_error_'));
+      const key = err.code === 'owner_only' || err.code === 'not_signed_in' ? `auth_error_${err.code}` : app.errorKey(err, 'store_error_');
+      app.showMessage('backup-message', key);
+      if (err.problems) showProblems(err.problems.map(p => ({ key: `backup_error_${p.code}`, values: p.values })));
     }
   }
 
