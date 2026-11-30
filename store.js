@@ -1474,6 +1474,9 @@
   // Returns a list of { code, values } like checkSettings; [] = fine.
   // Bookings whose booth was already missing before are left alone, so an
   // old mistake never blocks every save.
+  // TODO(milestone-4): in live mode the database must enforce the same
+  // rules (e.g. a settings-saving RPC or trigger), because a browser check
+  // alone can be skipped.
   // ===========================================================================
   function bookingConflicts(before, after, bookings) {
     const oldBooths = new Map((before.booths || []).map(b => [b.id, b]));
