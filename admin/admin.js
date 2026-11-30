@@ -178,10 +178,18 @@
   }
   let nextAddress = null; // set when the page starts
 
-  // After signing in: go to the receipt (returns true) or stay here
+  // After signing in: go to the receipt (returns true) or stay here.
+  // The address is rebuilt from a fixed "receipt.html?" plus the checked
+  // receipt values, so nothing from the link can change where it goes.
   function followNext() {
     if (!nextAddress || nextAddress.startsWith('#')) return false;
-    window.location.assign(nextAddress);
+    const given = new URLSearchParams(nextAddress.slice(nextAddress.indexOf('?') + 1));
+    const query = new URLSearchParams();
+    ['booth', 'booking', 'mode', 'seed', 'lang'].forEach(name => {
+      const value = given.get(name);
+      if (value && /^[A-Za-z0-9~_-]{1,40}$/.test(value)) query.set(name, value);
+    });
+    window.location.assign('receipt.html?' + query.toString());
     return true;
   }
 
