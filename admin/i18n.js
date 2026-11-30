@@ -360,10 +360,9 @@ window.ADMIN_TEXT = {
     warning_colors_similar: "Booth types \"{type}\" and \"{other}\" have colours that look almost the same.",
     warning_event_no_name: "The event has no name.",
     warning_event_no_hmong: "The event name has no Hmong text.",
-    warning_event_sample: "The event name still says \"(sample)\". Change it before going live.",
     warning_event_no_dates: "The event has no dates.",
     warning_event_past: "The event dates are in the past.",
-    warning_event_no_contact: "There is no contact email or phone for vendors.",
+    warning_event_no_contact: "There is no contact email or phone. Vendors will not see a way to contact you.",
 
     // --- Booth types and prices ---
     types_title: "Booth types and prices",
@@ -567,6 +566,10 @@ window.ADMIN_TEXT = {
     backup_summary_exported: "Exported on",
     backup_summary_unknown: "not known (a plain settings file)",
     warnings_title_restore: "Please check (you can still restore):",
+    // --- Event warnings and optional fields ---
+    warning_event_sample_en: "The English event name still says it is a sample: “{name}”. Change it before going live.",
+    warning_event_sample_hm: "The Hmong event name still says it is a sample: “{name}”. Change it before going live.",
+    label_phone_optional: "Phone (optional)",
   },
 
   hm: {
@@ -919,10 +922,9 @@ window.ADMIN_TEXT = {
     warning_colors_similar: "Hom booth \"{type}\" thiab \"{other}\" muaj xim zoo ib yam li.",
     warning_event_no_name: "Lub koob tsheej tsis muaj npe.",
     warning_event_no_hmong: "Lub npe koob tsheej tsis muaj lus Hmoob.",
-    warning_event_sample: "Lub npe koob tsheej tseem hais tias \"(sample)\". Hloov ua ntej siv tiag.",
     warning_event_no_dates: "Lub koob tsheej tsis muaj hnub.",
     warning_event_past: "Cov hnub koob tsheej dhau lawm.",
-    warning_event_no_contact: "Tsis muaj email lossis xov tooj rau cov neeg muag khoom tiv tauj.",
+    warning_event_no_contact: "Tsis muaj email lossis xov tooj tiv tauj. Cov neeg muag khoom yuav tsis pom txoj kev tiv tauj koj.",
 
     // --- Booth types and prices ---
     types_title: "Hom booth thiab nqi",
@@ -1126,5 +1128,9 @@ window.ADMIN_TEXT = {
     backup_summary_exported: "Rub tawm hnub",
     backup_summary_unknown: "tsis paub (daim ntawv settings xwb)",
     warnings_title_restore: "Thov kuaj xyuas (koj tseem muab rov siv tau):",
+    // --- Event warnings and optional fields ---
+    warning_event_sample_en: "Lub npe koob tsheej lus Askiv tseem hais tias nws yog piv txwv: “{name}”. Hloov ua ntej siv tiag.",
+    warning_event_sample_hm: "Lub npe koob tsheej lus Hmoob tseem hais tias nws yog piv txwv: “{name}”. Hloov ua ntej siv tiag.",
+    label_phone_optional: "Xov tooj (yog tsis sau los tau)",
   }
 };

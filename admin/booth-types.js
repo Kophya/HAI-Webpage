@@ -141,7 +141,9 @@
   function render() {
     if (!app.user || !app.settings) return;
     document.getElementById('btn-add-type').hidden = !isOwner();
+    // Owners are told saving is live at once; staff only that they can't change anything
     document.getElementById('types-staff-note').hidden = isOwner();
+    document.getElementById('types-live-note').hidden = !isOwner();
     renderTable();
     renderLegendPreview(app.settings);
     renderWarnings();

@@ -58,10 +58,19 @@
     document.getElementById('event-staff-note').hidden = owner;
   }
 
-  // Warnings about the saved event details (sample name, no dates, ...)
+  // Warnings about the saved event details (sample name, no dates, ...).
+  // "No contact" is shown inside the contact part of the form instead.
   function showWarnings(settings) {
     const warnings = store.settingsWarnings(settings).filter(w => w.area === 'event');
-    app.showChecks('event-checks', [], warnings);
+    app.showChecks('event-checks', [], warnings.filter(w => w.code !== 'event_no_contact'));
+    showContactWarning();
+  }
+
+  // Next to the contact fields: warn while both email and phone are empty
+  // (checked again as the owner types)
+  function showContactWarning() {
+    const empty = !value('event-contact-email') && !value('event-contact-phone');
+    app.showChecks('event-contact-checks', [], empty ? [{ code: 'event_no_contact' }] : []);
   }
 
   function render() {
@@ -123,6 +132,7 @@
   // ===========================================================================
   app.onReady(() => {
     document.getElementById('form-event').addEventListener('submit', saveEvent);
+    ['event-contact-email', 'event-contact-phone'].forEach(id => document.getElementById(id).addEventListener('input', showContactWarning));
     render();
   });
   app.onSection('event', render);

@@ -2753,7 +2753,7 @@ const testCases = [
       await openAdmin('owner', 'admin.html#event');
       let { win, doc } = getApp();
       await waitFor(() => doc.getElementById('event-name-en').value.includes('(sample)'), 3000, "The form is filled from the settings");
-      assert(doc.getElementById('event-checks').textContent.includes('still says "(sample)"'), "The sample name gets a warning");
+      assert(doc.getElementById('event-checks').textContent.includes('The English event name still says it is a sample: “HAI New Year Festival (sample)”.'), "The sample name gets a warning");
       assert(isShown(doc.getElementById('backup-card')), "The settings backup stays on this tab");
       const set = (values) => Object.keys(values).forEach(id => { doc.getElementById(id).value = values[id]; });
       set({ 'event-name-en': 'HAI New Year 2027', 'event-name-hm': 'Noj Peb Caug 2027', 'event-start': '2027-11-28', 'event-end': '2027-11-27',
@@ -4219,6 +4219,94 @@ const testCases = [
       } finally {
         iframe.style.width = "100%";
       }
+    }
+  },
+  // ===========================================================================
+  // SETTINGS WARNINGS AND NOTES: clear about what is wrong and who can change it
+  // ===========================================================================
+  {
+    id: "settings-warning-sample-fields",
+    name: "Settings warnings: the sample-name warning says which name (English or Hmong) still has the sample text and quotes it",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const settings = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      settings.event.name = { en: 'HAI New Year 2027', hm: 'Noj Peb Caug HAI (piv txwv)' };
+      const warnings = win.store.settingsWarnings(settings).filter(w => w.code.startsWith('event_sample'));
+      assert(warnings.length === 1 && warnings[0].code === 'event_sample_hm' && warnings[0].values.name === 'Noj Peb Caug HAI (piv txwv)',
+        `Only the Hmong name is named: ${JSON.stringify(warnings)}`);
+      settings.event.name = { en: 'HAI New Year (sample)', hm: 'Noj Peb Caug 2027' };
+      assert(win.store.settingsWarnings(settings).filter(w => w.code.startsWith('event_sample')).map(w => w.code).join() === 'event_sample_en', "Only the English name is named");
+      const checks = doc.getElementById('event-checks').textContent;
+      assert(checks.includes('The English event name still says it is a sample: “HAI New Year Festival (sample)”.') &&
+             checks.includes('The Hmong event name still says it is a sample: “Noj Peb Caug HAI (piv txwv)”.'), `Both names are listed separately: ${checks}`);
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('event-checks').textContent.includes('“Noj Peb Caug HAI (piv txwv)”') && doc.getElementById('event-checks').textContent.includes('lus Hmoob'), "In Hmong too");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  {
+    id: "settings-warning-no-contact",
+    name: "Event details: with no contact email and no phone, a warning next to the contact fields says vendors will not see a way to contact you",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const settings = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      settings.event.contact = { name: 'Committee', email: '', phone: '' };
+      assert(win.store.settingsWarnings(settings).some(w => w.code === 'event_no_contact' && w.area === 'event'), "settingsWarnings warns about no contact");
+      const box = doc.getElementById('event-contact-checks');
+      const set = (id, value) => { const el = doc.getElementById(id); el.value = value; el.dispatchEvent(new Event('input')); };
+      set('event-contact-email', 'vendors@example.org');
+      assert(!isShown(box), "No warning while there is a contact");
+      set('event-contact-email', '');
+      set('event-contact-phone', '');
+      assert(isShown(box) && box.textContent.includes('Vendors will not see a way to contact you'), `The warning shows as soon as both are empty: ${box.textContent}`);
+      assert(box.closest('fieldset') === doc.getElementById('event-contact-phone').closest('fieldset'), "The warning is next to the contact fields");
+      submitForm(doc, 'form-event');
+      await waitFor(() => doc.getElementById('event-message').textContent.includes('Event details saved'), 3000, "Saving without a contact is allowed");
+      assert(isShown(box) && !doc.getElementById('event-checks').textContent.includes('contact you'), "After saving it stays next to the contact fields (not twice)");
+      set('event-contact-phone', '479-555-0100');
+      assert(!isShown(box), "Typing a phone number removes the warning");
+    }
+  },
+  {
+    id: "staff-notes-only-owners",
+    name: "Staff on Booth map, Booth types & prices and Event details see only 'Only owners can change …', not the owners' 'live straight away' or 'draft until Publish' lines",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      try {
+        await openAdmin('staff', 'admin.html#types');
+        const { win, doc } = getApp();
+        await waitFor(() => doc.querySelectorAll('#types-table-body tr').length > 0, 3000, "Staff can see the booth types");
+        const shown = (id) => isShown(doc.getElementById(id));
+        assert(shown('types-staff-note') && !shown('types-live-note'), "Booth types: only the owners-only line");
+        win.adminApp.showSection('map');
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "Staff can see the map");
+        assert(shown('map-staff-note') && !shown('map-draft-note'), "Booth map: only the owners-only line");
+        win.adminApp.showSection('event');
+        assert(shown('event-staff-note') && !shown('event-live-note'), "Event details: only the owners-only line");
+        await openAdmin('owner', 'admin.html?as=owner#types');
+        const owner = getApp().doc;
+        assert(isShown(owner.getElementById('types-live-note')) && !isShown(owner.getElementById('types-staff-note')), "Owners still see the live line");
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "walkin-optional-labels",
+    name: "Walk-in and edit forms: Email and Phone are both marked (optional), in English and Hmong",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const label = (id) => doc.querySelector(`label[for="${id}"]`).textContent;
+      assert(label('walkin-email') === 'Email (optional)' && label('walkin-phone') === 'Phone (optional)', `Walk-in: ${label('walkin-email')} / ${label('walkin-phone')}`);
+      assert(label('edit-email') === 'Email (optional)' && label('edit-phone') === 'Phone (optional)', "Edit form: the same");
+      win.adminApp.setLanguage('hm');
+      const hm = win.ADMIN_TEXT.hm;
+      assert(label('walkin-phone') === hm.label_phone_optional && label('walkin-email') === hm.label_email_optional && hm.label_phone_optional.endsWith('(yog tsis sau los tau)'),
+        "Hmong marks them the same way");
+      win.adminApp.setLanguage('en');
     }
   }
 ];

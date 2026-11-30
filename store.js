@@ -559,7 +559,10 @@
     const add = (code) => list.push({ area: 'event', code: code, values: {} });
     if (!event.name.en) add('event_no_name');
     else if (!event.name.hm) add('event_no_hmong');
-    if (/\(sample\)|\(piv txwv\)/i.test(`${event.name.en} ${event.name.hm}`)) add('event_sample');
+    // Which name still has the sample text: { name } is shown in the warning
+    const sample = /\(sample\)|\(piv txwv\)/i;
+    if (sample.test(event.name.en)) list.push({ area: 'event', code: 'event_sample_en', values: { name: event.name.en } });
+    if (sample.test(event.name.hm)) list.push({ area: 'event', code: 'event_sample_hm', values: { name: event.name.hm } });
     if (!event.dates.start) add('event_no_dates');
     else if ((event.dates.end || event.dates.start) < today) add('event_past');
     if (!event.contact.email && !event.contact.phone) add('event_no_contact');
