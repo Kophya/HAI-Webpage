@@ -18,6 +18,7 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 - `index.html`, `app.js`, `styles.css`: public reservation site
 - `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
 - `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
+- `store.js`: data layer. All bookings and settings go through `store` (demo: browser storage with `hai_demo_` keys and sample bookings; live: Supabase)
 - `hmong.html` + `lang-redirect.js`: old Hmong address, now redirects to `index.html?lang=hm` (the language comes from `?lang=hm`, the toggle, or the remembered choice)
 - `tests.html`: in-browser test suite; `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
 - `docs/`: volunteer and security documentation

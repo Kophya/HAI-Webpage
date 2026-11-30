@@ -5,12 +5,11 @@
 */
 
 // --- SITE & EVENT SETTINGS ---
-// Deployment settings (database address, payment IDs, demo/live mode) come
-// from site-config.js as window.HAI_SITE.
-// Event data (booth types, prices, booths, venue, contact) comes from SETTINGS.
-// SETTINGS starts as a copy of event-settings.default.js. Nothing in this file
-// should contain prices, booth numbers or venue details.
-const SITE = window.HAI_SITE || {};
+// Event data (booth types, prices, booths, venue, contact) comes from SETTINGS,
+// loaded through the store (store.js) when the page starts. Until then it is a
+// copy of event-settings.default.js. Nothing in this file should contain
+// prices, booth numbers or venue details. Bookings are also read and saved
+// only through the store.
 
 // TODO(milestone-2): replace this URL passcode with a real admin login.
 const ADMIN_PASSCODE = "hai-bookkeeper-2026"; // Query param value: ?view=hai-bookkeeper-2026
@@ -201,8 +200,11 @@ const TRANSLATIONS = {
     error_card_invalid: "Card Number (must be 16 digits)",
     error_expiry_invalid: "Expiry (must be MM/YY, e.g. 12/28)",
     error_cvc_invalid: "CVC (must be 3 or 4 digits)",
-    lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes."
-  },
+    lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes.",
+    lookup_processing_balance: "Processing balance payment...",
+    alert_booth_taken: "Sorry, this booth was just reserved by someone else. Please choose another booth.",
+    alert_booking_failed: "Sorry, your reservation could not be saved. Please try again."
+},
   hm: {
     brand_title: "Koom Txoos Hmoob, Inc",
     brand_subtitle: "Arkansas Kev Sau Npe & Ceev Cov Chaw Muag Khoom",
@@ -356,8 +358,11 @@ const TRANSLATIONS = {
     error_card_invalid: "Tus Naj Npawb Npav (yuav tsum muaj 16 tus lej)",
     error_expiry_invalid: "Hnub Tag (MM/YY, piv txwv 12/28)",
     error_cvc_invalid: "Tus CVC (yuav tsum muaj 3 lossis 4 tus lej)",
-    lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab."
-  }
+    lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab.",
+    lookup_processing_balance: "Tab tom them nqe tshuav...",
+    alert_booth_taken: "Thov txim, lub booth no nyuam qhuav muaj lwm tus ceev lawm. Thov xaiv lwm lub booth.",
+    alert_booking_failed: "Sorry, your reservation could not be saved. Please try again." // TODO(hmong): needs translation
+}
 };
 
 // --- TRANSLATION HELPERS ---
@@ -742,8 +747,21 @@ const elements = {
 };
 
 // --- INITIALIZATION ---
+// startApp() loads the settings and bookings through the store (store.js),
+// then draws the page. Tests wait for window.appReady before checking things.
 document.addEventListener('DOMContentLoaded', () => {
-  window.loadReservationsPromise = loadReservations();
+  window.appReady = startApp();
+  window.loadReservationsPromise = window.appReady; // older name, kept for tests
+});
+
+async function startApp() {
+  try {
+    SETTINGS = await store.getSettings();
+  } catch (err) {
+    console.error("Could not load the event settings; using the built-in template.", err);
+    SETTINGS = deepCopy(window.HAI_DEFAULT_SETTINGS);
+  }
+
   setupEventListeners();
 
   // Pick the starting language: ?lang= in the address, then the visitor's
@@ -759,126 +777,53 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  await loadReservations();
+
   // Silent background refresh interval (every 15 seconds)
   setInterval(() => {
     loadReservations().catch(err => console.error("Silent refresh failed:", err));
   }, 15000);
-});
+}
 
-// Load saved bookings from localStorage
+// --- BOOKINGS ---
+// Load all bookings from the store and redraw the map
 async function loadReservations() {
-  // Load cached reservations instantly first for offline availability
-  const cached = localStorage.getItem('hai_booth_bookings');
-  if (cached) {
-    localReservations = JSON.parse(cached);
-  } else {
-    localReservations = {};
-  }
-
-  // Fetch updated bookings from Supabase
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (isTestingMode) {
+  let bookings = [];
+  try {
+    bookings = await store.listBookings();
+  } catch (err) {
+    console.error("Could not load bookings:", err);
     return;
   }
 
-  try {
-    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, {
-      method: 'GET',
-      headers: {
-        'apikey': SITE.supabaseKey,
-        'Authorization': `Bearer ${SITE.supabaseKey}`
-      }
-    });
-    if (response.ok) {
-      const data = await response.json();
-      const dbReservations = {};
-      data.forEach(row => {
-        dbReservations[row.booth_id] = {
-          boothId: row.booth_id,
-          boothCategory: row.booth_category,
-          boothDimensions: row.booth_dimensions,
-          name: row.contact_name,
-          email: row.email,
-          phone: row.phone,
-          business: row.business_name,
-          pricePaid: row.price_paid,
-          payMode: row.payment_mode,
-          transactionId: row.transaction_id,
-          date: row.created_at ? new Date(row.created_at).toLocaleString() : ''
-        };
-      });
-      
-      // Merge Supabase entries with local cache (favoring database entries as source of truth)
-      localReservations = { ...localReservations, ...dbReservations };
-      localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
-      
-      // If currently selected booth was booked by someone else in the background, deselect it silently
-      if (selectedBooth && localReservations[selectedBooth.id]) {
-        selectedBooth = null;
-        updateCheckoutPanel();
-      }
+  const byBooth = {};
+  bookings.forEach(b => { byBooth[b.boothId] = b; });
+  localReservations = byBooth;
 
-      // If admin panel modal is active, update the dashboard table too
-      const adminModal = document.getElementById('modal-admin-logbook');
-      if (adminModal && adminModal.classList.contains('active')) {
-        renderAdminTable();
-      }
-      
-      renderMap();
-    } else {
-      console.warn("Supabase fetch failed: ", response.statusText);
-    }
-  } catch (err) {
-    console.warn("Supabase connection offline or blocked. Operating in local/localStorage mode.", err);
-  }
-}
-
-// Background sync helper to save new bookings to Supabase
-async function saveBookingToSupabase(booking) {
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (isTestingMode) {
-    return;
-  }
-  try {
-    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings`, {
-      method: 'POST',
-      headers: {
-        'apikey': SITE.supabaseKey,
-        'Authorization': `Bearer ${SITE.supabaseKey}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({
-        booth_id: booking.boothId,
-        booth_category: booking.boothCategory,
-        booth_dimensions: booking.boothDimensions,
-        contact_name: booking.name,
-        business_name: booking.business,
-        email: booking.email,
-        phone: booking.phone,
-        price_paid: booking.pricePaid,
-        payment_mode: booking.payMode,
-        transaction_id: booking.transactionId
-      })
-    });
-    if (!response.ok) {
-      console.warn("Supabase insert responded with error status:", response.status);
-    } else {
-      console.log("Successfully logged booking to Supabase.");
-    }
-  } catch (err) {
-    console.error("Failed to save booking to Supabase:", err);
-  }
-}
-
-// Reset cache helper
-elements.btnResetCache.addEventListener('click', () => {
-  if (confirm("Are you sure you want to reset all booking testing mock status? This clears all simulated bookings.")) {
-    localStorage.removeItem('hai_booth_bookings');
-    loadReservations();
+  // If currently selected booth was booked by someone else in the background, deselect it silently
+  if (selectedBooth && localReservations[selectedBooth.id]) {
     selectedBooth = null;
     updateCheckoutPanel();
-    renderMap();
+  }
+
+  // If admin panel modal is active, update the dashboard table too
+  const adminModal = document.getElementById('modal-admin-logbook');
+  if (adminModal && adminModal.classList.contains('active')) {
+    const adminSearch = document.getElementById('admin-search-input');
+    renderAdminTable(adminSearch ? adminSearch.value : '');
+  }
+
+  renderMap();
+}
+
+// Reset button: forget bookings kept in this browser (demo bookings, or the
+// live-mode offline copy) and reload them
+elements.btnResetCache.addEventListener('click', async () => {
+  if (confirm("Are you sure you want to reset all booking testing mock status? This clears all simulated bookings.")) {
+    await store.resetLocalBookings();
+    selectedBooth = null;
+    updateCheckoutPanel();
+    await loadReservations();
   }
 });
 
@@ -1849,8 +1794,9 @@ function setTranslatedText(el, key) {
 }
 
 // --- BOOKING COMPLETION & RECEIPT GENERATOR ---
-function completeBooking(transactionId) {
-  const catMeta = getBoothType(selectedBooth.type);
+// Saves the booking through the store, then shows the receipt.
+async function completeBooking(transactionId) {
+  const catMeta= getBoothType(selectedBooth.type);
   const pricePaid = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
   const payModeLabel = selectedPaymentMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
 
@@ -1865,16 +1811,23 @@ function completeBooking(transactionId) {
     business: elements.inputBusiness.value.trim(),
     pricePaid: `$${pricePaid}`,
     payMode: payModeLabel,
-    transactionId: transactionId,
-    date: new Date().toLocaleString()
+    transactionId: transactionId
   };
 
-  // Save in local storage
-  localReservations[selectedBooth.id] = booking;
-  localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
-
-  // Sync with Supabase centralized database in background
-  saveBookingToSupabase(booking);
+  // Save through the store (browser storage in demo mode, database in live mode)
+  let saved;
+  try {
+    saved = await store.addBooking(booking);
+  } catch (err) {
+    console.error("Could not save the booking:", err);
+    alert(err.code === 'booth_taken' ? t('alert_booth_taken') : t('alert_booking_failed'));
+    selectedBooth = null;
+    updateCheckoutPanel();
+    await loadReservations();
+    return;
+  }
+  localReservations[saved.boothId] = saved;
+  renderMap();
 
   // Populate Receipt fields
   elements.recBusiness.textContent = booking.business;
@@ -1891,7 +1844,7 @@ function completeBooking(transactionId) {
   setTranslatedText(elements.recPayMode, payModeKey(booking.payMode));
   elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
   elements.recTransactionId.textContent = booking.transactionId.replace(/^(paypal:|stripe:)/, '');
-  elements.recDate.textContent = booking.date;
+  elements.recDate.textContent = saved.date;
   elements.recTotalPaid.textContent = booking.pricePaid;
 
   // Clear form fields
@@ -2041,126 +1994,69 @@ async function performLookup(email, transactionId, name, phone) {
   if (successAlert) successAlert.style.display = 'none';
   if (form) form.style.display = 'none';
 
-  try {
-    let queryUrl = `${SITE.supabaseUrl}/rest/v1/bookings?email=ilike.${encodeURIComponent(email)}`;
-    if (transactionId) {
-      queryUrl += `&transaction_id=ilike.*${encodeURIComponent(transactionId)}*`;
-    } else {
-      queryUrl += `&contact_name=ilike.*${encodeURIComponent(name)}*&phone=ilike.*${encodeURIComponent(phone)}*`;
-    }
-
-    const response = await fetch(queryUrl, {
-      method: 'GET',
-      headers: {
-        'apikey': SITE.supabaseKey,
-        'Authorization': `Bearer ${SITE.supabaseKey}`
-      }
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      if (loading) loading.style.display = 'none';
-
-      if (data.length === 0) {
-        if (errorAlert) {
-          errorAlert.textContent = t('lookup_error');
-          errorAlert.style.display = 'block';
-        }
-        if (form) form.style.display = 'flex';
-        return;
-      }
-
-      // Found active reservation entry
-      const row = data[0];
-      if (resultsDiv) resultsDiv.style.display = 'flex';
-      displayLookupResults(row);
-    } else {
-      if (loading) loading.style.display = 'none';
-      if (errorAlert) {
-        errorAlert.textContent = t('lookup_db_error');
-        errorAlert.style.display = 'block';
-      }
-      if (form) form.style.display = 'flex';
-    }
-  } catch (err) {
+  const showError = (message) => {
     if (loading) loading.style.display = 'none';
-    
-    // Offline lookup fallback from local cache
-    let foundRow = null;
-    const bookingsList = Object.values(localReservations);
-    if (transactionId) {
-      foundRow = bookingsList.find(b => 
-        b.email.toLowerCase() === email.toLowerCase() && 
-        b.transactionId.toLowerCase().includes(transactionId.toLowerCase())
-      );
-    } else {
-      foundRow = bookingsList.find(b => 
-        b.email.toLowerCase() === email.toLowerCase() && 
-        b.name.toLowerCase().includes(name.toLowerCase()) && 
-        b.phone.toLowerCase().includes(phone.toLowerCase())
-      );
+    if (errorAlert) {
+      errorAlert.textContent = message;
+      errorAlert.style.display = 'block';
     }
+    if (form) form.style.display = 'flex';
+  };
 
-    if (foundRow) {
-      const mockRow = {
-        booth_id: foundRow.boothId,
-        booth_category: foundRow.boothCategory,
-        booth_dimensions: foundRow.boothDimensions,
-        contact_name: foundRow.name,
-        business_name: foundRow.business,
-        email: foundRow.email,
-        phone: foundRow.phone,
-        price_paid: foundRow.pricePaid,
-        payment_mode: foundRow.payMode,
-        transaction_id: foundRow.transactionId
-      };
-      
-      if (resultsDiv) resultsDiv.style.display = 'flex';
-      displayLookupResults(mockRow);
-    } else {
-      if (errorAlert) {
-        errorAlert.textContent = t('lookup_error');
-        errorAlert.style.display = 'block';
-      }
-      if (form) form.style.display = 'flex';
-    }
-    console.error("Supabase lookup failed: ", err);
+  let booking = null;
+  try {
+    const query = transactionId ? { email, transactionId } : { email, name, phone };
+    booking = await store.findBooking(query);
+  } catch (err) {
+    console.error("Reservation lookup failed: ", err);
+    showError(t('lookup_db_error'));
+    return;
   }
+
+  if (!booking) {
+    showError(t('lookup_error'));
+    return;
+  }
+
+  // Found active reservation entry
+  if (loading) loading.style.display = 'none';
+  if (resultsDiv) resultsDiv.style.display = 'flex';
+  displayLookupResults(booking);
 }
 
-function displayLookupResults(row) {
+function displayLookupResults(booking) {
   const balanceSection = document.getElementById('lookup-balance-due-section');
   const statusBadge = document.getElementById('lookup-res-status');
 
-  // Map row parameters to lookup results UI
-  document.getElementById('lookup-res-business').textContent = row.business_name || '--';
-  document.getElementById('lookup-res-name').textContent = row.contact_name || '--';
+  // Show the booking details
+  document.getElementById('lookup-res-business').textContent = booking.business || '--';
+  document.getElementById('lookup-res-name').textContent = booking.name || '--';
   
-  document.getElementById('lookup-res-booth').textContent = `#${boothLabel(row.booth_id)}`;
+  document.getElementById('lookup-res-booth').textContent = `#${boothLabel(booking.boothId)}`;
 
   // Show the booth type in the active language (re-translated on language change)
   const resCategory = document.getElementById('lookup-res-category');
-  const typeKey = typeKeyForBooking(row.booth_id, row.booth_category);
+  const typeKey = typeKeyForBooking(booking.boothId, booking.boothCategory);
   if (typeKey) {
     resCategory.setAttribute('data-type-key', typeKey);
     resCategory.textContent = boothTypeName(typeKey);
   } else {
     resCategory.removeAttribute('data-type-key');
-    resCategory.textContent = row.booth_category || '--';
+    resCategory.textContent = booking.boothCategory || '--';
   }
-  document.getElementById('lookup-res-paid').textContent = row.price_paid || '--';
+  document.getElementById('lookup-res-paid').textContent = booking.pricePaid || '--';
 
   // Check reservation payment status
-  if (row.payment_mode === "Full Registration Fee") {
+  if (booking.payMode === "Full Registration Fee") {
     setTranslatedText(statusBadge, 'lookup_status_paid');
     statusBadge.style.background = "rgba(16, 185, 129, 0.15)";
     statusBadge.style.color = "#10b981";
     if (balanceSection) balanceSection.style.display = 'none';
   } else {
     // Balance due details lookup & calculation
-    const catMeta = getBoothType(typeKeyForBooking(row.booth_id, row.booth_category));
+    const catMeta = getBoothType(typeKeyForBooking(booking.boothId, booking.boothCategory));
     const fullPrice = catMeta ? catMeta.fullPrice : 0;
-    const paidAmount = parseFloat((row.price_paid || '').replace(/[^0-9.]/g, '')) || 0;
+    const paidAmount = parseFloat((booking.pricePaid || '').replace(/[^0-9.]/g, '')) || 0;
     const balanceDue = Math.max(0, fullPrice - paidAmount);
 
     setTranslatedText(statusBadge, 'lookup_status_deposit');
@@ -2172,7 +2068,7 @@ function displayLookupResults(row) {
       if (balanceSection) balanceSection.style.display = 'flex';
 
       // Render PayPal button for remaining balance amount
-      renderPayPalBalanceButton(row, balanceDue);
+      renderPayPalBalanceButton(booking, balanceDue);
 
       // Reset balance payment selection on lookup show
       selectedBalancePaymentMethod = 'paypal';
@@ -2220,7 +2116,7 @@ function displayLookupResults(row) {
             const randomHex = Math.random().toString(36).substring(2, 11).toUpperCase();
             const stripeTxId = `stripe:ch_${randomHex}`;
             
-            completeBalancePayment(row, balanceDue, stripeTxId);
+            completeBalancePayment(booking, balanceDue, stripeTxId);
           }, 1500);
         });
       }
@@ -2233,7 +2129,7 @@ function displayLookupResults(row) {
         btnBypass.parentNode.replaceChild(newBtnBypass, btnBypass);
         newBtnBypass.addEventListener('click', () => {
           const mockTxId = `MOCK-BAL-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
-          completeBalancePayment(row, balanceDue, selectedBalancePaymentMethod + ':' + mockTxId);
+          completeBalancePayment(booking, balanceDue, selectedBalancePaymentMethod + ':' + mockTxId);
         });
       }
     } else {
@@ -2243,7 +2139,7 @@ function displayLookupResults(row) {
 }
 
 // Render official PayPal SDK buttons for balance checkout inside lookup modal
-function renderPayPalBalanceButton(row, balanceDue) {
+function renderPayPalBalanceButton(booking, balanceDue) {
   const container = document.getElementById('paypal-balance-button-container');
   if (!container) return;
   container.innerHTML = ''; // Reset container
@@ -2267,13 +2163,13 @@ function renderPayPalBalanceButton(row, balanceDue) {
             value: balanceDue.toString(),
             currency_code: 'USD'
           },
-          description: `Remaining Balance for Booth #${row.booth_id} (${row.booth_category})`
+          description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`
         }]
       });
     },
     onApprove: function(data, actions) {
       return actions.order.capture().then(function(details) {
-        completeBalancePayment(row, balanceDue, 'paypal:' + details.id);
+        completeBalancePayment(booking, balanceDue, 'paypal:' + details.id);
       });
     },
     onError: function(err) {
@@ -2283,8 +2179,8 @@ function renderPayPalBalanceButton(row, balanceDue) {
   }).render('#paypal-balance-button-container');
 }
 
-// Complete balance updates and patch Supabase database record
-async function completeBalancePayment(row, balanceDue, balanceTxId) {
+// Record a paid balance: the booking becomes fully paid
+async function completeBalancePayment(booking, balanceDue, balanceTxId) {
   const resultsDiv = document.getElementById('lookup-results');
   const successAlert = document.getElementById('lookup-success');
   const loading = document.getElementById('lookup-loading');
@@ -2293,61 +2189,31 @@ async function completeBalancePayment(row, balanceDue, balanceTxId) {
   if (loading) {
     loading.style.display = 'block';
     const textEl = loading.querySelector('p');
-    if (textEl) textEl.textContent = "Processing balance payment & syncing database...";
+    if (textEl) textEl.textContent = t('lookup_processing_balance');
   }
 
   // Calculate new total price paid values
-  const catMeta = getBoothType(typeKeyForBooking(row.booth_id, row.booth_category));
+  const catMeta = getBoothType(typeKeyForBooking(booking.boothId, booking.boothCategory));
   const fullPrice = catMeta ? catMeta.fullPrice : 0;
   
   const updatedPricePaid = `$${fullPrice}`;
   const updatedPayMode = "Full Registration Fee";
-  const updatedTxId = `${row.transaction_id} / ${balanceTxId}`;
+  const updatedTxId = `${booking.transactionId} / ${balanceTxId}`;
 
-  // Patch database via REST api
-  const isTestingMode = window.parent && window.parent.location.href.includes('tests.html');
-  if (!isTestingMode) {
-    try {
-    const response = await fetch(`${SITE.supabaseUrl}/rest/v1/bookings?booth_id=eq.${encodeURIComponent(row.booth_id)}`, {
-      method: 'PATCH',
-      headers: {
-        'apikey': SITE.supabaseKey,
-        'Authorization': `Bearer ${SITE.supabaseKey}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({
-        price_paid: updatedPricePaid,
-        payment_mode: updatedPayMode,
-        transaction_id: updatedTxId
-      })
+  // Save the new totals through the store
+  try {
+    const updated = await store.updateBooking(booking.boothId, {
+      pricePaid: updatedPricePaid,
+      payMode: updatedPayMode,
+      transactionId: updatedTxId
     });
-
-    if (!response.ok) {
-      console.warn("Supabase PATCH failed: ", response.statusText);
-    } else {
-      console.log("Supabase booking updated to Fully Paid.");
-    }
+    localReservations[booking.boothId] = Object.assign({}, booking, updated);
   } catch (err) {
-    console.error("Failed to patch Supabase database: ", err);
+    console.error("Could not save the balance payment:", err);
+    if (loading) loading.style.display = 'none';
+    alert(t('alert_booking_failed'));
+    return;
   }
-  }
-
-  // Sync with client state and localStorage
-  localReservations[row.booth_id] = {
-    boothId: row.booth_id,
-    boothCategory: row.booth_category,
-    boothDimensions: row.booth_dimensions,
-    name: row.contact_name,
-    email: row.email,
-    phone: row.phone,
-    business: row.business_name,
-    pricePaid: updatedPricePaid,
-    payMode: updatedPayMode,
-    transactionId: updatedTxId,
-    date: new Date().toLocaleString()
-  };
-  localStorage.setItem('hai_booth_bookings', JSON.stringify(localReservations));
 
   // Redraw map with updated status
   renderMap();

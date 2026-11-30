@@ -358,54 +358,58 @@
       return { win, doc };
     }
 
+    // Remove everything the site keeps in browser storage (keys start "hai_")
+    function clearSiteStorage() {
+      Object.keys(localStorage)
+        .filter(key => key.startsWith('hai_'))
+        .forEach(key => localStorage.removeItem(key));
+    }
+
+    // Add ?mode=demo&seed=0 so the app always runs in demo mode (browser
+    // storage, never the real database) and starts with no sample bookings.
+    function testUrl(url) {
+      const [path, query] = url.split('?');
+      const params = new URLSearchParams(query || '');
+      params.set('mode', 'demo');
+      params.set('seed', '0');
+      return `${path}?${params.toString()}`;
+    }
+
     // Reload app to guarantee clean state.
     // url: page to open (default index.html). options.beforeLoad runs after the
     // storage is cleared and before the page loads (e.g. to remember a language).
     function reloadApp(url = 'index.html', options = {}) {
       return new Promise((resolve) => {
         // Clear local storage to prevent test contamination between runs
-        localStorage.removeItem('hai_booth_bookings');
-        localStorage.removeItem('hai_language_pref');
+        clearSiteStorage();
         if (options.beforeLoad) options.beforeLoad();
 
         iframe.onload = async () => {
           const win = iframe.contentWindow;
-          if (win) {
-            // Hijack fetch to mock Supabase database operations
-            const originalFetch = win.fetch;
-            win.fetch = async (url, options) => {
-              const urlStr = url ? url.toString() : '';
-              if (urlStr.includes('/rest/v1/bookings')) {
-                if (options && (options.method === 'POST' || options.method === 'PATCH')) {
-                  return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({})
-                  };
-                }
-                // GET request: return empty bookings so all booths are available during tests
-                return {
-                  ok: true,
-                  status: 200,
-                  json: async () => []
-                };
-              }
-              return originalFetch.call(win, url, options);
-            };
-
-            if (win.loadReservationsPromise) {
-              try {
-                await win.loadReservationsPromise;
-              } catch (err) {
-                console.warn("loadReservationsPromise failed:", err);
-              }
+          if (win && win.appReady) {
+            try {
+              await win.appReady;
+            } catch (err) {
+              console.warn("appReady failed:", err);
             }
           }
           // Brief timeout to let JS load and draw initial SVG layout
           setTimeout(resolve, 200);
         };
-        iframe.src = url;
+        iframe.src = testUrl(url);
       });
+    }
+
+    // Record every network request the app makes to the Supabase database
+    function spyOnDatabaseCalls(win) {
+      const calls = [];
+      const originalFetch = win.fetch;
+      win.fetch = (url, options) => {
+        const urlStr = url ? url.toString() : '';
+        if (urlStr.includes('supabase')) calls.push(urlStr);
+        return originalFetch.call(win, url, options);
+      };
+      return calls;
     }
 
     // Wait until a condition becomes true (checked every 50 ms)
@@ -543,9 +547,9 @@
         fn: async () => {
           const { win, doc } = getApp();
           win.displayLookupResults({
-            booth_id: "14", booth_category: "Food Vendor", booth_dimensions: "20' x 30'",
-            contact_name: "Test", business_name: "Test Foods", email: "t@example.com", phone: "1",
-            price_paid: "$1000", payment_mode: "Deposit Payment Only", transaction_id: "paypal:TEST"
+            boothId: "14", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+            name: "Test", business: "Test Foods", email: "t@example.com", phone: "1",
+            pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "paypal:TEST"
           });
           const cat = doc.getElementById('lookup-res-category');
           assert(cat.textContent === "Food Vendor", `Expected "Food Vendor", got "${cat.textContent}"`);
@@ -555,6 +559,98 @@
           assert(doc.getElementById('lookup-res-status').textContent === "Them Ceev Lawm", "Status badge did not switch to Hmong");
           win.setLanguage('en');
           assert(cat.textContent === "Food Vendor", "Booth type name did not switch back to English");
+        }
+      },
+      {
+        id: "store-mode",
+        name: "Store: demo mode by default, address can never switch to live",
+        fn: async () => {
+          const { win } = getApp();
+          const store = win.store;
+          assert(store && store.mode === 'demo', `Tests must run in demo mode, got '${store && store.mode}'`);
+          assert(store.resolveMode({ mode: 'live' }, '?mode=demo') === 'demo', "?mode=demo should force demo mode");
+          assert(store.resolveMode({ mode: 'demo' }, '?mode=live') === 'demo', "?mode=live in the address must NOT switch to live");
+          assert(store.resolveMode({ mode: 'live' }, '') === 'live', "mode: live in site-config.js should give live mode");
+          assert(store.resolveMode({ mode: 'Live ' }, '') === 'demo', "Anything other than exactly 'live' should mean demo");
+          assert(store.resolveMode({}, '') === 'demo', "No mode should mean demo");
+        }
+      },
+      {
+        id: "store-demo-crud",
+        name: "Store (demo): starts empty in tests; add, find, update and list bookings",
+        fn: async () => {
+          const { win, doc } = getApp();
+          const store = win.store;
+          const databaseCalls = spyOnDatabaseCalls(win);
+
+          assert((await store.listBookings()).length === 0, "Tests should start with no bookings (no sample data)");
+          assert(!doc.querySelector('rect.svg-booth.disabled[data-booth-id="4"]'), "Booth 4 should be free at the start");
+
+          const booking = {
+            boothId: "4", boothCategory: "General Merchandise", boothDimensions: "20' x 30'",
+            name: "Pa Vang", email: "Pa.Vang@Example.com", phone: "479-555-0101", business: "Pa's Crafts",
+            pricePaid: "$350", payMode: "Full Registration Fee", transactionId: "demo-card:DEMO-TEST1234"
+          };
+          const saved = await store.addBooking(booking);
+          assert(saved.createdAt && saved.date, "addBooking should add createdAt and date");
+
+          // A booth cannot be booked twice
+          let doubleBookingError = null;
+          try { await store.addBooking(booking); } catch (err) { doubleBookingError = err; }
+          assert(doubleBookingError && doubleBookingError.code === 'booth_taken', "Booking the same booth twice should fail with code 'booth_taken'");
+
+          // Find by email + transaction id (case-insensitive), and by name + phone
+          const byTx = await store.findBooking({ email: "pa.vang@example.com", transactionId: "test1234" });
+          assert(byTx && byTx.boothId === "4", "findBooking by email and transaction id failed");
+          const byDetails = await store.findBooking({ email: "pa.vang@example.com", name: "pa", phone: "0101" });
+          assert(byDetails && byDetails.boothId === "4", "findBooking by email, name and phone failed");
+          const wrongEmail = await store.findBooking({ email: "someone@example.com", transactionId: "TEST1234" });
+          assert(wrongEmail === null, "findBooking must not return a booking for a different email");
+
+          const updated = await store.updateBooking("4", { pricePaid: "$999", notAllowed: "x" });
+          assert(updated.pricePaid === "$999", "updateBooking did not change the price paid");
+          assert(updated.notAllowed === undefined, "updateBooking should ignore unknown fields");
+
+          const all = await store.listBookings();
+          assert(all.length === 1 && all[0].pricePaid === "$999", "listBookings does not show the updated booking");
+
+          // The app picks up the new booking on its next refresh
+          await win.loadReservations();
+          assert(doc.querySelector('rect.svg-booth.disabled[data-booth-id="4"]'), "Booth 4 should show as taken after loading bookings");
+          assert(databaseCalls.length === 0, "Demo store must not call the database");
+        }
+      },
+      {
+        id: "store-demo-seed",
+        name: "Store (demo): about 20 realistic sample bookings over 6 weeks",
+        fn: async () => {
+          const { win } = getApp();
+          const settings = win.SETTINGS;
+          const now = new Date();
+          const seed = win.store.buildDemoSeed(settings, now);
+          assert(seed.length >= 18 && seed.length <= 22, `Expected about 20 sample bookings, got ${seed.length}`);
+
+          const ids = seed.map(b => b.boothId);
+          assert(new Set(ids).size === ids.length, "Sample bookings use the same booth twice");
+          seed.forEach(b => {
+            const booth = settings.booths.find(x => x.id === b.boothId);
+            assert(booth, `Sample booking uses unknown booth ${b.boothId}`);
+            assert(settings.boothTypes[booth.type].reservable, `Sample booking uses organizer-only booth ${b.boothId}`);
+            assert(!settings.prereservedIds.includes(b.boothId), `Sample booking uses pre-reserved booth ${b.boothId}`);
+            assert(/@example\.com$/.test(b.email), `Sample email must be on example.com: ${b.email}`);
+            assert(/^demo-(paypal|card):DEMO-/.test(b.transactionId), `Sample transaction id must look fake: ${b.transactionId}`);
+            const ageDays = (now - new Date(b.createdAt)) / 86400000;
+            assert(ageDays >= 0 && ageDays <= 43, `Sample booking date is outside the last 6 weeks: ${b.createdAt}`);
+          });
+
+          const types = new Set(seed.map(b => settings.booths.find(x => x.id === b.boothId).type));
+          assert(types.size >= 3, "Sample bookings should cover several booth types");
+          assert(seed.some(b => b.payMode === 'Deposit Payment Only') && seed.some(b => b.payMode === 'Full Registration Fee'),
+            "Sample bookings should mix deposits and full payments");
+          assert(seed.some(b => b.transactionId.startsWith('demo-paypal')) && seed.some(b => b.transactionId.startsWith('demo-card')),
+            "Sample bookings should mix PayPal and card");
+          const weeks = new Set(seed.map(b => Math.floor((now - new Date(b.createdAt)) / (7 * 86400000))));
+          assert(weeks.size >= 4, "Sample bookings should be spread over several weeks");
         }
       },
       {
@@ -620,11 +716,8 @@
         fn: async () => {
           const { win, doc } = getApp();
           
-          // Clear localStorage so we have a clean test
-          win.localStorage.removeItem('hai_booth_bookings');
-          win.loadReservations();
-          win.renderMap();
-          
+          const databaseCalls = spyOnDatabaseCalls(win);
+
           // Select Booth 5 (General)
           const rect = doc.querySelector('rect.svg-booth[x="596"]'); // Booth 5 config coordinates
           assert(rect !== null, "Could not locate Booth 5 SVG rectangle");
@@ -640,21 +733,27 @@
           const bypassBtn = doc.getElementById('btn-test-bypass');
           assert(bypassBtn !== null, "Could not find Skip Payment button in DOM");
           bypassBtn.dispatchEvent(new MouseEvent('click'));
-          
+
           // Verify Receipt modal is active
           const receiptModal = doc.getElementById('modal-receipt');
-          assert(receiptModal.classList.contains('active'), "Receipt modal failed to open after booking completion");
+          await waitFor(() => receiptModal.classList.contains('active'), 3000, "Receipt modal failed to open after booking completion");
           
           // Verify receipt contents
           assert(doc.getElementById('rec-business').textContent === "Bob's Crafts LLC", "Receipt did not map business name correctly");
           assert(doc.getElementById('rec-booth-id').textContent === "#5", "Receipt did not map booth number correctly");
           assert(doc.getElementById('rec-total-paid').textContent === "$350", "Receipt did not map payment amount correctly");
           
-          // Verify localStorage storage
-          const bookings = JSON.parse(win.localStorage.getItem('hai_booth_bookings'));
-          assert(bookings !== null, "Bookings failed to write to browser localStorage");
-          assert(bookings["5"] !== undefined, "Booth #5 reservation was not saved in local reservations mapping");
-          assert(bookings["5"].name === "Tester Bob", "Local storage booking data is corrupted");
+          // Verify the demo store saved it in browser storage
+          const bookings = JSON.parse(win.localStorage.getItem('hai_demo_bookings'));
+          assert(bookings !== null, "Bookings failed to write to the demo store (hai_demo_bookings)");
+          assert(bookings["5"] !== undefined, "Booth #5 reservation was not saved in the demo store");
+          assert(bookings["5"].name === "Tester Bob", "Demo store booking data is corrupted");
+          assert(bookings["5"].createdAt, "Saved booking should have a createdAt date");
+
+          // The booth is now shown as taken and the database was never called
+          const bookedRect = doc.querySelector('rect.svg-booth[data-booth-id="5"]');
+          assert(bookedRect.classList.contains('disabled'), "Booked booth #5 should be shown as taken on the map");
+          assert(databaseCalls.length === 0, `Demo mode must not call the database, but it called: ${databaseCalls.join(', ')}`);
         }
       },
       {
@@ -915,11 +1014,6 @@
         name: "Stripe Payment integration and admin logbook rendering",
         fn: async () => {
           const { win, doc } = getApp();
-          
-          // Clear localStorage so we have a clean test
-          win.localStorage.removeItem('hai_booth_bookings');
-          win.loadReservations();
-          win.renderMap();
           
           // Select Booth 4 (General)
           const rect = doc.querySelector('rect.svg-booth[x="566"]');
