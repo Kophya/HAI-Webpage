@@ -23,7 +23,7 @@
        name, email, phone, business, notes,
        status: 'active' | 'cancelled', cancelReason, cancelledAt,
        fullPrice, depositPrice,           price of the booth when it was booked
-       payments: [ { amount, method, demo, txId, date, recordedBy,
+       payments: [ { id, amount, method, demo, txId, date, recordedBy,
                      voided, voidedBy, voidedAt, voidReason } ],   oldest first
        createdAt, date,
        amountPaid, balanceDue,            worked out from the payments that are
@@ -34,7 +34,9 @@
    `id` is the booth id for the first booking of a booth ("14"), and e.g.
    "14~2" if booth 14 was cancelled and booked again (`seq` is 2).
    Payment methods: paypal, card, cash, check, other. `demo` is true for
-   pretend payments made in demo mode.
+   pretend payments made in demo mode. Each payment has a stable `id`
+   ("pay-..." for new payments; older payments get one worked out from their
+   date, amount, method and reference, so it is the same every time).
 
    A history entry looks like: { date, user, action, bookingId, summary, details }
    `summary` is an English sentence (kept for spreadsheets and older pages);
@@ -416,6 +418,39 @@
     ].filter(p => p.amount > 0);
   }
 
+  // --- PAYMENT IDS ---
+  // A new payment gets a random id like "pay-3f9a0c12b7e4".
+  function newPaymentId() {
+    const bytes = new Uint8Array(6);
+    window.crypto.getRandomValues(bytes);
+    return 'pay-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // A short fingerprint of a text (always the same for the same text)
+  function textHash(text) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, '0');
+  }
+
+  // Give older payments without an id one that is worked out from the
+  // payment itself, so it is the same every time the booking is read.
+  // Two identical payments get "-2", "-3", ... added.
+  function addPaymentIds(payments) {
+    const used = new Set(payments.map(p => p.id).filter(id => typeof id === 'string' && id));
+    return payments.map(p => {
+      if (typeof p.id === 'string' && p.id) return p;
+      const base = 'old-' + textHash([p.date, cents(p.amount), p.method, p.txId].join('|'));
+      let id = base;
+      for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+      used.add(id);
+      return Object.assign({}, p, { id: id });
+    });
+  }
+
   // Payments that count (voided payments stay listed but do not count)
   function countedPayments(booking) {
     return booking.payments.filter(p => !p.voided);
@@ -457,6 +492,7 @@
     booking.depositPrice = cents(booking.depositPrice ?? type.depositPrice ?? booking.fullPrice);
     if (!Array.isArray(booking.payments)) booking.payments = legacyPayments(booking, booking.depositPrice);
     booking.payments = sortPayments(booking.payments.map(p => Object.assign({}, p, { amount: cents(p.amount) })));
+    booking.payments = addPaymentIds(booking.payments);
     return addDerivedFields(booking);
   }
 
@@ -481,6 +517,7 @@
     if (isNaN(date.getTime())) throw storeError('invalid_date', 'The payment date is not a date.');
     checkFieldLimits({ txId: payment.txId });
     return {
+      id: newPaymentId(),
       amount: amount,
       method: payment.method,
       demo: MODE === 'demo' ? true : !!payment.demo,
@@ -1148,16 +1185,16 @@
   // the money has to be refunded through PayPal or the card company.
   const ONLINE_METHODS = ['paypal', 'card'];
 
-  // Void a payment that was entered by mistake or refunded. `index` is the
-  // payment's place in booking.payments (oldest first). The payment stays
-  // listed (marked voided, with who, when and why) but no longer counts.
-  async function voidPayment(id, index, reason) {
+  // Void a payment that was entered by mistake or refunded. `paymentId` is
+  // the payment's `id`. The payment stays listed (marked voided, with who,
+  // when and why) but no longer counts.
+  async function voidPayment(id, paymentId, reason) {
     checkFieldLimits({ voidReason: reason });
     const admin = await signedInAdmin();
     if (!admin) throw storeError('not_signed_in', 'Please sign in first.');
     return oneAtATime([bookingKey(id)], async () => {
       const booking = await getBooking(id);
-      const payment = booking.payments[index];
+      const payment = typeof paymentId === 'string' ? booking.payments.find(p => p.id === paymentId) : null;
       if (!payment) throw storeError('payment_not_found', 'This payment was not found.');
       if (payment.voided) throw storeError('already_voided', 'This payment is already voided.');
       if (ONLINE_METHODS.includes(payment.method) && admin.role !== 'owner') {

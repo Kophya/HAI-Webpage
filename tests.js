@@ -2004,7 +2004,8 @@ const testCases = [
       const voidButtons = () => Array.from(doc.querySelectorAll('#detail-payments [data-void-payment]')).filter(isShown);
       assert(voidButtons().length === 1, `Staff can void the cash payment but not the PayPal one; got ${voidButtons().length} Void buttons`);
       let error = null;
-      try { await win.store.voidPayment('14', 0, 'test'); } catch (err) { error = err; }
+      const onlineId = (await win.store.getBooking('14')).payments[0].id;
+      try { await win.store.voidPayment('14', onlineId, 'test'); } catch (err) { error = err; }
       assert(error && error.code === 'owner_only', `Staff voiding an online payment must be refused with owner_only, got ${error && error.code}`);
 
       voidButtons()[0].dispatchEvent(new MouseEvent('click'));
@@ -2040,10 +2041,10 @@ const testCases = [
       // The owner can void an online payment
       await win.auth.signOut();
       await win.auth.signIn('owner@example.com', 'demo');
-      const afterOwner = await win.store.voidPayment('14', 0, 'Refunded in PayPal');
+      const afterOwner = await win.store.voidPayment('14', onlineId, 'Refunded in PayPal');
       assert(afterOwner.payments[0].voided && afterOwner.amountPaid === 0 && afterOwner.balanceDue === 1500, "An owner can void an online payment");
       error = null;
-      try { await win.store.voidPayment('14', 0, 'again'); } catch (err) { error = err; }
+      try { await win.store.voidPayment('14', onlineId, 'again'); } catch (err) { error = err; }
       assert(error && error.code === 'already_voided', "A payment can only be voided once");
 
       // The receipt lists the voided payments struck through and does not count them
@@ -2052,6 +2053,43 @@ const testCases = [
       assert(doc.querySelectorAll('.receipt-payments .payment-voided').length === 2, "The receipt marks both voided payments");
       const total = Array.from(doc.querySelectorAll('.receipt-line')).find(l => l.textContent.startsWith('Total paid'));
       assert(total.textContent.includes('$0'), `Receipt total paid should be $0, got ${total.textContent}`);
+    }
+  },
+  {
+    id: "payment-ids",
+    name: "Store: every payment has a stable id (older payments get the same id each time) and payments are voided by id",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => {
+        const list = adminTestBookings();
+        // Two identical older cash payments without ids
+        list[0].payments.push(rawPayment(100, 'cash', '', '2026-11-08T15:00:00.000Z'), rawPayment(100, 'cash', '', '2026-11-08T15:00:00.000Z'));
+        seedBookings(list);
+      } });
+      const { win } = getApp();
+      const first = await win.store.getBooking('14');
+      const again = await win.store.getBooking('14');
+      const ids = first.payments.map(p => p.id);
+      assert(ids.every(id => typeof id === 'string' && id.length > 4), `Every payment needs an id: ${ids}`);
+      assert(new Set(ids).size === ids.length, `Payment ids must be different, even for identical payments: ${ids}`);
+      assert(JSON.stringify(ids) === JSON.stringify(again.payments.map(p => p.id)), "Older payments get the same id every time they are read");
+
+      // A new payment gets a new random id
+      const added = await win.store.addPayment('14', { amount: 50, method: 'check', txId: 'Check 1', date: '2026-11-20' });
+      const newPayment = added.payments.find(p => p.txId === 'Check 1');
+      assert(/^pay-[0-9a-f]{12}$/.test(newPayment.id), `New payments get a "pay-" id, got ${newPayment.id}`);
+
+      // An earlier payment added later changes the order, but voiding by id hits the right one
+      const target = added.payments.find(p => p.txId === 'Check 1').id;
+      await win.store.addPayment('14', { amount: 10, method: 'cash', date: '2026-10-01' });
+      const after = await win.store.voidPayment('14', target, 'wrong check');
+      const voided = after.payments.filter(p => p.voided);
+      assert(voided.length === 1 && voided[0].txId === 'Check 1', "Voiding by id voids exactly that payment, whatever its place in the list");
+      assert(after.payments.find(p => p.id === ids[0]), "Ids stay the same after saving");
+
+      // A place in the list (number) is no longer accepted
+      let error = null;
+      try { await win.store.voidPayment('14', 0, 'x'); } catch (err) { error = err; }
+      assert(error && error.code === 'payment_not_found', `Voiding by list position must be refused, got ${error && error.code}`);
     }
   },
   {

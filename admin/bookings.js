@@ -22,7 +22,7 @@
   let openId = null;      // id of the booking shown in the details panel
   let lastFocus = null;   // what had the keyboard focus before a panel opened
   let keepVisibleId = null; // a just-cancelled booking stays in the table (to undo) until the filters change
-  let voidIndex = null;   // payment (its place in the list) waiting for "Yes, void it"
+  let voidId = null;      // id of the payment waiting for "Yes, void it"
 
   // ===========================================================================
   // LABELS - booth numbers, type names, status and payment method texts
@@ -348,16 +348,16 @@
     return app.t(payment.voidReason ? 'void_note_reason' : 'void_note', values);
   }
 
-  function voidButton(payment, index) {
+  function voidButton(payment) {
     const button = makeEl('button', 'btn-small btn-danger', app.t('btn_void'));
     button.type = 'button';
-    button.setAttribute('data-void-payment', String(index));
+    button.setAttribute('data-void-payment', payment.id);
     button.setAttribute('aria-label', app.t('aria_void', { amount: formatMoney(payment.amount), method: methodText(payment) }));
-    button.addEventListener('click', () => askVoid(index));
+    button.addEventListener('click', () => askVoid(payment.id));
     return button;
   }
 
-  function paymentRow(payment, index) {
+  function paymentRow(payment) {
     const row = document.createElement('tr');
     if (payment.voided) row.classList.add('payment-voided');
     row.appendChild(cell(displayDay(payment.date, app.lang)));
@@ -366,7 +366,7 @@
     row.appendChild(cell(formatMoney(payment.amount), null, 'num'));
     row.appendChild(cell(payment.recordedBy || '', null, 'cell-wrap'));
     const actions = cell('', null, 'cell-actions');
-    if (canVoid(payment)) actions.appendChild(voidButton(payment, index));
+    if (canVoid(payment)) actions.appendChild(voidButton(payment));
     row.appendChild(actions);
     return row;
   }
@@ -388,8 +388,8 @@
       empty.colSpan = 6;
       body.appendChild(makeEl('tr')).appendChild(empty);
     }
-    booking.payments.forEach((payment, index) => {
-      body.appendChild(paymentRow(payment, index));
+    booking.payments.forEach(payment => {
+      body.appendChild(paymentRow(payment));
       if (payment.voided) body.appendChild(voidNoteRow(payment));
     });
   }
@@ -634,9 +634,10 @@
   }
 
   // Ask before voiding: "Void $200 cash payment?" with an optional reason
-  function askVoid(index) {
-    const payment = currentBooking().payments[index];
-    voidIndex = index;
+  function askVoid(paymentId) {
+    const payment = currentBooking().payments.find(p => p.id === paymentId);
+    if (!payment) return;
+    voidId = paymentId;
     app.clearFieldErrors(document.getElementById('void-confirm'));
     app.setText(document.getElementById('void-confirm-text'), 'confirm_void',
       { amount: formatMoney(payment.amount), method: app.t(`void_method_${payment.method}`) });
@@ -653,10 +654,11 @@
       app.showFieldError('void-reason', 'error_too_long', { limit: store.fieldLimits.voidReason });
       return;
     }
-    const payment = currentBooking().payments[voidIndex];
+    const payment = currentBooking().payments.find(p => p.id === voidId);
+    if (!payment) return app.showMessage('detail-message', 'store_error_payment_not_found');
     return app.whileSaving('btn-void-confirm', async () => {
       try {
-        await store.voidPayment(openId, voidIndex, reason);
+        await store.voidPayment(openId, voidId, reason);
         document.getElementById('void-confirm').hidden = true;
         app.showMessage('detail-message', 'payment_voided_msg', { amount: formatMoney(payment.amount) }, 'success');
       } catch (err) {
