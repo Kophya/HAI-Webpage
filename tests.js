@@ -2423,6 +2423,44 @@ const testCases = [
     }
   },
   {
+    id: "admin-event-details",
+    name: "Event details: owners edit name, dates, venue and contact with inline checks (https map link, dates in order, email); the public page shows them; staff read only",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      let { win, doc } = getApp();
+      await waitFor(() => doc.getElementById('event-name-en').value.includes('(sample)'), 3000, "The form is filled from the settings");
+      assert(doc.getElementById('event-checks').textContent.includes('still says "(sample)"'), "The sample name gets a warning");
+      assert(isShown(doc.getElementById('backup-card')), "The settings backup stays on this tab");
+      const set = (values) => Object.keys(values).forEach(id => { doc.getElementById(id).value = values[id]; });
+      set({ 'event-name-en': 'HAI New Year 2027', 'event-name-hm': 'Noj Peb Caug 2027', 'event-start': '2027-11-28', 'event-end': '2027-11-27',
+            'event-venue-map': 'javascript:alert(1)', 'event-contact-email': 'not-an-email', 'event-contact-phone': '(479) 555-0100' });
+      submitForm(doc, 'form-event');
+      ['event-end', 'event-venue-map', 'event-contact-email'].forEach(id => assert(isShown(doc.getElementById(`${id}-error`)), `${id} should show an error`));
+      assert((await win.store.getSettings()).event.name.en.includes('(sample)'), "Nothing is saved while there are errors");
+      set({ 'event-end': '2027-11-29', 'event-venue-map': 'https://maps.example.org/hai', 'event-contact-email': 'vendors@example.org' });
+      submitForm(doc, 'form-event');
+      await waitFor(() => doc.getElementById('event-message').textContent.includes('Event details saved'), 3000, `Saving should succeed: ${doc.getElementById('event-message').textContent}`);
+      const saved = (await win.store.getSettings()).event;
+      assert(saved.name.en === 'HAI New Year 2027' && saved.name.hm === 'Noj Peb Caug 2027' && saved.dates.end === '2027-11-29' &&
+             saved.venue.mapUrl === 'https://maps.example.org/hai' && saved.contact.email === 'vendors@example.org', `Saved: ${JSON.stringify(saved)}`);
+      assert(!doc.getElementById('event-checks').textContent.includes('(sample)'), "The sample warning is gone");
+      assert((await win.store.listHistory()).some(e => e.action === 'settings_saved' && e.details && e.details.part === 'event'), "Saving is logged");
+
+      // The public page shows the new details (stored settings are kept for the next page)
+      const stored = localStorage.getItem('hai_demo_settings');
+      await reloadApp('index.html', { beforeLoad: () => localStorage.setItem('hai_demo_settings', stored) });
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('event-name').textContent === 'HAI New Year 2027', `Public event name: ${doc.getElementById('event-name').textContent}`);
+      assert(doc.getElementById('btn-open-gmaps').href === 'https://maps.example.org/hai', "The public map link uses the saved https link");
+      assert(doc.getElementById('event-contact').textContent.includes('vendors@example.org'), "The contact email is shown");
+
+      // Staff: read only
+      await openAdmin('staff', 'admin.html?as=staff#event');
+      ({ win, doc } = getApp());
+      assert(doc.getElementById('event-name-en').readOnly && !isShown(doc.getElementById('btn-save-event')) && isShown(doc.getElementById('event-staff-note')), "Staff see the details read-only");
+    }
+  },
+  {
     id: "admin-cancelled-balance",
     name: "Admin bookings: a cancelled booking owes $0 everywhere; cancelling a paid booking mentions refunds; it stays visible to undo",
     fn: async () => {
@@ -3181,7 +3219,7 @@ const testCases = [
         .slice(0, 5).map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ')[0]}`).join(', ');
       for (const lang of ['en', 'hm']) {
         win.adminApp.setLanguage(lang);
-        for (const section of ['bookings', 'charts', 'map', 'admins']) {
+        for (const section of ['bookings', 'charts', 'map', 'event', 'admins']) {
           win.adminApp.showSection(section);
           await new Promise(r => setTimeout(r, 150));
           assert(doc.documentElement.scrollWidth <= win.innerWidth, `[${lang}, ${section}] page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen: ${tooWide()}`);

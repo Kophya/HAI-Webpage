@@ -783,6 +783,20 @@ body.panel-open {
   margin-top: 8px;
 }
 
+/* --- EVENT DETAILS FORM (admin/event-details.js) --- */
+.form-section {
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-md);
+  padding: 12px;
+  margin: 0;
+  min-width: 0;
+}
+
+.form-section legend {
+  font-weight: 700;
+  padding: 0 6px;
+}
+
 /* --- BOOTH MAP EDITOR (admin/map-editor.js) --- */
 .map-editor-layout {
   display: grid;

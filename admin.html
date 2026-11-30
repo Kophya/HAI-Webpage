@@ -446,7 +446,99 @@
 
       <!-- EVENT DETAILS (Milestone 2 part B) -->
       <section class="admin-section" id="section-event" role="tabpanel" aria-labelledby="tab-event" hidden>
-        <div class="admin-card"><p class="muted" data-i18n="coming_soon">Coming soon.</p></div>
+        <!-- EVENT DETAILS (admin/event-details.js): owners edit, staff look -->
+        <div class="admin-card" id="event-card">
+          <h2 data-i18n="event_title">Event details</h2>
+          <p class="muted" data-i18n="event_intro">Shown on the public page and on receipts.</p>
+          <p class="note-box" id="event-staff-note" data-i18n="event_staff_note" hidden>Only owners can change the event details.</p>
+          <p class="form-message" id="event-message" role="alert" hidden></p>
+          <form class="admin-form" id="form-event" novalidate>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_names"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-name-en" data-i18n="label_event_name_en"></label>
+                <input id="event-name-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-name-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-name-hm" data-i18n="label_event_name_hm"></label>
+                <input id="event-name-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="event-name-hm-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-organizer-en" data-i18n="label_organizer_en"></label>
+                <input id="event-organizer-en" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-organizer-en-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-organizer-hm" data-i18n="label_organizer_hm"></label>
+                <input id="event-organizer-hm" type="text" maxlength="200" autocomplete="off" lang="hmn">
+                <p class="field-error" id="event-organizer-hm-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_dates"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-start" data-i18n="label_start_date"></label>
+                <input id="event-start" type="date" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-start-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-end" data-i18n="label_end_date"></label>
+                <input id="event-end" type="date" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-end-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_venue"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-venue-name" data-i18n="label_venue_name"></label>
+                <input id="event-venue-name" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-venue-name-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-venue-address" data-i18n="label_venue_address"></label>
+                <input id="event-venue-address" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-venue-address-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-venue-map" data-i18n="label_venue_map_url"></label>
+                <input id="event-venue-map" type="url" maxlength="200" autocomplete="off" inputmode="url">
+                <p class="field-error" id="event-venue-map-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <fieldset class="form-section">
+              <legend data-i18n="event_section_contact"></legend>
+              <div class="form-grid">
+              <div class="field">
+                <label for="event-contact-name" data-i18n="label_event_contact_name"></label>
+                <input id="event-contact-name" type="text" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-name-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-contact-email" data-i18n="label_event_contact_email"></label>
+                <input id="event-contact-email" type="email" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-email-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="event-contact-phone" data-i18n="label_event_contact_phone"></label>
+                <input id="event-contact-phone" type="tel" maxlength="200" autocomplete="off">
+                <p class="field-error" id="event-contact-phone-error" hidden></p>
+              </div>
+              </div>
+            </fieldset>
+            <div class="checks-box" id="event-checks" hidden></div>
+            <div class="button-row">
+              <button class="btn-primary-admin" id="btn-save-event" type="submit" data-i18n="btn_save_event">Save event details</button>
+            </div>
+          </form>
+        </div>
 
         <!-- SETTINGS BACKUP (admin/export.js): download for everyone, restore for owners -->
         <div class="admin-card" id="backup-card">
@@ -750,5 +842,6 @@
   <script src="admin/charts.js"></script>
   <script src="admin/booth-types.js"></script>
   <script src="admin/map-editor.js"></script>
+  <script src="admin/event-details.js"></script>
 </body>
 </html>

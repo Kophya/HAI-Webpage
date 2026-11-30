@@ -32,8 +32,8 @@ window.HAI_DEFAULT_SETTINGS = {
 
     // Name of the event, e.g. { en: "Hmong New Year 2027", hm: "Noj Peb Caug 2027" }.
     // SAMPLE: the real name is not decided yet. This made-up sample name is
-    // shown on the demo site and receipts. Replace it (or set it to "") before
-    // going live.
+    // shown on the demo site and receipts. Owners can change it on the admin
+    // page (Event details tab); replace it here too before going live.
     name: { en: "HAI New Year Festival (sample)", hm: "Noj Peb Caug HAI (piv txwv)" },
 
     // First and last day of the event, written as YYYY-MM-DD (e.g. "2027-06-05").
