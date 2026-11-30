@@ -88,6 +88,70 @@ function openAdmin(role, url = 'admin.html', options = {}) {
   });
 }
 
+// A booking as saved in browser storage (store.js fills in the rest)
+const TEST_PRICES = { General: [350, 350], Food: [1000, 1500], Boba: [500, 750], Fruits: [500, 500] };
+function rawBooking(boothId, typeKey, extra) {
+  const [deposit, full] = TEST_PRICES[typeKey];
+  return Object.assign({
+    id: boothId, boothId: boothId, boothType: typeKey, boothCategory: typeKey, boothDimensions: "20' x 30'",
+    name: 'Test', email: 'test@example.com', phone: '479-555-0100', business: 'Test Biz',
+    fullPrice: full, depositPrice: deposit, payments: [], status: 'active', createdAt: '2026-11-01T15:00:00.000Z'
+  }, extra || {});
+}
+
+// One payment as saved in browser storage
+function rawPayment(amount, method, txId, date) {
+  return { amount: amount, method: method, demo: true, txId: txId || '', date: date || '2026-11-01T15:00:00.000Z', recordedBy: 'website' };
+}
+
+// Save bookings in browser storage before a page loads
+function seedBookings(list) {
+  const byId = {};
+  list.forEach(b => { byId[b.id] = b; });
+  localStorage.setItem('hai_demo_bookings', JSON.stringify(byId));
+}
+
+// Four bookings used by the admin bookings tests:
+//   14 Food deposit ($500 due), 39 General paid in full, 21 Boba not paid yet
+//   ($750 due), 15 Food cancelled
+function adminTestBookings() {
+  return [
+    rawBooking('14', 'Food', { name: 'Mai Vang', business: "Mai's Embroidery", email: 'mai@example.com', phone: '(479) 555-0101',
+      payments: [rawPayment(1000, 'paypal', 'demo-paypal:DEMO-MAI00001')], createdAt: '2026-11-01T15:00:00.000Z' }),
+    rawBooking('39', 'General', { name: 'Tou Xiong', business: '<img src=x id=xss-test>Farm', email: 'tou@example.com', phone: '479-555-0102',
+      payments: [rawPayment(350, 'card', 'demo-card:DEMO-TOU00001', '2026-11-05T15:00:00.000Z')], createdAt: '2026-11-05T15:00:00.000Z' }),
+    rawBooking('21', 'Boba', { name: 'Pa Lee', business: 'Lee Boba', email: 'pa@example.com', phone: '479-555-0177',
+      payments: [], createdAt: '2026-11-10T15:00:00.000Z' }),
+    rawBooking('15', 'Food', { name: 'Kou Her', business: 'Her Foods', email: 'kou@example.com', phone: '479-555-0104', status: 'cancelled',
+      cancelReason: 'Test', cancelledAt: '2026-11-04T15:00:00.000Z',
+      payments: [rawPayment(1000, 'card', 'demo-card:DEMO-KOU00001', '2026-11-03T15:00:00.000Z')], createdAt: '2026-11-03T15:00:00.000Z' })
+  ];
+}
+
+// Open the admin Bookings tab with the four test bookings
+async function openAdminBookings(role = 'owner') {
+  await openAdmin(role, 'admin.html', { beforeLoad: () => seedBookings(adminTestBookings()) });
+  const { doc } = getApp();
+  await waitFor(() => doc.querySelectorAll('#bookings-table-body tr').length > 0, 3000, "The bookings table did not fill in");
+}
+
+// Booth ids of the rows in the admin bookings table, in order
+function tableBoothIds(doc) {
+  return Array.from(doc.querySelectorAll('#bookings-table-body tr')).map(r => r.getAttribute('data-booking-id'));
+}
+
+// Change a filter or search box in the admin bookings table
+function setControl(doc, id, value) {
+  const el = doc.getElementById(id);
+  if (el.type === 'checkbox') el.checked = value; else el.value = value;
+  el.dispatchEvent(new Event(el.tagName === 'INPUT' && el.type !== 'checkbox' ? 'input' : 'change'));
+}
+
+// Submit a form in the iframe the way pressing its button would
+function submitForm(doc, id) {
+  doc.getElementById(id).dispatchEvent(new Event('submit', { cancelable: true }));
+}
+
 // Wait for the iframe to load a new page (e.g. after Sign out reloads it)
 function waitForReload(trigger) {
   return new Promise((resolve) => {
@@ -1380,7 +1444,7 @@ const testCases = [
       const extra = Object.keys(hm).filter(key => !(key in en));
       assert(extra.length === 0, `Only in the Hmong admin table: ${extra.join(', ')}`);
       // Texts that are meant to be the same in both languages (names, codes)
-      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email'];
+      const SAME_ON_PURPOSE = ['label_email', 'admins_th_email', 'th_email', 'method_paypal', 'method_demo'];
       const same = Object.keys(en).filter(key => en[key] === hm[key] && !SAME_ON_PURPOSE.includes(key));
       assert(same.length === 0, `These Hmong admin texts are still English: ${same.join(', ')}`);
 
@@ -1574,6 +1638,259 @@ const testCases = [
         "Samples should mix deposits and paid-in-full");
       const again = win.store.buildDemoSeed(win.SETTINGS, now);
       assert(JSON.stringify(again) === JSON.stringify(seed), "The same settings should always give the same samples");
+    }
+  },
+  // ===========================================================================
+  // ADMIN BOOKINGS TAB (admin/bookings.js)
+  // ===========================================================================
+  {
+    id: "admin-bookings-table",
+    name: "Admin bookings: table shows status, paid, balance due and a totals row; text is never HTML",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      assert(tableBoothIds(doc).join(',') === '14,21,39', `Active bookings sorted by booth expected 14,21,39, got ${tableBoothIds(doc)}`);
+      const row = (id) => doc.querySelector(`#bookings-table-body tr[data-booking-id="${id}"]`);
+      const cellText = (id, label) => Array.from(row(id).children).find(td => td.getAttribute('data-label') === label).textContent;
+      assert(cellText('14', 'Status') === 'Deposit paid' && cellText('14', 'Paid') === '$1,000' && cellText('14', 'Balance due') === '$500',
+        "Booth 14 should be 'Deposit paid', $1,000 paid, $500 due");
+      assert(cellText('39', 'Status') === 'Paid in full' && cellText('39', 'Balance due') === '$0', "Booth 39 should be paid in full");
+      assert(cellText('21', 'Status') === 'Not paid yet' && cellText('21', 'Balance due') === '$750', "Booth 21 should be not paid yet, $750 due");
+      assert(cellText('14', 'Booth type') === 'Food Vendor', "Booth type name should come from the settings");
+      ['Booth', 'Business', 'Contact', 'Phone', 'Email', 'Booth type', 'Status', 'Paid', 'Balance due', 'Booked'].forEach(label => {
+        assert(Array.from(row('14').children).some(td => td.getAttribute('data-label') === label), `Column "${label}" is missing`);
+      });
+
+      const totals = doc.getElementById('bookings-totals');
+      assert(totals.textContent.includes('3 bookings') && totals.textContent.includes('$1,350') && totals.textContent.includes('$1,250'),
+        `Totals should be 3 bookings, $1,350 paid, $1,250 due; got "${totals.textContent}"`);
+
+      assert(!doc.getElementById('xss-test'), "A business name containing HTML must not become an element");
+      assert(row('39').textContent.includes('<img src=x id=xss-test>Farm'), "The business name should be shown exactly as typed");
+
+      setControl(doc, 'filter-status', 'all');
+      assert(tableBoothIds(doc).length === 4, "'All' should include the cancelled booking");
+      assert(doc.getElementById('bookings-totals').textContent.includes('$2,350') && doc.getElementById('bookings-totals').textContent.includes('$1,250'),
+        "Totals with cancelled: paid includes it, balance due does not");
+
+      win.adminApp.setLanguage('hm');
+      assert(cellText('14', win.ADMIN_TEXT.hm.th_status) === win.ADMIN_TEXT.hm.status_deposit, "Status should switch to Hmong");
+    }
+  },
+  {
+    id: "admin-bookings-search-filter-sort",
+    name: "Admin bookings: search (name, phone, booth, transaction id), filters and sortable columns",
+    fn: async () => {
+      await openAdminBookings();
+      const { doc } = getApp();
+      const searchFor = (text) => { setControl(doc, 'bookings-search', text); return tableBoothIds(doc).join(','); };
+      assert(searchFor('mai') === '14', "Search by name failed");
+      assert(searchFor('LEE BOBA') === '21', "Search by business (any case) failed");
+      assert(searchFor('5550177') === '21', "Search by phone digits failed");
+      assert(searchFor('tou@example') === '39', "Search by email failed");
+      assert(searchFor('DEMO-MAI00001') === '14', "Search by transaction id failed");
+      assert(searchFor('39') === '39', "Search by booth number failed");
+      searchFor('');
+
+      setControl(doc, 'filter-status', 'deposit');
+      assert(tableBoothIds(doc).join(',') === '14', "Status filter 'Deposit paid' failed");
+      setControl(doc, 'filter-status', 'unpaid');
+      assert(tableBoothIds(doc).join(',') === '21', "Status filter 'Not paid yet' failed");
+      setControl(doc, 'filter-status', 'cancelled');
+      assert(tableBoothIds(doc).join(',') === '15', "Status filter 'Cancelled' failed");
+      setControl(doc, 'filter-status', 'all');
+      setControl(doc, 'filter-type', 'Food');
+      assert(tableBoothIds(doc).join(',') === '14,15', "Booth type filter failed");
+      setControl(doc, 'filter-type', '');
+      setControl(doc, 'filter-balance', true);
+      assert(tableBoothIds(doc).join(',') === '14,21', "'Balance due only' should show 14 and 21 (not the cancelled one)");
+      setControl(doc, 'filter-balance', false);
+      setControl(doc, 'filter-status', 'active');
+
+      const sortBy = (key) => doc.querySelector(`#bookings-table th[data-sort="${key}"] .sort-btn`).dispatchEvent(new MouseEvent('click'));
+      sortBy('booth');
+      assert(tableBoothIds(doc).join(',') === '39,21,14', "Clicking the sorted column again should reverse the order");
+      assert(doc.querySelector('th[data-sort="booth"]').getAttribute('aria-sort') === 'descending', "aria-sort should say descending");
+      sortBy('paid');
+      assert(tableBoothIds(doc).join(',') === '21,39,14', "Sorting by amount paid failed");
+      sortBy('business');
+      assert(tableBoothIds(doc)[0] === '39', "Sorting by business failed ('<img...' sorts first)");
+    }
+  },
+  {
+    id: "admin-bookings-record-payment",
+    name: "Admin bookings: record a cash payment (defaults to the balance, cannot exceed it); Escape closes the panel",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      assert(doc.getElementById('detail-title').textContent.includes('#14') && doc.getElementById('detail-title').textContent.includes("Mai's Embroidery"),
+        "Panel title should name the booth and business");
+      assert(doc.getElementById('payment-amount').value === '500.00', `Amount should default to the balance (500.00), got ${doc.getElementById('payment-amount').value}`);
+      const pad = (n) => String(n).padStart(2, '0');
+      const today = new Date();
+      assert(doc.getElementById('payment-date').value === `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`, "Date should default to today");
+      assert(doc.querySelectorAll('#detail-payments tr').length === 1, "The deposit payment should be listed");
+
+      doc.getElementById('payment-amount').value = '600';
+      submitForm(doc, 'form-payment');
+      assert(isShown(doc.getElementById('payment-amount-error')) && doc.getElementById('payment-amount-error').textContent.includes('$500'),
+        "Paying more than the balance should show a message next to the amount");
+      doc.getElementById('payment-amount').value = '0';
+      submitForm(doc, 'form-payment');
+      assert(doc.getElementById('payment-amount-error').textContent === win.ADMIN_TEXT.en.error_amount_positive, "A zero amount should be refused");
+
+      doc.getElementById('payment-amount').value = '200';
+      doc.getElementById('payment-method').value = 'check';
+      doc.getElementById('payment-reference').value = 'Check 1042';
+      submitForm(doc, 'form-payment');
+      await waitFor(() => doc.querySelectorAll('#detail-payments tr').length === 2, 3000, "The new payment should be listed");
+      const saved = await win.store.getBooking('14');
+      assert(saved.balanceDue === 300 && saved.payments[1].method === 'check' && saved.payments[1].txId === 'Check 1042', "The check payment should be saved");
+      assert(saved.payments[1].recordedBy === 'owner@example.com', "The payment should record who entered it");
+      assert(doc.getElementById('detail-payments').textContent.includes('Check (demo)'), "Payment method should be shown (marked demo)");
+      assert(doc.getElementById('payment-amount').value === '300.00', "Amount should default to the new balance");
+      await waitFor(() => doc.getElementById('detail-history').textContent.includes('Payment recorded'), 2000, "History should show the payment");
+      const rowBalance = Array.from(doc.querySelector('#bookings-table-body tr[data-booking-id="14"]').children).find(td => td.getAttribute('data-label') === 'Balance due');
+      assert(rowBalance.textContent === '$300', "The table should show the new balance");
+
+      doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert(!isShown(doc.getElementById('booking-panel')), "Escape should close the details panel");
+    }
+  },
+  {
+    id: "admin-bookings-cancel-restore",
+    name: "Admin bookings: cancel asks first (naming booth and business), frees the booth; restore only if still free",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      doc.querySelector('[data-open-booking="39"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      doc.getElementById('btn-cancel-booking').dispatchEvent(new MouseEvent('click'));
+      const confirmText = doc.getElementById('cancel-confirm-text').textContent;
+      assert(isShown(doc.getElementById('cancel-confirm')) && confirmText.includes('#39') && confirmText.includes('<img src=x id=xss-test>Farm'),
+        `The confirmation should name booth #39 and the business, got "${confirmText}"`);
+      assert((await win.store.getBooking('39')).status === 'active', "Nothing is cancelled before confirming");
+      doc.getElementById('cancel-reason').value = 'Moved away';
+      doc.getElementById('btn-cancel-confirm').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore button should appear after cancelling");
+      const cancelled = await win.store.getBooking('39');
+      assert(cancelled.status === 'cancelled' && cancelled.cancelReason === 'Moved away', "The booking and reason should be saved as cancelled");
+      assert(!isShown(doc.getElementById('btn-cancel-booking')) && !isShown(doc.getElementById('form-payment')), "A cancelled booking cannot be cancelled again or paid");
+      assert(!tableBoothIds(doc).includes('39'), "The cancelled booking leaves the 'Active' list");
+
+      doc.getElementById('btn-restore-booking').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => !isShown(doc.getElementById('btn-restore-booking')), 3000, "Restore did not finish");
+      assert((await win.store.getBooking('39')).status === 'active', "Restore should make the booking active again");
+
+      // Cancel again, someone else books 39, then restore is refused with a message
+      await win.store.cancelBooking('39');
+      await win.store.addBooking({ boothId: '39', name: 'New', email: 'n@example.com', phone: '1', business: 'New Vendor' });
+      await win.adminBookings.reload();
+      doc.getElementById('btn-restore-booking').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('detail-message')) && doc.getElementById('detail-message').textContent.includes('#39'), 3000,
+        "Restoring a booth that was booked again should explain why it can't");
+      assert((await win.store.getBooking('39')).status === 'cancelled', "The old booking stays cancelled");
+    }
+  },
+  {
+    id: "admin-bookings-edit",
+    name: "Admin bookings: edit contact details and notes, with messages next to the fields",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      doc.querySelector('[data-open-booking="21"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      assert(doc.getElementById('edit-name').value === 'Pa Lee', "Edit form should be filled in");
+      assert(doc.getElementById('edit-name').maxLength === 100 && doc.getElementById('edit-phone').maxLength === 30 &&
+             doc.getElementById('edit-email').maxLength === 254 && doc.getElementById('edit-business').maxLength === 100,
+        "Edit fields should have the same limits as the public form");
+
+      doc.getElementById('edit-name').value = '';
+      doc.getElementById('edit-email').value = 'not-an-email';
+      submitForm(doc, 'form-edit-booking');
+      assert(isShown(doc.getElementById('edit-name-error')), "Empty name should show a message next to the name");
+      assert(isShown(doc.getElementById('edit-email-error')), "A bad email should show a message next to the email");
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('edit-name-error').textContent === win.ADMIN_TEXT.hm.error_required_name, "Field message should be in Hmong");
+      win.adminApp.setLanguage('en');
+
+      doc.getElementById('edit-name').value = 'Pa Lee-Vang';
+      doc.getElementById('edit-email').value = 'pa.lee@example.com';
+      doc.getElementById('edit-notes').value = 'Needs electricity';
+      submitForm(doc, 'form-edit-booking');
+      await waitFor(() => isShown(doc.getElementById('detail-message')), 3000, "Saving should show a message");
+      const saved = await win.store.getBooking('21');
+      assert(saved.name === 'Pa Lee-Vang' && saved.email === 'pa.lee@example.com' && saved.notes === 'Needs electricity', "Changes should be saved");
+      assert(!isShown(doc.getElementById('edit-name-error')), "Old messages should be cleared after a good save");
+      await waitFor(() => doc.getElementById('detail-history').textContent.includes('Details changed'), 2000, "History should show the change");
+    }
+  },
+  {
+    id: "admin-bookings-walkin",
+    name: "Admin bookings (staff): add a walk-in booking from the free booths, grouped by type, with an optional payment",
+    fn: async () => {
+      await openAdminBookings('staff');
+      const { win, doc } = getApp();
+      doc.getElementById('btn-add-walkin').dispatchEvent(new MouseEvent('click'));
+      assert(isShown(doc.getElementById('walkin-panel')), "Walk-in panel should open");
+      const select = doc.getElementById('walkin-booth');
+      const options = Array.from(select.querySelectorAll('option')).map(o => o.value);
+      assert(!options.includes('14') && !options.includes('21') && !options.includes('39'), "Booked booths must not be offered");
+      assert(!options.includes('33') && !options.includes('12'), "Pre-reserved booths must not be offered");
+      assert(options.includes('15'), "A cancelled booking's booth is free again");
+      const groups = Array.from(select.querySelectorAll('optgroup')).map(g => g.label);
+      assert(groups.some(l => l.startsWith('Food Vendor')) && groups.some(l => l.startsWith('General Merchandise')), `Booths should be grouped by type, got ${groups.join(' | ')}`);
+
+      submitForm(doc, 'form-walkin');
+      ['walkin-booth-error', 'walkin-name-error', 'walkin-business-error'].forEach(id => {
+        assert(isShown(doc.getElementById(id)), `#${id} should be shown for an empty form`);
+      });
+
+      select.value = '15';
+      doc.getElementById('walkin-name').value = 'Walk In';
+      doc.getElementById('walkin-business').value = 'Walk-in Foods';
+      doc.getElementById('walkin-phone').value = '479-555-0199';
+      doc.getElementById('walkin-amount').value = '2000';
+      submitForm(doc, 'form-walkin');
+      assert(isShown(doc.getElementById('walkin-amount-error')) && doc.getElementById('walkin-amount-error').textContent.includes('$1,500'),
+        "A payment above the booth's full price should be refused next to the amount");
+
+      doc.getElementById('walkin-amount').value = '500';
+      doc.getElementById('walkin-method').value = 'cash';
+      submitForm(doc, 'form-walkin');
+      await waitFor(() => !isShown(doc.getElementById('walkin-panel')), 3000, "Walk-in panel should close after saving");
+      const saved = (await win.store.listBookings()).find(b => b.boothId === '15' && b.status === 'active');
+      assert(saved && saved.id === '15~2' && saved.business === 'Walk-in Foods', "The walk-in booking should be saved for booth 15");
+      assert(saved.amountPaid === 500 && saved.payments[0].method === 'cash' && saved.balanceDue === 1000, "The cash payment should be saved");
+      assert(saved.payments[0].recordedBy === 'staff@example.com', "Staff can record payments, and are named in the record");
+      assert(tableBoothIds(doc).includes('15~2'), "The new booking should appear in the table");
+      assert(isShown(doc.getElementById('bookings-message')), "A message should confirm the new booking");
+    }
+  },
+  {
+    id: "admin-bookings-phone",
+    name: "Admin bookings (375px): bookings become cards, no sideways scrolling, panel fits the screen",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      await new Promise(r => setTimeout(r, 200));
+      assert(win.getComputedStyle(doc.querySelector('#bookings-table thead')).display === 'none', "Table headings should be hidden on phones");
+      const firstRow = doc.querySelector('#bookings-table-body tr');
+      assert(win.getComputedStyle(firstRow).display === 'block', "Each booking should be a card on phones");
+      const statusCell = Array.from(firstRow.children).find(td => td.getAttribute('data-label') === 'Status');
+      assert(win.getComputedStyle(statusCell, '::before').content.includes('Status'), "Card lines should be labelled");
+      assert(doc.documentElement.scrollWidth <= win.innerWidth, `Page is ${doc.documentElement.scrollWidth}px wide on a ${win.innerWidth}px screen`);
+      doc.querySelector('[data-open-booking="14"]').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('booking-panel')), 2000, "Details panel did not open");
+      const panel = doc.querySelector('#booking-panel .side-panel').getBoundingClientRect();
+      assert(panel.left >= 0 && panel.right <= win.innerWidth + 1, "The details panel should fit the phone screen");
+      doc.querySelectorAll('#booking-panel button').forEach(btn => {
+        if (isShown(btn)) assert(btn.getBoundingClientRect().height >= 32, `Button "${btn.textContent}" is too small to tap`);
+      });
     }
   }
 ];

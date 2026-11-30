@@ -22,6 +22,7 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
   - `admin/auth.js`: sign-in and admin accounts (demo: pretend accounts in the browser; live: Supabase Auth + `admins` table). Roles `owner` (can add/remove admins) and `staff`
   - `admin/admin.js`: sign-in view, top bar, tabs, language; shared tools for the other admin files (`adminApp`)
   - `admin/admins.js`: Admins tab (owners only)
+  - `admin/bookings.js`: Bookings tab: table with search, filters, sorting and totals (cards on phones); details panel (record cash/check payments, cancel/restore, edit contact and notes, payments and history); add walk-in bookings
   - `admin/admin.css`: admin page styles
 - `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
 - `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)

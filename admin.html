@@ -98,7 +98,67 @@
     <main class="admin-main">
       <!-- BOOKINGS (admin/bookings.js) -->
       <section class="admin-section" id="section-bookings" role="tabpanel" aria-labelledby="tab-bookings" hidden>
-        <p class="muted" data-i18n="coming_soon">Coming soon.</p>
+        <div class="admin-card">
+          <div class="section-head">
+            <h2 data-i18n="tab_bookings">Bookings</h2>
+            <div class="button-row" id="bookings-actions">
+              <button class="btn-primary-admin" id="btn-add-walkin" type="button" data-i18n="btn_add_walkin">+ Add walk-in booking</button>
+            </div>
+          </div>
+          <p class="muted" data-i18n="receipts_hint">Receipts are opened from a booking.</p>
+          <p class="form-message" id="bookings-message" role="alert" hidden></p>
+
+          <!-- Search and filters -->
+          <div class="bookings-filters">
+            <div class="field field-search">
+              <label for="bookings-search" data-i18n="label_search">Search</label>
+              <input id="bookings-search" type="search" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_search" placeholder="Name, business, email, phone, booth or transaction id">
+            </div>
+            <div class="field">
+              <label for="filter-status" data-i18n="label_filter_status">Status</label>
+              <select id="filter-status">
+                <option value="active" data-i18n="filter_active">Active (not cancelled)</option>
+                <option value="all" data-i18n="filter_all">All</option>
+                <option value="deposit" data-i18n="status_deposit">Deposit paid</option>
+                <option value="paid" data-i18n="status_paid">Paid in full</option>
+                <option value="unpaid" data-i18n="status_unpaid">Not paid yet</option>
+                <option value="cancelled" data-i18n="status_cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="filter-type" data-i18n="label_filter_type">Booth type</label>
+              <select id="filter-type"></select>
+            </div>
+            <label class="check-field" for="filter-balance">
+              <input id="filter-balance" type="checkbox">
+              <span data-i18n="filter_balance_due">Balance due only</span>
+            </label>
+          </div>
+
+          <!-- Bookings table (cards on phones) -->
+          <div class="table-scroll">
+            <table class="data-table bookings-table" id="bookings-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-sort="booth"><button type="button" class="sort-btn" data-i18n="th_booth">Booth</button></th>
+                  <th scope="col" data-sort="business"><button type="button" class="sort-btn" data-i18n="th_business">Business</button></th>
+                  <th scope="col" data-sort="name"><button type="button" class="sort-btn" data-i18n="th_contact">Contact</button></th>
+                  <th scope="col" data-sort="phone"><button type="button" class="sort-btn" data-i18n="th_phone">Phone</button></th>
+                  <th scope="col" data-sort="email"><button type="button" class="sort-btn" data-i18n="th_email">Email</button></th>
+                  <th scope="col" data-sort="type"><button type="button" class="sort-btn" data-i18n="th_type">Booth type</button></th>
+                  <th scope="col" data-sort="status"><button type="button" class="sort-btn" data-i18n="th_status">Status</button></th>
+                  <th scope="col" data-sort="paid" class="num"><button type="button" class="sort-btn" data-i18n="th_paid">Paid</button></th>
+                  <th scope="col" data-sort="balance" class="num"><button type="button" class="sort-btn" data-i18n="th_balance">Balance due</button></th>
+                  <th scope="col" data-sort="date"><button type="button" class="sort-btn" data-i18n="th_booked">Booked</button></th>
+                  <th scope="col" data-i18n="th_actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="bookings-table-body"></tbody>
+              <tfoot id="bookings-table-foot"></tfoot>
+            </table>
+          </div>
+          <p class="muted" id="bookings-empty" data-i18n="bookings_empty" hidden>No bookings match the search and filters.</p>
+        </div>
       </section>
 
       <!-- CHARTS (Milestone 2 part B) -->
@@ -165,6 +225,200 @@
         </div>
       </section>
     </main>
+
+    <!-- BOOKING DETAILS PANEL (admin/bookings.js). Opens over the page. -->
+    <div class="panel-overlay" id="booking-panel" hidden>
+      <div class="side-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+        <div class="panel-head">
+          <h2 id="detail-title"></h2>
+          <button class="btn-small" id="btn-detail-close" type="button" data-i18n="btn_close">Close</button>
+        </div>
+        <p class="form-message" id="detail-message" role="alert" hidden></p>
+
+        <!-- Summary: status, prices, paid, balance -->
+        <dl class="detail-summary" id="detail-summary"></dl>
+        <div class="button-row" id="detail-actions">
+          <button class="btn-danger" id="btn-cancel-booking" type="button" data-i18n="btn_cancel_booking">Cancel booking</button>
+          <button class="btn-primary-admin" id="btn-restore-booking" type="button" data-i18n="btn_restore_booking">Restore booking</button>
+        </div>
+
+        <!-- Cancel confirmation (names the booth and business) -->
+        <div class="confirm-box" id="cancel-confirm" role="alertdialog" aria-labelledby="cancel-confirm-text" hidden>
+          <p id="cancel-confirm-text"></p>
+          <div class="field">
+            <label for="cancel-reason" data-i18n="label_cancel_reason">Reason (optional)</label>
+            <input id="cancel-reason" type="text" maxlength="500" autocomplete="off">
+            <p class="field-error" id="cancel-reason-error" hidden></p>
+          </div>
+          <div class="button-row">
+            <button class="btn-danger" id="btn-cancel-confirm" type="button" data-i18n="btn_cancel_confirm">Yes, cancel this booking</button>
+            <button class="btn-small" id="btn-cancel-keep" type="button" data-i18n="btn_cancel_keep">No, keep it</button>
+          </div>
+        </div>
+
+        <!-- Record a payment (cash, check or other) -->
+        <form class="admin-form detail-block" id="form-payment" novalidate>
+          <h3 data-i18n="payment_title">Record a payment</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="payment-amount" data-i18n="label_amount">Amount ($)</label>
+              <input id="payment-amount" type="number" min="0.01" step="0.01" inputmode="decimal">
+              <p class="field-error" id="payment-amount-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="payment-method" data-i18n="label_method">Method</label>
+              <select id="payment-method">
+                <option value="cash" data-i18n="method_cash">Cash</option>
+                <option value="check" data-i18n="method_check">Check</option>
+                <option value="other" data-i18n="method_other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="payment-reference" data-i18n="label_reference">Reference (optional)</label>
+              <input id="payment-reference" type="text" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_reference" placeholder="e.g. check number">
+              <p class="field-error" id="payment-reference-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="payment-date" data-i18n="label_date">Date</label>
+              <input id="payment-date" type="date">
+              <p class="field-error" id="payment-date-error" hidden></p>
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-record-payment" type="submit" data-i18n="btn_record_payment">Record payment</button>
+          </div>
+        </form>
+
+        <!-- Payments made so far -->
+        <div class="detail-block">
+          <h3 data-i18n="payments_title">Payments</h3>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="th_date">Date</th>
+                  <th scope="col" data-i18n="label_method">Method</th>
+                  <th scope="col" data-i18n="th_reference">Reference</th>
+                  <th scope="col" class="num" data-i18n="th_amount">Amount</th>
+                  <th scope="col" data-i18n="th_recorded_by">Recorded by</th>
+                </tr>
+              </thead>
+              <tbody id="detail-payments"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Edit contact details and notes -->
+        <form class="admin-form detail-block" id="form-edit-booking" novalidate>
+          <h3 data-i18n="edit_title">Contact details and notes</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="edit-name" data-i18n="label_contact_name">Contact name</label>
+              <input id="edit-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="edit-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-business" data-i18n="label_business">Business</label>
+              <input id="edit-business" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="edit-business-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-email" data-i18n="label_email">Email</label>
+              <input id="edit-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="edit-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="edit-phone" data-i18n="label_phone">Phone</label>
+              <input id="edit-phone" type="tel" maxlength="30" autocomplete="off">
+              <p class="field-error" id="edit-phone-error" hidden></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="edit-notes" data-i18n="label_notes">Notes</label>
+            <textarea id="edit-notes" maxlength="1000"></textarea>
+            <p class="field-error" id="edit-notes-error" hidden></p>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-save-booking" type="submit" data-i18n="btn_save">Save changes</button>
+          </div>
+        </form>
+
+        <!-- History of this booking -->
+        <div class="detail-block">
+          <h3 data-i18n="history_title">History</h3>
+          <ul class="history-list" id="detail-history"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADD WALK-IN BOOKING PANEL (admin/bookings.js) -->
+    <div class="panel-overlay" id="walkin-panel" hidden>
+      <div class="side-panel" role="dialog" aria-modal="true" aria-labelledby="walkin-title">
+        <div class="panel-head">
+          <h2 id="walkin-title" data-i18n="walkin_title">Add a walk-in booking</h2>
+          <button class="btn-small" id="btn-walkin-close" type="button" data-i18n="btn_close">Close</button>
+        </div>
+        <p class="form-message" id="walkin-message" role="alert" hidden></p>
+        <form class="admin-form" id="form-walkin" novalidate>
+          <div class="field">
+            <label for="walkin-booth" data-i18n="label_booth">Booth</label>
+            <select id="walkin-booth"></select>
+            <p class="field-error" id="walkin-booth-error" hidden></p>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="walkin-name" data-i18n="label_contact_name">Contact name</label>
+              <input id="walkin-name" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="walkin-name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-business" data-i18n="label_business">Business</label>
+              <input id="walkin-business" type="text" maxlength="100" autocomplete="off">
+              <p class="field-error" id="walkin-business-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-email" data-i18n="label_email_optional">Email (optional)</label>
+              <input id="walkin-email" type="email" maxlength="254" autocomplete="off">
+              <p class="field-error" id="walkin-email-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-phone" data-i18n="label_phone">Phone</label>
+              <input id="walkin-phone" type="tel" maxlength="30" autocomplete="off">
+              <p class="field-error" id="walkin-phone-error" hidden></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="walkin-notes" data-i18n="label_notes">Notes</label>
+            <textarea id="walkin-notes" maxlength="1000"></textarea>
+            <p class="field-error" id="walkin-notes-error" hidden></p>
+          </div>
+          <h3 data-i18n="walkin_payment_title">Payment now (optional)</h3>
+          <div class="form-grid">
+            <div class="field">
+              <label for="walkin-amount" data-i18n="label_amount">Amount ($)</label>
+              <input id="walkin-amount" type="number" min="0" step="0.01" inputmode="decimal">
+              <p class="field-error" id="walkin-amount-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="walkin-method" data-i18n="label_method">Method</label>
+              <select id="walkin-method">
+                <option value="cash" data-i18n="method_cash">Cash</option>
+                <option value="check" data-i18n="method_check">Check</option>
+                <option value="other" data-i18n="method_other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="walkin-reference" data-i18n="label_reference">Reference (optional)</label>
+              <input id="walkin-reference" type="text" maxlength="100" autocomplete="off" data-i18n-placeholder="placeholder_reference" placeholder="e.g. check number">
+              <p class="field-error" id="walkin-reference-error" hidden></p>
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="btn-primary-admin" id="btn-walkin-save" type="submit" data-i18n="btn_add_booking">Add booking</button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 
   <!-- Shared helpers, settings and data layer (same files as the public page) -->
@@ -177,5 +431,6 @@
   <script src="admin/auth.js"></script>
   <script src="admin/admin.js"></script>
   <script src="admin/admins.js"></script>
+  <script src="admin/bookings.js"></script>
 </body>
 </html>
