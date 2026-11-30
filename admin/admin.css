@@ -581,6 +581,16 @@ body.panel-open {
   display: none !important;
 }
 
+/* --- SETTINGS BACKUP --- */
+.problem-list {
+  color: #991b1b;
+  font-size: 0.9rem;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* --- WIDER SCREENS --- */
 @media (min-width: 700px) {
   .admin-topbar {

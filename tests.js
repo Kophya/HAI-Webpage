@@ -152,6 +152,21 @@ function submitForm(doc, id) {
   doc.getElementById(id).dispatchEvent(new Event('submit', { cancelable: true }));
 }
 
+// Catch files the page offers for download: returns a list that fills with
+// { name, text } each time the page saves a file
+function catchDownloads(win) {
+  const files = [];
+  const blobs = new Map();
+  const originalCreate = win.URL.createObjectURL;
+  win.URL.createObjectURL = (blob) => { const url = originalCreate.call(win.URL, blob); blobs.set(url, blob); return url; };
+  win.HTMLAnchorElement.prototype.click = function () {
+    const blob = blobs.get(this.href);
+    // Decode by hand: blob.text() would silently drop the BOM we want to check
+    if (blob) blob.arrayBuffer().then(buf => files.push({ name: this.download, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf) }));
+  };
+  return files;
+}
+
 // Wait for the iframe to load a new page (e.g. after Sign out reloads it)
 function waitForReload(trigger) {
   return new Promise((resolve) => {
@@ -1891,6 +1906,124 @@ const testCases = [
       doc.querySelectorAll('#booking-panel button').forEach(btn => {
         if (isShown(btn)) assert(btn.getBoundingClientRect().height >= 32, `Button "${btn.textContent}" is too small to tap`);
       });
+    }
+  },
+  // ===========================================================================
+  // ADMIN EXPORT AND SETTINGS BACKUP (admin/export.js)
+  // ===========================================================================
+  {
+    id: "admin-export-csv",
+    name: "Admin export: CSV of the filtered rows opens cleanly in Excel and neutralises formulas",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html', { beforeLoad: () => {
+        const list = adminTestBookings();
+        Object.assign(list[0], { business: '=HYPERLINK("http://evil")', phone: '+1 479', notes: '@SUM(A1) "quoted"' });
+        seedBookings(list);
+      } });
+      const { win, doc } = getApp();
+      await waitFor(() => doc.querySelectorAll('#bookings-table-body tr').length > 0, 3000, "The bookings table did not fill in");
+      const files = catchDownloads(win);
+      setControl(doc, 'filter-status', 'deposit');
+      doc.getElementById('btn-export-csv').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "Export to Excel did not offer a file");
+      const { name, text } = files[0];
+      assert(/^hai-bookings-\d{4}-\d{2}-\d{2}\.csv$/.test(name), `Unexpected file name ${name}`);
+      assert(text.charCodeAt(0) === 0xFEFF, "CSV should start with a BOM so Excel reads it as UTF-8");
+      const lines = text.slice(1).split('\r\n').filter(Boolean);
+      assert(lines.length === 2, `Only the filtered row (booth 14) should be exported, got ${lines.length - 1} rows`);
+      assert(lines[0].startsWith('"Booth","Business","Contact","Phone","Email","Booth type","Status","Paid","Balance due"'), `Header row unexpected: ${lines[0]}`);
+      assert(lines[0].includes('"Notes","Transaction ids"'), "Notes and transaction ids should be exported");
+      const row = lines[1];
+      assert(row.startsWith('"14",'), `Row should start with the booth: ${row}`);
+      assert(row.includes(`"'=HYPERLINK(""http://evil"")"`), `Formula in the business name was not neutralised: ${row}`);
+      assert(row.includes(`"'+1 479"`) && row.includes(`"'@SUM(A1) ""quoted"""`), `+ and @ cells were not neutralised: ${row}`);
+      assert(row.includes('"Deposit paid","1000.00","500.00","1500.00","2026-11-01"'), `Status, plain amounts and YYYY-MM-DD date expected: ${row}`);
+      assert(row.includes('"demo-paypal:DEMO-MAI00001"'), "Transaction id should be exported");
+      assert(lines.every(line => line.split('","').length === lines[0].split('","').length), "Every row should have the same number of cells");
+
+      // Payments: one row per payment of the shown bookings
+      setControl(doc, 'filter-status', 'all');
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 2, 2000, "Export payments did not offer a file");
+      const payLines = files[1].text.slice(1).split('\r\n').filter(Boolean);
+      assert(payLines.length === 4, `3 payments (14, 39, 15) expected, got ${payLines.length - 1}`);
+      assert(payLines[0] === '"Booth","Business","Contact","Payment date","Method","Demo","Reference","Amount","Recorded by","Booking status"', `Payments header unexpected: ${payLines[0]}`);
+      assert(payLines.some(l => l.startsWith('"15",') && l.includes('"Card","yes","demo-card:DEMO-KOU00001","1000.00"') && l.endsWith('"Cancelled"')),
+        "The cancelled booking's payment should be exported with its status");
+    }
+  },
+  {
+    id: "admin-settings-backup",
+    name: "Admin backup: download settings JSON; owners restore after checks and a question; logged in history",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const files = catchDownloads(win);
+      doc.getElementById('btn-backup-download').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "No backup file was offered");
+      const backup = JSON.parse(files[0].text);
+      assert(backup.version === 1 && !isNaN(new Date(backup.exportedAt)) && backup.settings.booths.length === 59, "Backup should hold version, exportedAt and the settings");
+      assert(/^hai-settings-backup-\d{4}-\d{2}-\d{2}\.json$/.test(files[0].name), `Unexpected backup file name ${files[0].name}`);
+      assert(win.adminExport.validateBackup(backup).length === 0, "A fresh backup should pass the checks");
+
+      // Broken backups give plain problems and change nothing
+      const broken = JSON.parse(JSON.stringify(backup));
+      broken.settings.booths.push(Object.assign({}, broken.settings.booths[0]));
+      broken.settings.booths[1].type = 'Nope';
+      broken.settings.boothTypes.Food.fullPrice = '1500';
+      const problems = win.adminExport.validateBackup(broken).map(p => p.key);
+      ['backup_error_booth_twice', 'backup_error_booth_type', 'backup_error_type_price'].forEach(key => {
+        assert(problems.includes(key), `Problem ${key} should be found, got ${problems.join(', ')}`);
+      });
+      assert(win.adminExport.validateBackup({ hello: 1 })[0].key === 'backup_error_not_backup', "A random JSON file is not a backup");
+
+      const choose = async (text, expectMessage = true) => {
+        doc.getElementById('backup-message').hidden = true;
+        const input = doc.getElementById('backup-file');
+        const transfer = new win.DataTransfer();
+        transfer.items.add(new win.File([text], 'backup.json', { type: 'application/json' }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change'));
+        if (expectMessage) await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
+      };
+      assert(isShown(doc.getElementById('backup-restore')), "Owners should see the restore option");
+      win.confirm = () => { throw new Error('Must not ask before the file is checked'); };
+      await choose(JSON.stringify(broken));
+      assert(doc.querySelectorAll('#backup-problems li').length >= 3, "The problems should be listed");
+      assert(doc.getElementById('backup-problems').textContent.includes('listed twice'), "Problems should be in plain words");
+      await choose('not json');
+      assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_error_not_json, "A non-JSON file should be refused");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Settings must not change after a refused file");
+
+      // A good backup with a new price: asked first, then saved and logged
+      const changed = JSON.parse(JSON.stringify(backup));
+      changed.settings.boothTypes.Food.fullPrice = 1600;
+      let asked = '';
+      win.confirm = (question) => { asked = question; return false; };
+      await choose(JSON.stringify(changed), false);
+      await waitFor(() => asked !== '', 2000, "Restoring a good backup should ask first");
+      assert(asked.includes(backup.exportedAt.slice(0, 4)), "The question should name the backup's date");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Answering No must not change the settings");
+      win.confirm = () => true;
+      await choose(JSON.stringify(changed));
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1600, "The backup should replace the settings");
+      assert((await win.store.listHistory()).some(e => e.action === 'settings_restored' && e.user === 'owner@example.com'), "Restoring should be logged in the history");
+    }
+  },
+  {
+    id: "admin-backup-staff",
+    name: "Admin backup: staff can download but not restore settings",
+    fn: async () => {
+      await openAdmin('staff', 'admin.html#event');
+      const { win, doc } = getApp();
+      assert(isShown(doc.getElementById('btn-backup-download')), "Staff can download a backup");
+      assert(!isShown(doc.getElementById('backup-restore')), "Staff must not see the restore option");
+      win.confirm = () => true;
+      const backup = win.adminExport.buildBackup(await win.store.getSettings());
+      backup.settings.boothTypes.Food.fullPrice = 9999;
+      await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Staff must not be able to restore settings");
+      assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.auth_error_owner_only, "Staff should be told only owners can restore");
     }
   }
 ];
