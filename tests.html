@@ -712,7 +712,7 @@
       },
       {
         id: "mock-booking",
-        name: "End-to-End Test booking process",
+        name: "End-to-end booking with the demo PayPal payment",
         fn: async () => {
           const { win, doc } = getApp();
           
@@ -729,10 +729,11 @@
           win.elements.inputPhone.value = "555-555-5555";
           win.elements.inputBusiness.value = "Bob's Crafts LLC";
           
-          // Trigger skip payment bypass click
-          const bypassBtn = doc.getElementById('btn-test-bypass');
-          assert(bypassBtn !== null, "Could not find Skip Payment button in DOM");
-          bypassBtn.dispatchEvent(new MouseEvent('click'));
+          // Pay with the pretend PayPal button
+          const demoPayPal = doc.getElementById('btn-demo-pay-paypal');
+          assert(demoPayPal !== null, "Could not find the 'PayPal (demo)' button");
+          assert(demoPayPal.textContent.trim() === "PayPal (demo)", `Demo PayPal button text wrong: "${demoPayPal.textContent}"`);
+          demoPayPal.dispatchEvent(new MouseEvent('click'));
 
           // Verify Receipt modal is active
           const receiptModal = doc.getElementById('modal-receipt');
@@ -742,6 +743,8 @@
           assert(doc.getElementById('rec-business').textContent === "Bob's Crafts LLC", "Receipt did not map business name correctly");
           assert(doc.getElementById('rec-booth-id').textContent === "#5", "Receipt did not map booth number correctly");
           assert(doc.getElementById('rec-total-paid').textContent === "$350", "Receipt did not map payment amount correctly");
+          assert(doc.getElementById('rec-payment-method').textContent === "PayPal (demo)", "Receipt should say the payment method was 'PayPal (demo)'");
+          assert(/^DEMO-[A-Z0-9]{8}$/.test(doc.getElementById('rec-transaction-id').textContent), "Receipt should show a clearly fake DEMO-XXXXXXXX transaction id");
           
           // Verify the demo store saved it in browser storage
           const bookings = JSON.parse(win.localStorage.getItem('hai_demo_bookings'));
@@ -749,6 +752,7 @@
           assert(bookings["5"] !== undefined, "Booth #5 reservation was not saved in the demo store");
           assert(bookings["5"].name === "Tester Bob", "Demo store booking data is corrupted");
           assert(bookings["5"].createdAt, "Saved booking should have a createdAt date");
+          assert(/^demo-paypal:DEMO-/.test(bookings["5"].transactionId), `Saved transaction id should start with demo-paypal:, got ${bookings["5"].transactionId}`);
 
           // The booth is now shown as taken and the database was never called
           const bookedRect = doc.querySelector('rect.svg-booth[data-booth-id="5"]');
@@ -1010,81 +1014,127 @@
         }
       },
       {
-        id: "stripe-payment-integration",
-        name: "Stripe Payment integration and admin logbook rendering",
+        id: "demo-card-payment",
+        name: "Demo card payment, Hmong receipt and admin logbook rendering",
         fn: async () => {
           const { win, doc } = getApp();
-          
-          // Select Booth 4 (General)
-          const rect = doc.querySelector('rect.svg-booth[x="566"]');
-          assert(rect !== null, "Could not locate Booth 4 SVG rectangle");
+
+          // Select a Food booth (deposit option) and choose the deposit
+          const rect = doc.querySelector('rect.svg-booth[data-booth-id="14"]');
+          assert(rect !== null, "Could not locate Booth 14 SVG rectangle");
           rect.dispatchEvent(new MouseEvent('click'));
-          
-          // Populate form fields
-          win.elements.inputName.value = "Stripe Tester";
-          win.elements.inputEmail.value = "stripe@test.com";
+          assert(win.selectedPaymentMode === 'deposit', "Food booth should start on the deposit option");
+
+          win.elements.inputName.value = "Card Tester";
+          win.elements.inputEmail.value = "card@example.com";
           win.elements.inputPhone.value = "123-456-7890";
-          win.elements.inputBusiness.value = "Stripe Shop";
-          
-          // Toggle payment method to Stripe
-          win.selectedPaymentMethod = 'stripe';
-          
-          // Verify validation fails with invalid card
-          const valResult = win.validateStripeCard('123', '12/', '12');
-          assert(valResult.valid === false, "Stripe validation should fail for incorrect input values");
-          assert(valResult.errors.length === 3, "Stripe validation should report 3 errors");
-          
-          // Populate Stripe fields
-          const cardInput = doc.getElementById('input-stripe-card');
-          const expiryInput = doc.getElementById('input-stripe-expiry');
-          const cvcInput = doc.getElementById('input-stripe-cvc');
-          
-          cardInput.value = "4111 2222 3333 4444";
-          expiryInput.value = "12/28";
-          cvcInput.value = "123";
-          
-          // Verify valid validation
-          const valResult2 = win.validateStripeCard(cardInput.value, expiryInput.value, cvcInput.value);
-          assert(valResult2.valid === true, "Stripe card validation failed on valid card credentials");
-          
-          // Trigger Stripe payment
-          const btnStripePay = doc.getElementById('btn-stripe-pay');
-          assert(btnStripePay !== null, "Stripe payment button not found");
-          btnStripePay.dispatchEvent(new MouseEvent('click'));
-          
-          // Wait 1.6s for mock stripe network delay processing
-          await new Promise(r => setTimeout(r, 1600));
-          
-          // Verify Receipt modal is active
+          win.elements.inputBusiness.value = "Card Shop";
+
+          const demoCard = doc.getElementById('btn-demo-pay-card');
+          assert(demoCard !== null, "Could not find the 'Card (demo)' button");
+          demoCard.dispatchEvent(new MouseEvent('click'));
+          assert(demoCard.disabled, "Demo button should be disabled while the pretend payment is processing");
+
           const receiptModal = doc.getElementById('modal-receipt');
-          assert(receiptModal.classList.contains('active'), "Receipt modal failed to open after Stripe payment completed");
-          
-          // Verify receipt contents
-          assert(doc.getElementById('rec-business').textContent === "Stripe Shop", "Receipt did not map business name correctly");
-          assert(doc.getElementById('rec-booth-id').textContent === "#4", "Receipt did not map booth number correctly");
-          assert(doc.getElementById('rec-payment-method').textContent === "Stripe", "Receipt did not display Stripe as Payment Method");
-          
-          // Verify transaction ID does not have prefix in display
-          const recTxId = doc.getElementById('rec-transaction-id').textContent;
-          assert(!recTxId.includes("stripe:"), "Receipt transaction ID should strip stripe: prefix");
-          
-          // Open admin logbook and verify rendering of stripe payment column
+          await waitFor(() => receiptModal.classList.contains('active'), 3000, "Receipt modal failed to open after the demo card payment");
+          assert(doc.getElementById('rec-business').textContent === "Card Shop", "Receipt did not map business name correctly");
+          assert(doc.getElementById('rec-booth-id').textContent === "#14", "Receipt did not map booth number correctly");
+          assert(doc.getElementById('rec-total-paid').textContent === "$1000", "Receipt should show the $1000 deposit");
+          assert(doc.getElementById('rec-payment-method').textContent === "Card (demo)", "Receipt did not display 'Card (demo)' as payment method");
+          assert(!doc.getElementById('rec-transaction-id').textContent.includes("demo-card:"), "Receipt transaction id should not show the demo-card: prefix");
+
+          // The receipt follows the language toggle
+          win.setLanguage('hm');
+          assert(doc.getElementById('rec-payment-method').textContent === "Npav (demo)", "Receipt payment method did not switch to Hmong");
+          assert(doc.getElementById('rec-booth-category').textContent === "Muag Zaub Mov", "Receipt booth type did not switch to Hmong");
+          assert(doc.getElementById('rec-pay-mode').textContent === "Them Ceev Lawm", "Receipt payment mode did not switch to Hmong");
+          win.setLanguage('en');
+
+          // Open admin logbook (shown in demo mode) and check the row
           const btnAdmin = doc.getElementById('btn-admin-dashboard');
-          if (btnAdmin) {
+          if (btnAdmin && btnAdmin.style.display !== 'none') {
             btnAdmin.dispatchEvent(new MouseEvent('click'));
             await new Promise(r => setTimeout(r, 100));
-            const rows = doc.querySelectorAll('#admin-table-body tr');
-            assert(rows.length > 0, "No rows rendered in admin dashboard logbook");
-            
-            // The row should contain "Stripe" in payment method cell
-            let foundStripe = false;
-            rows.forEach(row => {
-              if (row.textContent.includes("Stripe") && row.textContent.includes("Stripe Shop")) {
-                foundStripe = true;
-              }
-            });
-            assert(foundStripe, "Admin dashboard table did not render Stripe payment method column");
+            const rows = Array.from(doc.querySelectorAll('#admin-table-body tr'));
+            const row = rows.find(r => r.textContent.includes("Card Shop"));
+            assert(row, "Admin logbook did not list the new booking");
+            assert(row.textContent.includes("Card (demo)"), "Admin logbook did not show 'Card (demo)' as payment method");
           }
+        }
+      },
+      {
+        id: "no-card-fields",
+        name: "Security: no card number/expiry/CVC fields and no 'Skip Payment' buttons",
+        fn: async () => {
+          const { win, doc } = getApp();
+
+          // Show both payment areas: select a booth and open a balance payment
+          doc.querySelector('rect.svg-booth[data-booth-id="14"]').dispatchEvent(new MouseEvent('click'));
+          win.displayLookupResults({
+            boothId: "15", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+            name: "T", business: "T", email: "t@example.com", phone: "1",
+            pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "paypal:OLD"
+          });
+
+          const html = doc.documentElement.outerHTML.toLowerCase();
+          const inputs = Array.from(doc.querySelectorAll('input'));
+          inputs.forEach(input => {
+            const text = `${input.id} ${input.name} ${input.placeholder} ${input.getAttribute('autocomplete') || ''}`.toLowerCase();
+            assert(!/card|cvc|cvv|expir|cc-/.test(text), `Found an input that looks like a card field: #${input.id} (${input.placeholder})`);
+          });
+          assert(!html.includes('skip payment'), "A 'Skip Payment' test button is still on the page");
+          assert(!doc.getElementById('btn-test-bypass') && !doc.getElementById('btn-bypass-balance'), "Skip Payment buttons must be removed");
+          assert(typeof win.validateStripeCard === 'undefined', "The old card validation function should be removed");
+          assert(!doc.querySelector('script[src*="paypal.com"]'), "In demo mode the PayPal script must not be loaded");
+          assert(win.payments.provider === 'demo', "Demo mode should use the demo payment provider");
+          assert(doc.getElementById('btn-demo-pay-paypal') && doc.getElementById('btn-demo-pay-card'), "Checkout should offer 'PayPal (demo)' and 'Card (demo)'");
+          assert(doc.getElementById('btn-demo-pay-card-balance'), "Balance payment should offer 'Card (demo)'");
+        }
+      },
+      {
+        id: "payment-method-labels",
+        name: "Payment method names for new demo ids and older PayPal/Stripe ids",
+        fn: async () => {
+          const { win } = getApp();
+          const label = (id) => win.getPaymentMethodFromTxId(id, 'en');
+          assert(label('demo-paypal:DEMO-ABCD2345') === 'PayPal (demo)', "demo-paypal id should read 'PayPal (demo)'");
+          assert(label('demo-card:DEMO-ABCD2345') === 'Card (demo)', "demo-card id should read 'Card (demo)'");
+          assert(label('paypal:8XY12345') === 'PayPal', "Older paypal: ids should read 'PayPal'");
+          assert(label('stripe:ch_123') === 'Stripe', "Older stripe: ids should read 'Stripe'");
+          assert(label('MOCK-PAY-123') === 'PayPal', "Older ids with no prefix should read 'PayPal'");
+          assert(label('paypal:A / stripe:ch_B') === 'PayPal + Stripe', "Deposit + balance with two methods should list both");
+          assert(label('demo-card:DEMO-A / demo-paypal:DEMO-B') === 'Card (demo) + PayPal (demo)', "Two demo methods should list both");
+          assert(win.getPaymentMethodFromTxId('demo-card:DEMO-A', 'hm') === 'Npav (demo)', "Hmong card label should be 'Npav (demo)'");
+          assert(win.payments.displayTxId('demo-paypal:DEMO-A / stripe:ch_B') === 'DEMO-A / ch_B', "displayTxId should strip method prefixes");
+          assert(/^demo-card:DEMO-[A-Z0-9]{8}$/.test(win.payments.makeDemoTxId('card')), "Demo ids should look like demo-card:DEMO-XXXXXXXX");
+        }
+      },
+      {
+        id: "balance-payment-demo",
+        name: "Look up a deposit booking and pay the balance with a demo payment",
+        fn: async () => {
+          const { win, doc } = getApp();
+          await win.store.addBooking({
+            boothId: "16", boothCategory: "Food Vendor", boothDimensions: "20' x 30'",
+            name: "Neng Her", email: "neng@example.com", phone: "479-555-0199", business: "Her Kitchen",
+            pricePaid: "$1000", payMode: "Deposit Payment Only", transactionId: "demo-paypal:DEMO-BALTEST1"
+          });
+
+          doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+          doc.getElementById('input-lookup-email').value = "NENG@example.com";
+          doc.getElementById('input-lookup-txid').value = "baltest1";
+          doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+
+          await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
+          assert(doc.getElementById('lookup-balance-amount').textContent === "$500", "Balance due should be $500");
+
+          doc.getElementById('btn-demo-pay-paypal-balance').dispatchEvent(new MouseEvent('click'));
+          await waitFor(() => doc.getElementById('lookup-success').style.display === 'block', 3000, "Balance payment did not finish");
+
+          const saved = (await win.store.listBookings()).find(b => b.boothId === "16");
+          assert(saved.payMode === "Full Registration Fee", "Booking should now be fully paid");
+          assert(saved.pricePaid === "$1500", `Price paid should be $1500, got ${saved.pricePaid}`);
+          assert(/^demo-paypal:DEMO-BALTEST1 \/ demo-paypal:DEMO-/.test(saved.transactionId), `Balance id should be added after ' / ', got ${saved.transactionId}`);
         }
       }
     ];

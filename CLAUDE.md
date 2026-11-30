@@ -19,6 +19,7 @@ Booth reservation site for the Hmong Association, Inc. (Arkansas). Vendors pick 
 - `site-config.js`: deployment settings (`demo`/`live` mode, Supabase address and publishable key, PayPal client ID)
 - `event-settings.default.js`: event settings template (event name, dates, venue, contact, booth types and prices, booth map, pre-reserved booths)
 - `store.js`: data layer. All bookings and settings go through `store` (demo: browser storage with `hai_demo_` keys and sample bookings; live: Supabase)
+- `payments.js`: payment layer. Demo mode shows pretend "PayPal (demo)" / "Card (demo)" buttons; live mode loads the PayPal SDK only when needed. No card fields ever
 - `hmong.html` + `lang-redirect.js`: old Hmong address, now redirects to `index.html?lang=hm` (the language comes from `?lang=hm`, the toggle, or the remembered choice)
 - `tests.html`: in-browser test suite; `run_tests.py` runs it headless (Chrome/Chromium/Edge on Windows, Mac or Linux)
 - `docs/`: volunteer and security documentation

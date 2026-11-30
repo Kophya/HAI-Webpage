@@ -29,21 +29,12 @@ let currentZoom = 1.0;          // Floor plan zoom level (1.0 = 100%)
 
 let currentLang = 'en';         // Active language: 'en' or 'hm'
 let activeLookupTab = 'txid';   // Active lookup modal tab: 'txid' or 'details'
-let selectedPaymentMethod = 'paypal'; // Active checkout payment method: 'paypal' or 'stripe'
-let selectedBalancePaymentMethod = 'paypal'; // Active lookup balance payment method: 'paypal' or 'stripe'
-
-function getPaymentMethodFromTxId(txId) {
-  if (!txId) return "PayPal";
-  const lowerTxId = txId.toLowerCase();
-  const hasPaypal = lowerTxId.includes("paypal:");
-  const hasStripe = lowerTxId.includes("stripe:");
-  if (hasPaypal && hasStripe) {
-    return "PayPal + Stripe";
-  } else if (hasStripe) {
-    return "Stripe";
-  } else {
-    return "PayPal"; // Default for legacy or prefixed paypal
-  }
+// Payment method name(s) for a transaction id, e.g. "Card (demo)" or
+// "PayPal + Stripe" for an older record paid in two steps. lang defaults to
+// the active language; exports pass 'en'.
+function getPaymentMethodFromTxId(txId, lang) {
+  const table = TRANSLATIONS[lang || currentLang] || TRANSLATIONS.en;
+  return payments.methodKeys(txId).map(key => table[key] || TRANSLATIONS.en[key] || key).join(' + ');
 }
 
 const TRANSLATIONS = {
@@ -84,12 +75,17 @@ const TRANSLATIONS = {
     label_business: "Business / Vendor Name *",
     placeholder_business: "ABC Merchandise Co.",
     label_payment_method: "Payment Method",
-    label_stripe_card_number: "Card Number *",
-    label_stripe_card_expiry: "Expiry (MM/YY) *",
-    label_stripe_card_cvc: "CVC *",
-    btn_pay_stripe: "Pay with Card",
-    btn_pay_balance_stripe: "Pay Balance with Card",
-    btn_bypass_test: "⚡ Skip Payment (Test Booking)",
+
+    // Payments (payments.js)
+    pay_demo_note: "Demo payment: no real money is charged.",
+    pay_demo_paypal: "PayPal (demo)",
+    pay_demo_card: "Card (demo)",
+    pay_processing: "Processing...",
+    payment_sdk_failed: "PayPal could not be loaded. Please check your internet connection and try again.",
+    method_paypal: "PayPal",
+    method_stripe: "Stripe",
+    method_paypal_demo: "PayPal (demo)",
+    method_card_demo: "Card (demo)",
     link_lookup_prefix: "Already reserved?",
     link_lookup_action: "Look Up / Pay Balance",
     
@@ -154,7 +150,7 @@ const TRANSLATIONS = {
     lookup_tab_details: "Search by Contact Info",
     lookup_label_email: "Registered Email Address *",
     lookup_label_txid: "Original Transaction ID *",
-    lookup_placeholder_txid: "MOCK-PAY-XXXXXX or PAYID-XXXXXX",
+    lookup_placeholder_txid: "DEMO-XXXXXXXX or PAYID-XXXXXX",
     btn_lookup_search: "Search Reservation",
     lookup_searching: "Searching database...",
     lookup_error: "❌ No reservation matching those details was found. Please check your spelling and try again.",
@@ -170,7 +166,6 @@ const TRANSLATIONS = {
     lookup_balance_due_label: "Balance Due:",
     lookup_balance_note: "You previously paid the deposit. The remaining registration balance must be paid to secure your reserved booth.",
     lookup_label_payment_method: "Select Payment Method",
-    btn_bypass_balance: "⚡ Skip Payment (Test Balance Payment)",
     lookup_success_title: "Payment Successful!",
     lookup_success_msg: "Your remaining balance has been paid in full and your reservation has been updated to **Fully Paid**. Thank you!",
     btn_lookup_close: "Close",
@@ -194,12 +189,8 @@ const TRANSLATIONS = {
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Please correct the following fields before proceeding:",
-    alert_paypal_error: "PayPal failed to process. Ensure you are using Sandbox details, or use Skip Payment (Test Mode) to test.",
-    alert_paypal_error_balance: "PayPal failed to process. Try again or use Skip Payment (Test Mode).",
+    alert_paypal_error: "PayPal could not complete the payment. Please try again.",
     error_email_format: "Email Address (must be a valid email format, e.g. name@example.com)",
-    error_card_invalid: "Card Number (must be 16 digits)",
-    error_expiry_invalid: "Expiry (must be MM/YY, e.g. 12/28)",
-    error_cvc_invalid: "CVC (must be 3 or 4 digits)",
     lookup_db_error: "❌ The reservation database could not be reached. Please try again in a few minutes.",
     lookup_processing_balance: "Processing balance payment...",
     alert_booth_taken: "Sorry, this booth was just reserved by someone else. Please choose another booth.",
@@ -242,12 +233,17 @@ const TRANSLATIONS = {
     label_business: "Lub Npe Lag Luam / Tus Muag Khoom *",
     placeholder_business: "Lag luam / Lub koom haum",
     label_payment_method: "Thev Naus Them Nyiaj",
-    label_stripe_card_number: "Tus Naj Npawb Npav *",
-    label_stripe_card_expiry: "Hnub Tag Sij Hawm (MM/YY) *",
-    label_stripe_card_cvc: "Tus Code CVC *",
-    btn_pay_stripe: "Them Nyiaj Raws Npav",
-    btn_pay_balance_stripe: "Them Tshuav Nyiaj Raws Npav",
-    btn_bypass_test: "⚡ Skip Payment (Kuaj Ceev Chaw)",
+
+    // Payments (payments.js)
+    pay_demo_note: "Demo payment: no real money is charged.", // TODO(hmong): needs translation
+    pay_demo_paypal: "PayPal (demo)",
+    pay_demo_card: "Npav (demo)",
+    pay_processing: "Tab tom ua...",
+    payment_sdk_failed: "PayPal could not be loaded. Please check your internet connection and try again.", // TODO(hmong): needs translation
+    method_paypal: "PayPal",
+    method_stripe: "Stripe",
+    method_paypal_demo: "PayPal (demo)",
+    method_card_demo: "Npav (demo)",
     link_lookup_prefix: "Puas tau ceev lawm?",
     link_lookup_action: "Nrhiav Chaw / Them Nqe Tshuav",
     
@@ -312,7 +308,7 @@ const TRANSLATIONS = {
     lookup_tab_details: "Nrhiav raws li Kev Hais Npe",
     lookup_label_email: "Email Sau Npe *",
     lookup_label_txid: "Tus ID Them Nyiaj Ua Ntej *",
-    lookup_placeholder_txid: "MOCK-PAY-XXXXXX lossis PAYID-XXXXXX",
+    lookup_placeholder_txid: "DEMO-XXXXXXXX lossis PAYID-XXXXXX",
     btn_lookup_search: "Nrhiav Qhov Ceev Chaw",
     lookup_searching: "Tab tom nrhiav hauv database...",
     lookup_error: "❌ Tsis pom muaj chaw ceev raws li cov ntsiab lus saum toj no. Thov xyuas kom zoo thiab sim dua.",
@@ -328,7 +324,6 @@ const TRANSLATIONS = {
     lookup_balance_due_label: "Nqe Tshuav:",
     lookup_balance_note: "Koj tau them qhov ceev (deposit) ua ntej lawm. Koj yuav tsum them tus nqi tshuav kom tiav thiaj ceev tau koj lub booth.",
     lookup_label_payment_method: "Xaiv Cov Kev Them Nyiaj",
-    btn_bypass_balance: "⚡ Hla Kev Them Nyiaj (Kuaj Them Nqe Tshuav)",
     lookup_success_title: "Them Nyiaj Tau Lawm!",
     lookup_success_msg: "Koj cov nyiaj tshuav tau them tiav lawm thiab koj qhov chaw ceev tau hloov mus rau **Them Tag Nrho Lawm**. Ua tsaug ntau!",
     btn_lookup_close: "Kaw",
@@ -352,12 +347,8 @@ const TRANSLATIONS = {
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Thov kho cov chaw hauv qab no ua ntej yuav mus ntxiv:",
-    alert_paypal_error: "PayPal failed to process. Ensure you are using Sandbox details, or use Skip Payment (Test Mode) to test.",
-    alert_paypal_error_balance: "PayPal failed to process. Try again or use Skip Payment (Test Mode).",
+    alert_paypal_error: "PayPal could not complete the payment. Please try again.", // TODO(hmong): needs translation
     error_email_format: "Email Address (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
-    error_card_invalid: "Tus Naj Npawb Npav (yuav tsum muaj 16 tus lej)",
-    error_expiry_invalid: "Hnub Tag (MM/YY, piv txwv 12/28)",
-    error_cvc_invalid: "Tus CVC (yuav tsum muaj 3 lossis 4 tus lej)",
     lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab.",
     lookup_processing_balance: "Tab tom them nqe tshuav...",
     alert_booth_taken: "Thov txim, lub booth no nyuam qhuav muaj lwm tus ceev lawm. Thov xaiv lwm lub booth.",
@@ -411,6 +402,11 @@ function setLanguage(lang) {
     if (translation) {
       el.placeholder = translation;
     }
+  });
+
+  // Payment method names shown on the receipt
+  document.querySelectorAll('[data-txid-method]').forEach(el => {
+    el.textContent = getPaymentMethodFromTxId(el.getAttribute('data-txid-method'), lang);
   });
 
   // Booth type names shown in receipts and lookups (marked with data-type-key)
@@ -712,7 +708,6 @@ const elements = {
   priceFull: document.getElementById('price-full'),
   btnPayDeposit: document.getElementById('btn-pay-deposit'),
   btnPayFull: document.getElementById('btn-pay-full'),
-  btnTestBypass: document.getElementById('btn-test-bypass'),
   btnResetCache: document.getElementById('btn-reset-cache'),
   formBooking: document.getElementById('form-booking'),
   
@@ -1185,25 +1180,6 @@ function updateCheckoutPanel() {
   elements.checkoutEmpty.style.display = "none";
   elements.checkoutActive.style.display = "flex";
 
-  // Reset payment method to paypal on booth change
-  selectedPaymentMethod = 'paypal';
-  const btnPayPaypal = document.getElementById('btn-pay-paypal');
-  const btnPayStripe = document.getElementById('btn-pay-stripe');
-  const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-  const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-  if (btnPayPaypal) btnPayPaypal.classList.add('active');
-  if (btnPayStripe) btnPayStripe.classList.remove('active');
-  if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-  if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-
-  // Clear Stripe form inputs
-  const inputStripeCard = document.getElementById('input-stripe-card');
-  const inputStripeExpiry = document.getElementById('input-stripe-expiry');
-  const inputStripeCvc = document.getElementById('input-stripe-cvc');
-  if (inputStripeCard) inputStripeCard.value = '';
-  if (inputStripeExpiry) inputStripeExpiry.value = '';
-  if (inputStripeCvc) inputStripeCvc.value = '';
-
   const catMeta = getBoothType(selectedBooth.type);
   const dispId = boothLabel(selectedBooth.id);
   elements.dispBoothId.textContent = `#${dispId}`;
@@ -1239,8 +1215,8 @@ function updateCheckoutPanel() {
   const currentPrice = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
   const description = `Registration for Booth #${dispId} (${catMeta.name.en})`;
 
-  // Render PayPal SDK Checkout buttons
-  renderPayPalButtons(currentPrice, description);
+  // Draw the payment buttons (demo buttons, or PayPal in live mode)
+  renderCheckoutPayment(currentPrice, description);
 }
 
 function updatePaymentOptionsUI() {
@@ -1281,138 +1257,6 @@ function setupEventListeners() {
       updateCheckoutPanel();
     }
   });
-
-  // Test Mode bypass registration
-  elements.btnTestBypass.addEventListener('click', () => {
-    const validation = validateForm();
-    if (validation.valid) {
-      const mockTxId = `MOCK-PAY-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
-      completeBooking(selectedPaymentMethod + ':' + mockTxId);
-    } else {
-      alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
-    }
-  });
-
-  // Stripe & PayPal selectors and handlers
-  const btnPayPaypal = document.getElementById('btn-pay-paypal');
-  const btnPayStripe = document.getElementById('btn-pay-stripe');
-  const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-  const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-
-  if (btnPayPaypal && btnPayStripe) {
-    btnPayPaypal.addEventListener('click', () => {
-      selectedPaymentMethod = 'paypal';
-      btnPayPaypal.classList.add('active');
-      btnPayStripe.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-    });
-
-    btnPayStripe.addEventListener('click', () => {
-      selectedPaymentMethod = 'stripe';
-      btnPayStripe.classList.add('active');
-      btnPayPaypal.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'none';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'block';
-    });
-  }
-
-  const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-  const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-  const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-  const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-
-  if (btnBalancePaypal && btnBalanceStripe) {
-    btnBalancePaypal.addEventListener('click', () => {
-      selectedBalancePaymentMethod = 'paypal';
-      btnBalancePaypal.classList.add('active');
-      btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-    });
-
-    btnBalanceStripe.addEventListener('click', () => {
-      selectedBalancePaymentMethod = 'stripe';
-      btnBalanceStripe.classList.add('active');
-      btnBalancePaypal.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'none';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'block';
-    });
-  }
-
-  // Stripe inputs auto-formatters
-  const formatCardInput = (e) => {
-    let value = e.target.value.replace(/\D/g, '');
-    let formatted = '';
-    for (let i = 0; i < value.length; i++) {
-      if (i > 0 && i % 4 === 0) formatted += ' ';
-      formatted += value[i];
-    }
-    e.target.value = formatted.substring(0, 19);
-  };
-  const inputStripeCard = document.getElementById('input-stripe-card');
-  if (inputStripeCard) inputStripeCard.addEventListener('input', formatCardInput);
-  const inputBalanceCard = document.getElementById('input-balance-card');
-  if (inputBalanceCard) inputBalanceCard.addEventListener('input', formatCardInput);
-
-  const formatExpiryInput = (e) => {
-    let value = e.target.value.replace(/\D/g, '');
-    let formatted = '';
-    if (value.length > 2) {
-      formatted = value.substring(0, 2) + '/' + value.substring(2, 4);
-    } else {
-      formatted = value;
-    }
-    e.target.value = formatted.substring(0, 5);
-  };
-  const inputStripeExpiry = document.getElementById('input-stripe-expiry');
-  if (inputStripeExpiry) inputStripeExpiry.addEventListener('input', formatExpiryInput);
-  const inputBalanceExpiry = document.getElementById('input-balance-expiry');
-  if (inputBalanceExpiry) inputBalanceExpiry.addEventListener('input', formatExpiryInput);
-
-  const formatCvcInput = (e) => {
-    e.target.value = e.target.value.replace(/\D/g, '').substring(0, 4);
-  };
-  const inputStripeCvc = document.getElementById('input-stripe-cvc');
-  if (inputStripeCvc) inputStripeCvc.addEventListener('input', formatCvcInput);
-  const inputBalanceCvc = document.getElementById('input-balance-cvc');
-  if (inputBalanceCvc) inputBalanceCvc.addEventListener('input', formatCvcInput);
-
-  // Stripe Checkout Pay button handler
-  const btnStripePay = document.getElementById('btn-stripe-pay');
-  if (btnStripePay) {
-    btnStripePay.addEventListener('click', () => {
-      const contactValidation = validateForm();
-      if (!contactValidation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + contactValidation.errors.join("\n- "));
-        return;
-      }
-      
-      const cardVal = document.getElementById('input-stripe-card').value;
-      const expiryVal = document.getElementById('input-stripe-expiry').value;
-      const cvcVal = document.getElementById('input-stripe-cvc').value;
-      
-      const cardValidation = validateStripeCard(cardVal, expiryVal, cvcVal);
-      if (!cardValidation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + cardValidation.errors.join("\n- "));
-        return;
-      }
-      
-      btnStripePay.disabled = true;
-      const textEl = document.getElementById('stripe-pay-btn-text');
-      if (textEl) textEl.innerHTML = '<span class="spinner"></span> Processing...';
-      
-      setTimeout(() => {
-        btnStripePay.disabled = false;
-        if (textEl) textEl.textContent = t('btn_pay_stripe');
-        
-        const randomHex = Math.random().toString(36).substring(2, 11).toUpperCase();
-        const stripeTxId = `stripe:ch_${randomHex}`;
-        
-        completeBooking(stripeTxId);
-      }, 1500);
-    });
-  }
 
   // Receipt printing
   elements.btnPrintReceipt.addEventListener('click', () => {
@@ -1687,89 +1531,34 @@ function validateForm() {
   return { valid: true };
 }
 
-// Stripe card details validation
-function validateStripeCard(cardNumber, expiry, cvc) {
-  const cleanCard = cardNumber.replace(/\s+/g, '');
-  const cleanExpiry = expiry.trim();
-  const cleanCvc = cvc.trim();
-
-  const errors = [];
-  if (!/^\d{16}$/.test(cleanCard)) {
-    errors.push(t('error_card_invalid'));
-  }
-  
-  if (!/^\d{2}\/\d{2}$/.test(cleanExpiry)) {
-    errors.push(t('error_expiry_invalid'));
-  } else {
-    const mm = parseInt(cleanExpiry.substring(0, 2), 10);
-    if (mm < 1 || mm > 12) {
-      errors.push(t('error_expiry_invalid'));
-    }
-  }
-
-  if (!/^\d{3,4}$/.test(cleanCvc)) {
-    errors.push(t('error_cvc_invalid'));
-  }
-
-  return {
-    valid: errors.length === 0,
-    errors: errors
-  };
-}
-
-// Render dynamic PayPal button
-function renderPayPalButtons(price, description) {
-  const container = document.getElementById("paypal-button-container");
-  container.innerHTML = ""; // Clear existing script output
-
-  // Check if SDK has loaded
-  if (typeof paypal === 'undefined') {
-    container.innerHTML = "<p style='color: var(--color-warning); font-size: 0.85rem;'>PayPal SDK failed to load. Please check your internet connection or use Test Mode.</p>";
-    return;
-  }
-
-  paypal.Buttons({
-    style: {
-      layout: 'vertical',
-      color:  'gold',
-      shape:  'rect',
-      label:  'paypal'
-    },
-    // Form verification before payment popup opens
-    onClick: function(data, actions) {
+// --- PAYMENT BUTTONS ---
+// Ask payments.js to draw the checkout payment buttons. The form is checked
+// before any payment starts; a successful payment saves the booking.
+function renderCheckoutPayment(price, description) {
+  payments.renderPaymentOptions(document.getElementById('payment-container'), {
+    amount: price,
+    description: description,
+    translate: t,
+    validate: () => {
       const validation = validateForm();
       if (!validation.valid) {
         alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
-        return actions.reject();
-      } else {
-        return actions.resolve();
       }
+      return validation.valid;
     },
-    createOrder: function(data, actions) {
-      return actions.order.create({
-        purchase_units: [{
-          amount: {
-            value: price.toString(),
-            currency_code: 'USD'
-          },
-          description: description
-        }]
-      });
-    },
-    onApprove: function(data, actions) {
-      return actions.order.capture().then(function(details) {
-        // Successful payment captures
-        completeBooking('paypal:' + details.id);
-      });
-    },
-    onCancel: function(data) {
-      console.log("User cancelled PayPal checkout flow.");
-    },
-    onError: function(err) {
-      console.error("PayPal integration error: ", err);
-      alert(t('alert_paypal_error'));
-    }
-  }).render('#paypal-button-container');
+    onPaid: (transactionId) => completeBooking(transactionId)
+  });
+}
+
+// Draw the payment buttons for paying a remaining balance (lookup window)
+function renderBalancePayment(booking, balanceDue) {
+  payments.renderPaymentOptions(document.getElementById('balance-payment-container'), {
+    amount: balanceDue,
+    description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`,
+    translate: t,
+    idSuffix: '-balance',
+    onPaid: (transactionId) => completeBalancePayment(booking, balanceDue, transactionId)
+  });
 }
 
 // --- PAYMENT MODE LABELS ---
@@ -1796,7 +1585,7 @@ function setTranslatedText(el, key) {
 // --- BOOKING COMPLETION & RECEIPT GENERATOR ---
 // Saves the booking through the store, then shows the receipt.
 async function completeBooking(transactionId) {
-  const catMeta= getBoothType(selectedBooth.type);
+  const catMeta = getBoothType(selectedBooth.type);
   const pricePaid = selectedPaymentMode === 'deposit' ? catMeta.depositPrice : catMeta.fullPrice;
   const payModeLabel = selectedPaymentMode === 'deposit' ? "Deposit Payment Only" : "Full Registration Fee";
 
@@ -1842,8 +1631,9 @@ async function completeBooking(transactionId) {
   elements.recBoothCategory.textContent = boothTypeName(selectedBooth.type);
   elements.recBoothDimensions.textContent = booking.boothDimensions;
   setTranslatedText(elements.recPayMode, payModeKey(booking.payMode));
+  elements.recPaymentMethod.setAttribute('data-txid-method', booking.transactionId);
   elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
-  elements.recTransactionId.textContent = booking.transactionId.replace(/^(paypal:|stripe:)/, '');
+  elements.recTransactionId.textContent = payments.displayTxId(booking.transactionId);
   elements.recDate.textContent = saved.date;
   elements.recTotalPaid.textContent = booking.pricePaid;
 
@@ -1914,7 +1704,7 @@ function renderAdminTable(searchQuery = '') {
       const payModeTranslated = modeKey ? t(modeKey) : (b.payMode || '');
 
       const payMethodVal = getPaymentMethodFromTxId(b.transactionId);
-      const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
+      const cleanTxId = payments.displayTxId(b.transactionId);
 
       tr.innerHTML = `
         <td style="font-weight: 700; color: var(--color-booth-selected);">#${escapeHtml(dispId)}</td>
@@ -1948,8 +1738,8 @@ function exportCSV() {
   sortedBookings.forEach(b => {
     const dispId = boothLabel(b.boothId);
 
-    const payMethodVal= getPaymentMethodFromTxId(b.transactionId);
-    const cleanTxId = (b.transactionId || '').replace(/^(paypal:|stripe:)/g, '');
+    const payMethodVal = getPaymentMethodFromTxId(b.transactionId, 'en');
+    const cleanTxId = payments.displayTxId(b.transactionId);
 
     const row = [
       `"${dispId.replace(/"/g, '""')}"`,
@@ -2067,116 +1857,12 @@ function displayLookupResults(booking) {
       document.getElementById('lookup-balance-amount').textContent = `$${balanceDue}`;
       if (balanceSection) balanceSection.style.display = 'flex';
 
-      // Render PayPal button for remaining balance amount
-      renderPayPalBalanceButton(booking, balanceDue);
-
-      // Reset balance payment selection on lookup show
-      selectedBalancePaymentMethod = 'paypal';
-      const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-      const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-      const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-      const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-      if (btnBalancePaypal) btnBalancePaypal.classList.add('active');
-      if (btnBalanceStripe) btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-
-      // Clear balance Stripe form inputs
-      const inputBalanceCard = document.getElementById('input-balance-card');
-      const inputBalanceExpiry = document.getElementById('input-balance-expiry');
-      const inputBalanceCvc = document.getElementById('input-balance-cvc');
-      if (inputBalanceCard) inputBalanceCard.value = '';
-      if (inputBalanceExpiry) inputBalanceExpiry.value = '';
-      if (inputBalanceCvc) inputBalanceCvc.value = '';
-
-      // Bind Stripe Balance Pay button handler
-      const btnStripeBalancePay = document.getElementById('btn-stripe-balance-pay');
-      if (btnStripeBalancePay) {
-        const newBtnStripeBalancePay = btnStripeBalancePay.cloneNode(true);
-        btnStripeBalancePay.parentNode.replaceChild(newBtnStripeBalancePay, btnStripeBalancePay);
-        newBtnStripeBalancePay.addEventListener('click', () => {
-          const cardVal = document.getElementById('input-balance-card').value;
-          const expiryVal = document.getElementById('input-balance-expiry').value;
-          const cvcVal = document.getElementById('input-balance-cvc').value;
-          
-          const cardValidation = validateStripeCard(cardVal, expiryVal, cvcVal);
-          if (!cardValidation.valid) {
-            alert(t('alert_correct_fields') + "\n\n- " + cardValidation.errors.join("\n- "));
-            return;
-          }
-
-          newBtnStripeBalancePay.disabled = true;
-          const textEl = document.getElementById('stripe-balance-pay-btn-text');
-          if (textEl) textEl.innerHTML = '<span class="spinner"></span> Processing...';
-
-          setTimeout(() => {
-            newBtnStripeBalancePay.disabled = false;
-            if (textEl) textEl.textContent = t('btn_pay_balance_stripe');
-            
-            const randomHex = Math.random().toString(36).substring(2, 11).toUpperCase();
-            const stripeTxId = `stripe:ch_${randomHex}`;
-            
-            completeBalancePayment(booking, balanceDue, stripeTxId);
-          }, 1500);
-        });
-      }
-
-      // TEMP: Test bypass button (Remove before production release)
-      const btnBypass = document.getElementById('btn-bypass-balance');
-      if (btnBypass) {
-        // Recreate node to remove prior event listeners cleanly
-        const newBtnBypass = btnBypass.cloneNode(true);
-        btnBypass.parentNode.replaceChild(newBtnBypass, btnBypass);
-        newBtnBypass.addEventListener('click', () => {
-          const mockTxId = `MOCK-BAL-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
-          completeBalancePayment(booking, balanceDue, selectedBalancePaymentMethod + ':' + mockTxId);
-        });
-      }
+      // Draw the balance payment buttons
+      renderBalancePayment(booking, balanceDue);
     } else {
       if (balanceSection) balanceSection.style.display = 'none';
     }
   }
-}
-
-// Render official PayPal SDK buttons for balance checkout inside lookup modal
-function renderPayPalBalanceButton(booking, balanceDue) {
-  const container = document.getElementById('paypal-balance-button-container');
-  if (!container) return;
-  container.innerHTML = ''; // Reset container
-
-  if (typeof paypal === 'undefined') {
-    container.innerHTML = "<p style='color: var(--color-warning); font-size: 0.85rem;'>PayPal SDK failed to load. Please use Skip Payment (Test Mode).</p>";
-    return;
-  }
-
-  paypal.Buttons({
-    style: {
-      layout: 'vertical',
-      color:  'gold',
-      shape:  'rect',
-      label:  'paypal'
-    },
-    createOrder: function(data, actions) {
-      return actions.order.create({
-        purchase_units: [{
-          amount: {
-            value: balanceDue.toString(),
-            currency_code: 'USD'
-          },
-          description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`
-        }]
-      });
-    },
-    onApprove: function(data, actions) {
-      return actions.order.capture().then(function(details) {
-        completeBalancePayment(booking, balanceDue, 'paypal:' + details.id);
-      });
-    },
-    onError: function(err) {
-      console.error("PayPal balance capture error: ", err);
-      alert(t('alert_paypal_error_balance'));
-    }
-  }).render('#paypal-balance-button-container');
 }
 
 // Record a paid balance: the booking becomes fully paid
@@ -2282,7 +1968,7 @@ Object.defineProperty(window, 'currentLang', {
 });
 
 window.switchLookupTab = switchLookupTab;
-window.validateStripeCard = validateStripeCard;
+window.getPaymentMethodFromTxId = getPaymentMethodFromTxId;
 
 Object.defineProperty(window, 'activeLookupTab', {
   get: () => activeLookupTab,
@@ -2290,53 +1976,3 @@ Object.defineProperty(window, 'activeLookupTab', {
   configurable: true,
   enumerable: true
 });
-
-Object.defineProperty(window, 'selectedPaymentMethod', {
-  get: () => selectedPaymentMethod,
-  set: (val) => {
-    selectedPaymentMethod = val;
-    const btnPayPaypal = document.getElementById('btn-pay-paypal');
-    const btnPayStripe = document.getElementById('btn-pay-stripe');
-    const wrapperPayPaypal = document.getElementById('wrapper-pay-paypal');
-    const wrapperPayStripe = document.getElementById('wrapper-pay-stripe');
-    if (val === 'paypal') {
-      if (btnPayPaypal) btnPayPaypal.classList.add('active');
-      if (btnPayStripe) btnPayStripe.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'block';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'none';
-    } else {
-      if (btnPayStripe) btnPayStripe.classList.add('active');
-      if (btnPayPaypal) btnPayPaypal.classList.remove('active');
-      if (wrapperPayPaypal) wrapperPayPaypal.style.display = 'none';
-      if (wrapperPayStripe) wrapperPayStripe.style.display = 'block';
-    }
-  },
-  configurable: true,
-  enumerable: true
-});
-
-Object.defineProperty(window, 'selectedBalancePaymentMethod', {
-  get: () => selectedBalancePaymentMethod,
-  set: (val) => {
-    selectedBalancePaymentMethod = val;
-    const btnBalancePaypal = document.getElementById('btn-balance-paypal');
-    const btnBalanceStripe = document.getElementById('btn-balance-stripe');
-    const wrapperBalancePaypal = document.getElementById('wrapper-balance-paypal');
-    const wrapperBalanceStripe = document.getElementById('wrapper-balance-stripe');
-    if (val === 'paypal') {
-      if (btnBalancePaypal) btnBalancePaypal.classList.add('active');
-      if (btnBalanceStripe) btnBalanceStripe.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'block';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'none';
-    } else {
-      if (btnBalanceStripe) btnBalanceStripe.classList.add('active');
-      if (btnBalancePaypal) btnBalancePaypal.classList.remove('active');
-      if (wrapperBalancePaypal) wrapperBalancePaypal.style.display = 'none';
-      if (wrapperBalanceStripe) wrapperBalanceStripe.style.display = 'block';
-    }
-  },
-  configurable: true,
-  enumerable: true
-});
-
-
