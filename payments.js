@@ -32,6 +32,8 @@
     pay_demo_note: 'Demo payment: no real money is charged.',
     pay_demo_paypal: 'PayPal (demo)',
     pay_demo_card: 'Card (demo)',
+    pay_demo_paypal_amount: 'Pay {amount} – PayPal (demo)',
+    pay_demo_card_amount: 'Pay {amount} – Card (demo)',
     pay_processing: 'Processing...',
     payment_sdk_failed: 'PayPal could not be loaded. Please check your internet connection and try again.',
     alert_paypal_error: 'PayPal could not complete the payment. Please try again.'
@@ -100,8 +102,15 @@
     buttonRow.className = 'demo-pay-buttons';
 
     ['paypal', 'card'].forEach(method => {
-      const key = method === 'card' ? 'pay_demo_card' : 'pay_demo_paypal';
+      // With an amount the button reads e.g. "Pay $350 – PayPal (demo)"
+      const baseKey = method === 'card' ? 'pay_demo_card' : 'pay_demo_paypal';
+      const key = options.amountText ? `${baseKey}_amount` : baseKey;
+      const label = () => textFor(options, key).replace('{amount}', options.amountText || '');
       const button = translatedElement('button', options, key, 'demo-pay-btn');
+      if (options.amountText) {
+        button.setAttribute('data-i18n-amount', options.amountText);
+        button.textContent = label();
+      }
       button.type = 'button';
       button.id = `btn-demo-pay-${method}${options.idSuffix || ''}`;
       button.setAttribute('data-demo-method', method);
@@ -120,7 +129,7 @@
 
         setTimeout(() => {
           allButtons.forEach(b => { b.disabled = false; });
-          button.textContent = textFor(options, key);
+          button.textContent = label();
           options.onPaid(makeDemoTxId(method), context);
         }, DEMO_DELAY_MS);
       });
@@ -205,6 +214,7 @@
   // ===========================================================================
   // Draw the payment buttons into `container`.
   //   options.amount       amount in dollars (number)
+  //   options.amountText   the amount as shown to people, e.g. "$1,000" (optional)
   //   options.description  text shown by PayPal, e.g. "Registration for Booth #5"
   //   options.validate     function returning true if the form is ready to pay
   //   options.onStart      function called when a payment begins (after validate).

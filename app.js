@@ -95,6 +95,13 @@ const TRANSLATIONS = {
 
     // Payments (payments.js)
     pay_demo_note: "Demo payment: no real money is charged and the booth is not really reserved.",
+    pay_demo_paypal_amount: "Pay {amount} – PayPal (demo)",
+    pay_demo_card_amount: "Pay {amount} – Card (demo)",
+    label_payment_method_demo: "Payment Method (demo)",
+    lookup_label_payment_method_demo: "Select Payment Method (demo)",
+    receipt_title_demo: "Demo booking saved (not real)",
+    receipt_subtitle_demo: "This is a practice booking. No real money was charged and the booth is not really reserved.",
+    lookup_success_title_demo: "Demo balance payment saved (not real)",
     pay_demo_paypal: "PayPal (demo)",
     pay_demo_card: "Card (demo)",
     pay_processing: "Processing...",
@@ -220,7 +227,7 @@ const TRANSLATIONS = {
     scale_note: "(Faj seeb: Cov chaw ntsuas tsis yog raws nraim li qhov tseeb)",
     btn_admin_dashboard: "🔑 Tswj Xyuas Chaw",
     btn_admin_dashboard_demo: "🔑 Tswj Xyuas Chaw (demo)",
-    // TODO(hmong): best-effort translation of demo_banner, please have a Hmong speaker check it
+    // TODO(hmong): best-effort translation of demo_banner_short and demo_banner, please have a Hmong speaker check them
     demo_banner_short: "Lub vev xaib sim xwb: tsis muaj dab tsi yog tiag.",
     demo_banner: "Qhov no yog lub vev xaib sim (demo) xwb. Kev ceev chaw thiab kev them nyiaj ntawm no tsis yog tiag: tsis muaj nyiaj tiag raug them thiab tsis muaj booth twg raug ceev tiag.",
     confirm_reset_demo: "Reset the demo? Bookings you made here are removed and the sample bookings come back.", // TODO(hmong): needs translation
@@ -269,7 +276,14 @@ const TRANSLATIONS = {
     label_payment_method: "Thev Naus Them Nyiaj",
 
     // Payments (payments.js)
-    pay_demo_note: "Demo payment: no real money is charged.", // TODO(hmong): needs translation
+    pay_demo_note: "Kev them nyiaj sim (demo) xwb: tsis muaj nyiaj tiag raug them thiab lub booth tsis raug ceev tiag.",
+    pay_demo_paypal_amount: "Them {amount} – PayPal (demo)",
+    pay_demo_card_amount: "Them {amount} – Npav (demo)",
+    label_payment_method_demo: "Thev Naus Them Nyiaj (demo)",
+    lookup_label_payment_method_demo: "Xaiv Cov Kev Them Nyiaj (demo)",
+    receipt_title_demo: "Kev ceev chaw sim (demo) tau khaws tseg (tsis yog tiag)",
+    receipt_subtitle_demo: "Qhov no yog kev ceev chaw sim xwb. Tsis muaj nyiaj tiag raug them thiab lub booth tsis raug ceev tiag.",
+    lookup_success_title_demo: "Kev them nqe tshuav sim (demo) tau khaws tseg (tsis yog tiag)",
     pay_demo_paypal: "PayPal (demo)",
     pay_demo_card: "Npav (demo)",
     pay_processing: "Tab tom ua...",
@@ -319,7 +333,7 @@ const TRANSLATIONS = {
     admin_label_revenue: "Tag Nrho Nyiaj Sau Tau",
     admin_label_db: "Chaw Khaws Nyiaj Txuas",
     admin_db_connected: "Txuas Lawm",
-    admin_db_demo: "Demo (this browser only)", // TODO(hmong): needs translation
+    admin_db_demo: "Demo (tsuas yog hauv lub browser no xwb)",
     admin_placeholder_search: "Nrhiav raws li Lub Npe, Tus Hais, Tus Booth, lossis Tus ID...",
     admin_th_booth: "Booth #",
     admin_th_business: "Lag Luam / Tus Muag",
@@ -382,12 +396,12 @@ const TRANSLATIONS = {
     
     // Alert & Dynamic status texts
     alert_correct_fields: "Thov kho cov chaw hauv qab no ua ntej yuav mus ntxiv:",
-    alert_paypal_error: "PayPal could not complete the payment. Please try again.", // TODO(hmong): needs translation
-    error_email_format: "Email Address (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
+    alert_paypal_error: "PayPal them tsis tau. Thov sim dua.",
+    error_email_format: "Chaw Nyob Email (yuav tsum yog hom email tseeb, piv txwv name@example.com)",
     lookup_db_error: "❌ Txuas tsis tau rau lub database. Thov sim dua tom qab.",
     lookup_processing_balance: "Tab tom them nqe tshuav...",
     alert_booth_taken: "Thov txim, booth #{booth} nyuam qhuav muaj lwm tus ceev lawm, koj qhov kev ceev chaw tsis tau khaws tseg. Thov xaiv lwm lub booth.",
-    alert_booking_failed: "Sorry, your reservation could not be saved. Please try again." // TODO(hmong): needs translation
+    alert_booking_failed: "Thov txim, koj qhov kev ceev chaw khaws tsis tau. Thov sim dua."
 }
 };
 
@@ -426,7 +440,9 @@ function setLanguage(lang) {
     const key = el.getAttribute('data-i18n');
     const translation = TRANSLATIONS[lang][key];
     if (translation) {
-      el.textContent = translation;
+      // Some texts include an amount, e.g. "Pay {amount} – PayPal (demo)"
+      const amount = el.getAttribute('data-i18n-amount');
+      el.textContent = amount ? translation.replace('{amount}', amount) : translation;
     }
   });
 
@@ -593,6 +609,11 @@ function typeKeyForBooking(boothId, categoryName) {
 // Dollar amount as text, e.g. 1500 -> "$1,500"
 function formatMoney(amount) {
   return '$' + (Number(amount) || 0).toLocaleString('en-US');
+}
+
+// Number from a saved amount text, e.g. "$1,500" or "$1500" -> 1500
+function parseMoney(text) {
+  return parseFloat(String(text ?? '').replace(/[^0-9.]/g, '')) || 0;
 }
 
 // Short price text for the legend: "$350", "$1,000 / $1,500" or "Org use"
@@ -845,6 +866,18 @@ function showModeFeatures() {
       btnAdmin.style.display = 'block';
     }
     setTranslatedText(document.getElementById('admin-stat-db'), 'admin_db_demo');
+
+    // Receipts, success messages and payment labels say clearly that this is a demo
+    const demoKeys = {
+      receipt_title: 'receipt_title_demo',
+      receipt_subtitle: 'receipt_subtitle_demo',
+      lookup_success_title: 'lookup_success_title_demo',
+      label_payment_method: 'label_payment_method_demo',
+      lookup_label_payment_method: 'lookup_label_payment_method_demo'
+    };
+    Object.keys(demoKeys).forEach(key => {
+      document.querySelectorAll(`[data-i18n="${key}"]`).forEach(el => setTranslatedText(el, demoKeys[key]));
+    });
     return;
   }
 
@@ -1683,6 +1716,7 @@ function validateForm() {
 function renderCheckoutPayment(price, description) {
   payments.renderPaymentOptions(document.getElementById('payment-container'), {
     amount: price,
+    amountText: formatMoney(price),
     description: description,
     translate: t,
     validate: () => {
@@ -1755,6 +1789,7 @@ function showBoothTakenMessage(boothId) {
 function renderBalancePayment(booking, balanceDue) {
   payments.renderPaymentOptions(document.getElementById('balance-payment-container'), {
     amount: balanceDue,
+    amountText: formatMoney(balanceDue),
     description: `Remaining Balance for Booth #${booking.boothId} (${booking.boothCategory})`,
     translate: t,
     idSuffix: '-balance',
@@ -1856,7 +1891,7 @@ async function completeBooking(transactionId, checkout) {
   elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(booking.transactionId);
   elements.recTransactionId.textContent = payments.displayTxId(booking.transactionId);
   elements.recDate.textContent = saved.date;
-  elements.recTotalPaid.textContent = booking.pricePaid;
+  elements.recTotalPaid.textContent = formatMoney(checkout.amount);
 
   // Clear form fields
   elements.formBooking.reset();
@@ -1902,17 +1937,13 @@ function renderAdminTable(searchQuery = '') {
   // Calculate statistics
   let totalRevenue = 0;
   bookings.forEach(b => {
-    const priceStr = b.pricePaid ? b.pricePaid.replace(/[^0-9.]/g, '') : '0';
-    totalRevenue += parseFloat(priceStr) || 0;
+    totalRevenue += parseMoney(b.pricePaid);
   });
 
   // Update Stats UI elements
   if (countEl) countEl.textContent = bookings.length;
   if (revenueEl) {
-    revenueEl.textContent = `$${totalRevenue.toLocaleString(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    })}`;
+    revenueEl.textContent = formatMoney(totalRevenue);
   }
 
   // Populate Table Body Rows
@@ -1936,7 +1967,7 @@ function renderAdminTable(searchQuery = '') {
         <td>${escapeHtml(b.name)}</td>
         <td><a href="mailto:${escapeHtml(b.email)}" style="color: #1d4ed8; text-decoration: none;">${escapeHtml(b.email)}</a></td>
         <td><a href="tel:${escapeHtml(b.phone)}" style="color: var(--text-secondary); text-decoration: none;">${escapeHtml(b.phone)}</a></td>
-        <td style="font-weight: 700; color: #10b981;">${escapeHtml(b.pricePaid)}</td>
+        <td style="font-weight: 700; color: #047857;">${escapeHtml(formatMoney(parseMoney(b.pricePaid)))}</td>
         <td style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(payModeTranslated)}</td>
         <td style="font-size: 0.8rem; font-weight: 600; color: #1d4ed8;">${escapeHtml(payMethodVal)}</td>
         <td style="font-size: 0.8rem;">${escapeHtml(b.date)}</td>
@@ -2061,7 +2092,7 @@ function displayLookupResults(booking) {
     resCategory.removeAttribute('data-type-key');
     resCategory.textContent = booking.boothCategory || '--';
   }
-  document.getElementById('lookup-res-paid').textContent = booking.pricePaid || '--';
+  document.getElementById('lookup-res-paid').textContent = booking.pricePaid ? formatMoney(parseMoney(booking.pricePaid)) : '--';
 
   // Check reservation payment status
   if (booking.payMode === "Full Registration Fee") {
@@ -2073,7 +2104,7 @@ function displayLookupResults(booking) {
     // Balance due details lookup & calculation
     const catMeta = getBoothType(typeKeyForBooking(booking.boothId, booking.boothCategory));
     const fullPrice = catMeta ? catMeta.fullPrice : 0;
-    const paidAmount = parseFloat((booking.pricePaid || '').replace(/[^0-9.]/g, '')) || 0;
+    const paidAmount = parseMoney(booking.pricePaid);
     const balanceDue = Math.max(0, fullPrice - paidAmount);
 
     setTranslatedText(statusBadge, 'lookup_status_deposit');
@@ -2081,7 +2112,7 @@ function displayLookupResults(booking) {
     statusBadge.style.color = "#f59e0b";
 
     if (balanceDue > 0) {
-      document.getElementById('lookup-balance-amount').textContent = `$${balanceDue}`;
+      document.getElementById('lookup-balance-amount').textContent = formatMoney(balanceDue);
       if (balanceSection) balanceSection.style.display = 'flex';
 
       // Draw the balance payment buttons
@@ -2106,7 +2137,7 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
   }
 
   // New total = amount paid before + the balance just paid
-  const paidBefore = parseFloat((booking.pricePaid || '').replace(/[^0-9.]/g, '')) || 0;
+  const paidBefore = parseMoney(booking.pricePaid);
   const updatedPricePaid = `$${paidBefore + balanceDue}`;
   const updatedPayMode = "Full Registration Fee";
   const updatedTxId = `${booking.transactionId} / ${balanceTxId}`;
@@ -2165,6 +2196,7 @@ window.renderEventInfo = renderEventInfo;
 window.setLanguage = setLanguage;
 window.displayLookupResults = displayLookupResults;
 window.csvCell = csvCell;
+window.formatMoney = formatMoney;
 window.buildCSV = buildCSV;
 window.escapeHtml = escapeHtml;
 Object.defineProperty(window, 'checkoutInProgress', {

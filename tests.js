@@ -415,7 +415,7 @@ const testCases = [
       // Pay with the pretend PayPal button
       const demoPayPal = doc.getElementById('btn-demo-pay-paypal');
       assert(demoPayPal !== null, "Could not find the 'PayPal (demo)' button");
-      assert(demoPayPal.textContent.trim() === "PayPal (demo)", `Demo PayPal button text wrong: "${demoPayPal.textContent}"`);
+      assert(demoPayPal.textContent.trim() === "Pay $350 – PayPal (demo)", `Demo PayPal button should show the amount, got: "${demoPayPal.textContent}"`);
       demoPayPal.dispatchEvent(new MouseEvent('click'));
 
       // Verify Receipt modal is active
@@ -722,7 +722,8 @@ const testCases = [
       await waitFor(() => receiptModal.classList.contains('active'), 3000, "Receipt modal failed to open after the demo card payment");
       assert(doc.getElementById('rec-business').textContent === "Card Shop", "Receipt did not map business name correctly");
       assert(doc.getElementById('rec-booth-id').textContent === "#14", "Receipt did not map booth number correctly");
-      assert(doc.getElementById('rec-total-paid').textContent === "$1000", "Receipt should show the $1000 deposit");
+      assert(doc.getElementById('rec-total-paid').textContent === "$1,000", "Receipt should show the $1,000 deposit");
+      assert(doc.querySelector('.receipt-title').textContent === "Demo booking saved (not real)", "Demo receipt title must say it is not real");
       assert(doc.getElementById('rec-payment-method').textContent === "Card (demo)", "Receipt did not display 'Card (demo)' as payment method");
       assert(!doc.getElementById('rec-transaction-id').textContent.includes("demo-card:"), "Receipt transaction id should not show the demo-card: prefix");
 
@@ -810,6 +811,8 @@ const testCases = [
 
       await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
       assert(doc.getElementById('lookup-balance-amount').textContent === "$500", "Balance due should be $500");
+      assert(doc.getElementById('lookup-res-paid').textContent === "$1,000", "Amount paid should be shown as $1,000");
+      assert(doc.getElementById('btn-demo-pay-paypal-balance').textContent === "Pay $500 – PayPal (demo)", "Balance button should show the amount");
 
       doc.getElementById('btn-demo-pay-paypal-balance').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => doc.getElementById('lookup-success').style.display === 'block', 3000, "Balance payment did not finish");
@@ -818,6 +821,10 @@ const testCases = [
       assert(saved.payMode === "Full Registration Fee", "Booking should now be fully paid");
       assert(saved.pricePaid === "$1500", `Price paid should be $1500, got ${saved.pricePaid}`);
       assert(/^demo-paypal:DEMO-BALTEST1 \/ demo-paypal:DEMO-/.test(saved.transactionId), `Balance id should be added after ' / ', got ${saved.transactionId}`);
+      assert(doc.querySelector('[data-i18n="lookup_success_title_demo"]'), "Demo balance success message must say it is not real");
+      win.displayLookupResults(saved);
+      assert(doc.getElementById('lookup-res-status').textContent === "Fully Paid", "Looking the booking up again should show Fully Paid");
+      assert(doc.getElementById('lookup-balance-due-section').style.display === 'none', "No balance should be due any more");
     }
   },
   {
@@ -1111,6 +1118,50 @@ const testCases = [
       assert(rows.length === 1 && rows[0].textContent.includes('Phone Shop'), "Admin search should find a booking by phone number");
       pressEscape();
       assert(!doc.getElementById('modal-admin-logbook').classList.contains('active'), "Escape should close the admin window");
+    }
+  },
+  {
+    id: "admin-revenue",
+    name: "Admin logbook: revenue equals the sum of the amounts paid",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const add = (boothId, pricePaid) => win.store.addBooking({
+        boothId, boothCategory: "Food Vendor", boothDimensions: "20' x 30'", name: "R", email: `r${boothId}@example.com`,
+        phone: "1", business: `Revenue ${boothId}`, pricePaid, payMode: "Full Registration Fee", transactionId: `demo-card:DEMO-REV${boothId}`
+      });
+      await add("14", "$1000");
+      await add("15", "$1,500");
+      await add("17", "$750");
+      await win.loadReservations();
+      doc.getElementById('btn-admin-dashboard').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('admin-stat-count').textContent === "3", "Admin should count 3 bookings");
+      assert(doc.getElementById('admin-stat-revenue').textContent === "$3,250", `Revenue should be $3,250, got ${doc.getElementById('admin-stat-revenue').textContent}`);
+      const prices = Array.from(doc.querySelectorAll('#admin-table-body tr')).map(r => r.children[5].textContent);
+      assert(prices.join(' ') === "$1,000 $1,500 $750", `Prices should all be formatted like $1,000, got ${prices.join(' ')}`);
+    }
+  },
+  {
+    id: "hmong-complete",
+    name: "Hmong: every Hmong text differs from the English (except listed ones)",
+    fn: async () => {
+      const { win } = getApp();
+      const { en, hm } = win.TRANSLATIONS;
+      // Texts that are meant to be the same in both languages (names, codes)
+      const SAME_ON_PURPOSE = ['tip_booth', 'admin_th_booth', 'booth_aria', 'pay_demo_paypal', 'method_paypal',
+                               'method_stripe', 'method_paypal_demo', 'receipt_label_email'];
+      // Still waiting for a Hmong translation (marked TODO(hmong) in app.js)
+      const NOT_YET_TRANSLATED = ['confirm_reset_demo', 'payment_sdk_failed'];
+
+      const missing = Object.keys(en).filter(key => !(key in hm));
+      assert(missing.length === 0, `Missing from the Hmong table: ${missing.join(', ')}`);
+      const same = Object.keys(en).filter(key => en[key] === hm[key]);
+      const unexpected = same.filter(key => !SAME_ON_PURPOSE.includes(key) && !NOT_YET_TRANSLATED.includes(key));
+      assert(unexpected.length === 0, `These Hmong texts are still English: ${unexpected.join(', ')}. Translate them, or add them to NOT_YET_TRANSLATED with a TODO(hmong).`);
+      const nowTranslated = NOT_YET_TRANSLATED.filter(key => !same.includes(key));
+      assert(nowTranslated.length === 0, `These are translated now; remove them from NOT_YET_TRANSLATED: ${nowTranslated.join(', ')}`);
+      // Texts that start with English words in the Hmong table
+      const englishStart = Object.keys(hm).filter(key => !NOT_YET_TRANSLATED.includes(key) && /^(Email Address|Please|Sorry|Demo payment)/.test(hm[key]));
+      assert(englishStart.length === 0, `These Hmong texts start in English: ${englishStart.join(', ')}`);
     }
   },
   {
