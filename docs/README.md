@@ -21,7 +21,8 @@ The website has two addresses:
 | Admin pages (for volunteers) | https://kophya.github.io/HAI-Webpage/admin.html |
 
 You can also reach the admin pages from the public page: scroll to the very
-bottom and click **Admin sign-in**.
+bottom and click **Admin sign-in** (on the demo website it says
+**Admin sign-in (demo)**).
 
 > **Practice mode.** Right now the website runs in *demo* (practice) mode. A
 > red **DEMO** bar at the top of every page says so. In demo mode nothing is

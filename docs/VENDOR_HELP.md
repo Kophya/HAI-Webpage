@@ -81,8 +81,8 @@ happen on the payment company's own page.
    ![The confirmation after paying the balance](images/vendor-7-balance-paid.png)
 
 If your booking is not found, check the spelling of your email and try the
-other search. Still nothing? Contact us (the contact details are on the
-website, under "Questions? Contact:").
+other search. Still nothing? Contact the Hmong Association (if the website
+shows contact details, they are under "Questions? Contact:").
 
 ### Paying in person
 
@@ -157,8 +157,8 @@ npav lossis PayPal yog ua nyob rau ntawm lub tuam txhab them nyiaj nplooj.
    **🖨 Luam ntawv lossis khaws daim ntawv lees paub no**.
 
 Yog nrhiav tsis tau, xyuas koj email dua thiab sim lwm txoj kev nrhiav. Yog
-tseem tsis tau, tiv tauj peb (saib hauv qab "Muaj Lus Nug? Tiv Tauj:" ntawm
-lub vev xaib).
+tseem tsis tau, tiv tauj Koom Haum Hmoob (yog lub vev xaib muaj, saib hauv qab
+"Muaj Lus Nug? Tiv Tauj:").
 
 ### Them nyiaj tim ntej
 

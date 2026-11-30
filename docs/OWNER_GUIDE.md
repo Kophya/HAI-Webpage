@@ -101,7 +101,8 @@ details**) or "Changes are a draft until you press Publish." (**Booth map**).
 
 ### Sign out
 
-1. Click **Sign out** at the top right.
+1. Click **Sign out** at the top right (on a phone it is under your name,
+   on the left).
 2. You are back on the **Admin sign-in** page.
 
 Always sign out when you use a shared or borrowed computer.
@@ -126,6 +127,8 @@ down and tell whoever looks after the website (see [GETTING_HELP.md](GETTING_HEL
 
 Before something that removes or replaces things, a box opens in the middle
 of the page and asks you. The rest of the page goes dark until you answer.
+(Cancelling a booking and voiding a payment are different: they ask inside
+the booking details panel, and you answer there.)
 
 ![The box that asks before deleting booth 37](images/confirm-box-delete-booth.png)
 
@@ -159,7 +162,8 @@ If you clicked by mistake, just click **Cancel**. Nothing has changed yet.
    - **Booth type**: show one booth type only.
    - **Balance due only**: tick this box to see only vendors who still owe money.
 4. To sort the list, click a column title (for example **Business** or
-   **Balance due**). Click it again to sort the other way.
+   **Balance due**). Click it again to sort the other way. (On a phone the
+   bookings are shown as cards and cannot be sorted; use a computer.)
 5. The last row, **Total**, adds up the **Paid** and **Balance due** columns
    for the bookings in the list.
 6. Click **Details** on a row to open that booking.
@@ -640,16 +644,18 @@ changes are gone, or click **Discard changes**.
    ![The Event details tab](images/event-details.png)
 
 2. Change what you need:
-   - **Names**: **Event name** and **Organizer**, in English and Hmong.
+   - **Names**: **Event name (English)**, **Event name (Hmong)**,
+     **Organizer (English)** and **Organizer (Hmong)**.
    - **Dates**: **First day** and **Last day**.
-   - **Venue**: **Venue name (optional)**, **Street address** and **Map link**.
+   - **Venue**: **Venue name (optional)**, **Street address** and
+     **Map link (optional, a Google Maps link)**.
    - **Contact for vendors**: **Contact person or committee**, **Contact email**
      and **Contact phone**. Use the Association's shared email, not a personal one.
 3. Click **Save event details**.
 4. A message says "Event details saved. The public page shows them now."
 
 **Getting the map link:** open Google Maps, search for the venue, click
-**Share**, then **Copy link**. Paste it into **Map link**. Only Google Maps
+**Share**, then **Copy link**. Paste it into the **Map link** box. Only Google Maps
 links are accepted.
 
 **If it does not work:** a red message appears under the field with the problem:
@@ -741,8 +747,9 @@ It replaces **all** booth types, prices, the booth map and the event details.
 7. A message says "Settings restored from the backup."
 
 **If it does not work:**
-- "This file is not a settings backup from this site." You chose the wrong
-  file (for example a CSV export).
+- "This file is not a settings backup (it could not be read)." or "This file
+  is not a settings backup from this site." You chose the wrong file (for
+  example a CSV export or another program's file).
 - "This backup was not restored, because it would break existing bookings:"
   The backup does not have some booths or booth types that bookings use. The
   list says which. Nothing was changed. Ask for help if you are not sure.
