@@ -721,6 +721,11 @@ body.panel-open {
   display: none;
 }
 
+/* Shown on paper only (e.g. the date range and print date of the charts) */
+.print-only {
+  display: none;
+}
+
 .chart-numbers summary {
   cursor: pointer;
   min-height: 44px;
@@ -1191,8 +1196,30 @@ body.receipt-page {
     display: none !important;
   }
 
+  /* Charts: one per row, sized so two fit on a page; the "Show the
+     numbers" tables are printed open (charts.js opens them) without the
+     "Show the numbers" button */
+  .print-only {
+    display: block;
+    font-weight: 700;
+  }
+
+  .charts-grid {
+    display: block;
+  }
+
   .chart-card {
+    break-inside: auto;
+  }
+
+  .chart-card h3,
+  .chart-box {
     break-inside: avoid;
+    break-after: avoid;
+  }
+
+  .chart-numbers summary {
+    display: none !important;
   }
 
   .chart-box {
@@ -1206,6 +1233,9 @@ body.receipt-page {
   .chart-print-image {
     display: block;
     max-width: 100%;
+    max-height: 95mm;
+    width: auto;
+    margin: 0 auto;
   }
 
   .demo-watermark {
@@ -1254,7 +1284,7 @@ body.receipt-page {
   }
 
   .summary-cards {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   }
 
   .side-panel {

@@ -2341,6 +2341,58 @@ const testCases = [
     }
   },
   {
+    id: "admin-charts-amounts-print",
+    name: "Charts: expected total card; amounts in the round charts' legends and on bars; reserved bars darker than available (also for white types); printing opens the number tables and shows the date range and print date",
+    fn: async () => {
+      await openAdminBookings('owner');
+      const { win, doc } = getApp();
+      win.adminApp.showSection('charts');
+      await win.adminCharts.reload();
+      await waitFor(() => doc.querySelectorAll('#charts-grid .chart-card').length === 5, 3000, "The five chart cards should be drawn");
+      const card = (id) => doc.querySelector(`#${id} .summary-value`);
+      assert(card('card-expected') && card('card-expected').textContent === '$3,600', `Expected total = $2,350 collected + $1,250 still owed = $3,600, got ${card('card-expected') && card('card-expected').textContent}`);
+      assert(doc.querySelector('#card-expected .summary-label').textContent.includes('collected + still owed'), "The card says what it adds up");
+
+      // Legends: "Card $1,350 (57%)"
+      const charts = win.adminCharts.charts;
+      const methodLabels = charts.methods.data.labels;
+      assert(methodLabels.some(l => /^Card.* \$1,350 \(57%\)$/.test(l)) && methodLabels.some(l => /^PayPal.* \$1,000 \(43%\)$/.test(l)), `Method legend shows amounts and shares: ${methodLabels}`);
+      assert(charts.status.data.labels.some(l => /^Deposit paid 1 \(33%\)$/.test(l)), `Status legend shows counts and shares: ${charts.status.data.labels}`);
+      // Values on bars where they fit
+      assert((charts.byType.$barValues || []).includes('$2,000'), `The Food bar says $2,000: ${charts.byType.$barValues}`);
+      assert((charts.booths.$barValues || []).length > 0, "Booth counts are written on the bars");
+
+      // Reserved: a darker shade of the type colour; available: striped
+      const booths = charts.booths;
+      const general = booths.data.labels.indexOf('General');
+      const reserved = booths.data.datasets[0].backgroundColor[general];
+      assert(general >= 0 && reserved !== '#ffffff' && win.colorLuminance(reserved) < 0.5, `Reserved General (a white type) gets a dark bar: ${reserved}`);
+      assert(booths.data.datasets[1].backgroundColor.every(c => c instanceof win.CanvasPattern), "Available bars are striped");
+
+      // Printing
+      const details = () => Array.from(doc.querySelectorAll('#charts-grid details.chart-numbers'));
+      assert(details().every(d => !d.open), "(test setup) the number tables start closed");
+      details()[0].open = true;
+      win.dispatchEvent(new Event('beforeprint'));
+      win.adminCharts.preparePrint(); // the Print button does this too
+      assert(details().every(d => d.open), "Printing opens every number table");
+      const heading = doc.getElementById('charts-print-heading').textContent;
+      assert(heading.includes('All time') && heading.includes('Printed on') && /\d{4}/.test(heading), `The print heading names the range and the print date: ${heading}`);
+      win.dispatchEvent(new Event('afterprint'));
+      assert(details()[0].open && details().slice(1).every(d => !d.open), "After printing, only the table the admin opened stays open");
+      const printRules = [];
+      Array.from(doc.styleSheets).forEach(sheet => {
+        let rules = [];
+        try { rules = Array.from(sheet.cssRules); } catch (err) { return; } // fonts from another website can't be read
+        rules.forEach(rule => {
+          if (rule.media && rule.media.mediaText === 'print') Array.from(rule.cssRules).forEach(r => printRules.push(r.cssText));
+        });
+      });
+      assert(printRules.some(r => r.startsWith('.chart-numbers summary') && r.includes('display: none')), "The 'Show the numbers' button is hidden on paper");
+      assert(printRules.some(r => r.startsWith('.chart-print-image') && r.includes('max-height: 95mm')), "Charts are sized so two fit on a page");
+    }
+  },
+  {
     id: "admin-booth-types",
     name: "Booth types: owner adds, edits and retires types (key from the English name, deposit <= full, readable colour); bookings keep their price; staff can only look",
     fn: async () => {

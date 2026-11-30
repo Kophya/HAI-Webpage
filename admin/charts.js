@@ -1,7 +1,8 @@
 /*
    CHARTS TAB - income and bookings at a glance
    ============================================
-   - Summary cards: total collected, still owed, booths reserved, bookings.
+   - Summary cards: total collected, still owed, expected total (collected
+     + still owed), booths reserved, bookings.
    - Five charts (drawn with Chart.js from vendor/):
        1. money collected over time (bars per day + running total line)
        2. collected by booth type
@@ -16,7 +17,11 @@
 
    Charts are pictures that screen readers cannot read, so every chart has
    a short spoken summary (aria-label) and a "Show the numbers" table.
-   When printing, each chart is printed as an image.
+   Amounts are written on the charts too: in the legend of the round
+   charts ("Card $6,200 (42%)") and on the bars where they fit.
+   When printing, each chart is printed as an image (two per page), the
+   number tables are printed open, and the heading says the date range and
+   the day it was printed.
 */
 (function () {
   'use strict';
@@ -29,8 +34,8 @@
   const METHOD_COLORS = { paypal: '#2563eb', card: '#7c3aed', cash: '#16a34a', check: '#f59e0b', other: '#64748b' };
   const LINE_COLOR = '#1d4ed8';
   const BAR_COLOR = '#93c5fd';
-  const AVAILABLE_COLOR = '#e2e8f0';
   const OUTLINE_COLOR = '#334155'; // outline so white booth types still show
+  const SHADE_DARK = '#1e293b';     // "reserved" bars: the type colour mixed with this
 
   // --- STATE ---
   let bookings = [];
@@ -74,14 +79,17 @@
     return { reserved: counted.filter(b => taken.has(b.id)).length, total: counted.length };
   }
 
-  // The four summary numbers. "Collected" and "bookings" follow the date
-  // range; "still owed" and "booths reserved" are always as of now.
+  // The summary numbers. "Collected" and "bookings" follow the date range;
+  // "still owed", "expected total" and "booths reserved" are always as of
+  // now (expected = everything collected so far + everything still owed).
   function summary(list, settings, start) {
     const active = list.filter(b => b.status === 'active');
     const inRange = (b) => !start || new Date(b.createdAt) >= start;
+    const outstanding = roundMoney(list.reduce((sum, b) => sum + b.balanceDue, 0)); // cancelled bookings owe 0
     return {
       collected: sumAmounts(countedPayments(list, start)),
-      outstanding: roundMoney(list.reduce((sum, b) => sum + b.balanceDue, 0)), // cancelled bookings owe 0
+      outstanding: outstanding,
+      expected: roundMoney(sumAmounts(countedPayments(list, null)) + outstanding),
       booths: boothCounts(settings, list),
       bookings: active.filter(inRange).length,
       cancelled: list.filter(b => b.status === 'cancelled' && inRange(b)).length
@@ -165,9 +173,48 @@
     return mapDraw.typeColor(app.settings.boothTypes[key]);
   }
 
-  // A very light colour (like white) gets a dark outline so it shows
-  function outlineFor(color) {
-    return mapDraw.luminance(color) > 0.8 ? OUTLINE_COLOR : color;
+  // Mix two colours: share 0 = all `a`, 1 = all `b`
+  function mixColors(a, b, share) {
+    const x = hexToRgb(a);
+    const y = hexToRgb(b);
+    return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * share).toString(16).padStart(2, '0')).join('');
+  }
+
+  // "Reserved" bars: a darker shade of the type colour, so even a white
+  // type gets a clearly filled bar
+  function reservedColor(key) {
+    return mixColors(typeColor(key), SHADE_DARK, 0.55);
+  }
+
+  // "Still available" bars: white with stripes of the type colour (a
+  // darker shade of it for very light colours), so they read as "empty"
+  function availablePattern(key) {
+    const color = typeColor(key);
+    const stripe = mapDraw.luminance(color) > 0.6 ? mixColors(color, SHADE_DARK, 0.3) : color;
+    const tile = document.createElement('canvas');
+    tile.width = 8;
+    tile.height = 8;
+    const pen = tile.getContext('2d');
+    if (!pen) return '#ffffff';
+    pen.fillStyle = '#ffffff';
+    pen.fillRect(0, 0, 8, 8);
+    pen.strokeStyle = stripe;
+    pen.lineWidth = 2;
+    pen.beginPath();
+    pen.moveTo(0, 8);
+    pen.lineTo(8, 0);
+    pen.moveTo(-2, 2);
+    pen.lineTo(2, -2);
+    pen.moveTo(6, 10);
+    pen.lineTo(10, 6);
+    pen.stroke();
+    return pen.createPattern(tile, 'repeat') || '#ffffff';
+  }
+
+  // "Card $6,200 (42%)": a legend text with the amount and its share
+  function legendText(label, valueText, value, total) {
+    const percent = total > 0 ? Math.round((value / total) * 100) : 0;
+    return `${label} ${valueText} (${percent}%)`;
   }
 
   // "PayPal", or "PayPal (demo)" for pretend online payments in demo mode
@@ -197,6 +244,7 @@
     box.innerHTML = '';
     box.appendChild(summaryCard('card-collected', 'charts_card_collected', formatMoney(numbers.collected)));
     box.appendChild(summaryCard('card-outstanding', 'charts_card_outstanding', formatMoney(numbers.outstanding), app.t('charts_card_now')));
+    box.appendChild(summaryCard('card-expected', 'charts_card_expected', formatMoney(numbers.expected), app.t('charts_card_now')));
     box.appendChild(summaryCard('card-booths', 'charts_card_booths',
       app.t('charts_card_booths_value', { reserved: numbers.booths.reserved, total: numbers.booths.total }), app.t('charts_card_now')));
     box.appendChild(summaryCard('card-bookings', 'charts_card_bookings', String(numbers.bookings),
@@ -258,6 +306,61 @@
     charts[name] = new window.Chart(canvas, config);
   }
 
+  // --- NUMBERS ON THE BARS ---
+  // A small Chart.js plugin: writes each bar's value (options.plugins.
+  // barValues.format(value)) on the bar, only where the text fits. Vertical
+  // bars get it just above the bar (inside the top of the tallest bar),
+  // horizontal (stacked) bars inside it.
+  // What was written is kept in chart.$barValues (for the tests).
+  const barValuesPlugin = {
+    id: 'barValues',
+    afterDatasetsDraw(chart, args, options) {
+      if (!options || typeof options.format !== 'function') return;
+      const ctx = chart.ctx;
+      const horizontal = chart.options.indexAxis === 'y';
+      chart.$barValues = [];
+      ctx.save();
+      ctx.font = `600 12px ${window.Chart.defaults.font.family}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      chart.data.datasets.forEach((dataset, d) => {
+        const meta = chart.getDatasetMeta(d);
+        if (meta.hidden) return;
+        meta.data.forEach((bar, i) => {
+          const value = dataset.data[i];
+          if (!value) return;
+          const text = options.format(value);
+          const width = ctx.measureText(text).width + 6;
+          const box = bar.getProps(['x', 'y', 'base', 'width', 'height'], true);
+          let x;
+          let y;
+          if (horizontal) {
+            if (Math.abs(box.x - box.base) < width || box.height < 14) return;
+            x = (box.x + box.base) / 2;
+            y = box.y;
+            const fill = typeof dataset.backgroundColor[i] === 'string' ? dataset.backgroundColor[i] : '#ffffff';
+            ctx.fillStyle = mapDraw.textColorFor(fill);
+          } else {
+            if (box.width < width) return;
+            x = box.x;
+            if (box.y - 10 >= chart.chartArea.top) {          // room above the bar
+              y = box.y - 8;
+              ctx.fillStyle = '#0f172a';
+            } else if (box.base - box.y >= 20) {              // the tallest bar: inside its top
+              y = box.y + 10;
+              ctx.fillStyle = mapDraw.textColorFor(typeof dataset.backgroundColor[i] === 'string' ? dataset.backgroundColor[i] : '#ffffff');
+            } else {
+              return;
+            }
+          }
+          ctx.fillText(text, x, y);
+          chart.$barValues.push(text);
+        });
+      });
+      ctx.restore();
+    }
+  };
+
   // "Food: $1,500, General: $700"
   function listText(items) {
     return items.map(item => `${item.label}: ${item.value}`).join(', ');
@@ -296,7 +399,8 @@
         datasets: [{ label: app.t('charts_th_amount'), data: rows.map(r => r.amount), backgroundColor: rows.map(r => typeColor(r.key)),
                      borderColor: OUTLINE_COLOR, borderWidth: 1 }]
       },
-      options: { plugins: { legend: { display: false } }, scales: { y: moneyTicks } }
+      options: { plugins: { legend: { display: false }, barValues: { format: formatMoney } }, scales: { y: moneyTicks }, layout: { padding: { top: 16 } } },
+      plugins: [barValuesPlugin]
     });
   }
 
@@ -307,10 +411,12 @@
     const any = keys.some(k => counts[k] > 0);
     const table = any ? numbersTable(['charts_th_status', 'charts_th_count'], items.map(i => [i.label, i.value])) : null;
     const canvas = chartCard('status', 'charts_status', app.t('charts_aria_list', { title: app.t('charts_status'), items: listText(items) }), table);
+    const total = keys.reduce((sum, k) => sum + counts[k], 0);
     drawChart('status', canvas, {
       type: 'doughnut',
-      data: { labels: items.map(i => i.label), datasets: [{ data: keys.map(k => counts[k]), backgroundColor: keys.map(k => STATUS_COLORS[k]), borderColor: '#ffffff' }] },
-      options: { plugins: { legend: { position: 'bottom' } } }
+      data: { labels: items.map((i, n) => legendText(i.label, i.value, counts[keys[n]], total)),
+              datasets: [{ data: keys.map(k => counts[k]), backgroundColor: keys.map(k => STATUS_COLORS[k]), borderColor: '#ffffff' }] },
+      options: { plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => c.label } } } }
     });
   }
 
@@ -319,10 +425,12 @@
     const items = rows.map(r => ({ label: methodName(r.method), value: formatMoney(r.amount) }));
     const table = rows.length ? numbersTable(['charts_th_method', 'charts_th_amount'], items.map(i => [i.label, i.value])) : null;
     const canvas = chartCard('methods', 'charts_methods', app.t('charts_aria_list', { title: app.t('charts_methods'), items: listText(items) }), table);
+    const total = rows.reduce((sum, r) => sum + r.amount, 0);
     drawChart('methods', canvas, {
       type: 'doughnut',
-      data: { labels: items.map(i => i.label), datasets: [{ data: rows.map(r => r.amount), backgroundColor: rows.map(r => METHOD_COLORS[r.method]), borderColor: '#ffffff' }] },
-      options: { plugins: { legend: { position: 'bottom' } } }
+      data: { labels: items.map((i, n) => legendText(i.label, i.value, rows[n].amount, total)),
+              datasets: [{ data: rows.map(r => r.amount), backgroundColor: rows.map(r => METHOD_COLORS[r.method]), borderColor: '#ffffff' }] },
+      options: { plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => c.label } } } }
     });
   }
 
@@ -338,11 +446,13 @@
       data: {
         labels: items.map(i => i.label),
         datasets: [
-          { label: app.t('charts_series_reserved'), data: rows.map(r => r.reserved), backgroundColor: rows.map(r => typeColor(r.key)), borderColor: OUTLINE_COLOR, borderWidth: 1 },
-          { label: app.t('charts_series_available'), data: rows.map(r => r.available), backgroundColor: AVAILABLE_COLOR, borderColor: rows.map(r => outlineFor(typeColor(r.key))), borderWidth: 2 }
+          { label: app.t('charts_series_reserved'), data: rows.map(r => r.reserved), backgroundColor: rows.map(r => reservedColor(r.key)), borderColor: OUTLINE_COLOR, borderWidth: 1 },
+          { label: app.t('charts_series_available'), data: rows.map(r => r.available), backgroundColor: rows.map(r => availablePattern(r.key)), borderColor: OUTLINE_COLOR, borderWidth: 1 }
         ]
       },
-      options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }, y: { stacked: true } }, plugins: { legend: { position: 'bottom' } } }
+      options: { indexAxis: 'y', scales: { x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } }, y: { stacked: true } },
+                 plugins: { legend: { position: 'bottom' }, barValues: { format: (v) => String(v) } } },
+      plugins: [barValuesPlugin]
     });
   }
 
@@ -388,13 +498,30 @@
     render();
   }
 
-  // --- PRINTING: each chart becomes a picture, so it prints at its size ---
+  // --- PRINTING ---
+  // Before printing: each chart becomes a picture (so it prints at its
+  // size), every "Show the numbers" table is opened, and the heading says
+  // the date range and today's date. After printing the tables close again
+  // (those the admin had not opened).
+  let openedForPrint = [];
+
   function preparePrint() {
     Object.keys(charts).forEach(name => {
       const chart = charts[name];
       const image = chart.canvas.parentElement.querySelector('.chart-print-image');
       if (image) image.src = chart.toBase64Image();
     });
+    const closed = Array.from(document.querySelectorAll('#charts-grid details.chart-numbers:not([open])'));
+    closed.forEach(details => { details.open = true; });
+    openedForPrint = openedForPrint.concat(closed); // the Print button and the browser may both call this
+    const range = document.getElementById('charts-range');
+    app.setText(document.getElementById('charts-print-heading'), 'charts_print_heading',
+      { range: range.options[range.selectedIndex].textContent, date: displayDay(new Date(), app.lang) });
+  }
+
+  function afterPrint() {
+    openedForPrint.forEach(details => { details.open = false; });
+    openedForPrint = [];
   }
 
   app.onReady(() => {
@@ -404,6 +531,7 @@
       window.print();
     });
     window.addEventListener('beforeprint', preparePrint);
+    window.addEventListener('afterprint', afterPrint);
   });
   app.onSection('charts', reload);
   app.onLanguage(() => {
@@ -417,6 +545,8 @@
     rangeStart: rangeStart,
     collectedByDay: collectedByDay,
     countedPayments: countedPayments,
+    preparePrint: preparePrint,
+    afterPrint: afterPrint,
     get charts() { return charts; }
   };
 })();
