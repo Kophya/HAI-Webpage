@@ -160,18 +160,23 @@
     }
   }
 
-  // Only the digits of a phone number: "(479) 555-0101" -> "4795550101"
+  // Only the digits of a phone number: "(479) 555-0101" -> "4795550101".
+  // A US country code in front is left out: "+1 479 555 0101" -> "4795550101".
   function phoneDigits(value) {
-    return (value || '').toString().replace(/\D/g, '');
+    const digits = (value || '').toString().replace(/\D/g, '');
+    return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   }
 
   // Does a booking match a lookup query?
   //   { email, transactionId }  or  { email, name, phone }
+  // Forgiving about how things are typed: upper/lower case and spaces at
+  // the start or end never matter, several spaces in a row count as one
+  // ("Mai   Vang" = "mai vang"), and phone numbers are compared by their
+  // digits only (a leading US "1" is ignored).
   // The transaction id must be complete (one of the ids on the booking, with
-  // or without its "demo-card:"-style prefix), ignoring upper/lower case.
-  // Phone numbers are compared by their digits only.
+  // or without its "demo-card:"-style prefix).
   function matchesQuery(booking, query) {
-    const lower = (value) => (value || '').toString().trim().toLowerCase();
+    const lower = (value) => (value || '').toString().trim().replace(/\s+/g, ' ').toLowerCase();
     if (!lower(query.email) || lower(booking.email) !== lower(query.email)) return false;
     if (query.transactionId) {
       const wanted = lower(query.transactionId);
@@ -559,7 +564,10 @@
     const add = (code) => list.push({ area: 'event', code: code, values: {} });
     if (!event.name.en) add('event_no_name');
     else if (!event.name.hm) add('event_no_hmong');
-    if (/\(sample\)|\(piv txwv\)/i.test(`${event.name.en} ${event.name.hm}`)) add('event_sample');
+    // Which name still has the sample text: { name } is shown in the warning
+    const sample = /\(sample\)|\(piv txwv\)/i;
+    if (sample.test(event.name.en)) list.push({ area: 'event', code: 'event_sample_en', values: { name: event.name.en } });
+    if (sample.test(event.name.hm)) list.push({ area: 'event', code: 'event_sample_hm', values: { name: event.name.hm } });
     if (!event.dates.start) add('event_no_dates');
     else if ((event.dates.end || event.dates.start) < today) add('event_past');
     if (!event.contact.email && !event.contact.phone) add('event_no_contact');

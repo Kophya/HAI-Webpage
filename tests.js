@@ -212,6 +212,24 @@ function spyOnDatabaseCalls(win) {
   return calls;
 }
 
+// Answer the page's questions (confirmDialog in shared.js) without showing
+// them. `answer` is true (yes), false (no) or a function given the question
+// that returns true/false (or throws to fail the test). Returns the list of
+// questions asked.
+function answerDialogs(win, answer) {
+  const asked = [];
+  win.confirmDialog = (question) => {
+    asked.push(question);
+    return Promise.resolve(typeof answer === 'function' ? answer(question) : answer);
+  };
+  return asked;
+}
+
+// Let the page finish what it does after a question was answered
+function settle() {
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
 // Wait until a condition becomes true (checked every 50 ms)
 async function waitFor(check, timeoutMs, message) {
   const start = Date.now();
@@ -236,7 +254,7 @@ async function mapEditorSteps() {
   const draftBooth = (id) => win.adminMapEditor.draft.booths.find(b => b.id === id);
   const savedBefore = JSON.stringify((await win.store.getSettings()).booths);
   const setInput = (id, value) => { const el = doc.getElementById(id); el.value = value; el.dispatchEvent(new Event('change')); };
-  win.confirm = () => true;
+  answerDialogs(win, true);
 
   // Choose booth 39 and drag it (pointer events, like a finger or mouse)
   rect('39').dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -246,6 +264,7 @@ async function mapEditorSteps() {
   rect('39').dispatchEvent(new win.PointerEvent('pointerdown', at(0, 0)));
   win.dispatchEvent(new win.PointerEvent('pointermove', at(37, 23)));
   win.dispatchEvent(new win.PointerEvent('pointerup', at(37, 23)));
+  assert(doc.activeElement === rect('39'), "Pressing a booth gives it the keyboard, so the arrow keys then move it (as the owner guide says)");
   const moved = draftBooth('39');
   assert(moved.x > 66 && moved.x % 2 === 0 && moved.y % 2 === 0, `Dragging moves the booth and snaps to the grid of 2: ${moved.x},${moved.y}`);
   assert(doc.getElementById('map-status').textContent.includes('unpublished'), "The page says there are unpublished changes");
@@ -257,8 +276,9 @@ async function mapEditorSteps() {
 
   // Arrow keys and number inputs
   const x = draftBooth('39').x;
-  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+  // Keys go to whatever has the keyboard, like a real key press
+  doc.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  doc.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
   assert(draftBooth('39').x === x + 2 && draftBooth('39').y === moved.y + 10, "Arrow keys move by 2 (Shift: 10)");
   setInput('booth-w', '30');
   assert(draftBooth('39').w === 30, "Width can be typed in");
@@ -284,6 +304,7 @@ async function mapEditorSteps() {
   setInput('booth-id', '58');
   assert(isShown(doc.getElementById('booth-id-error')) && doc.getElementById('booth-id-error').textContent.includes('already exists'), "Duplicate booth numbers are refused");
   canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+  await settle();
   assert(!draftBooth('59'), "The Delete key removes the chosen booth (after asking)");
 
   // Booked booth 14: can move, can't change type or be deleted
@@ -330,6 +351,7 @@ async function mapEditorSteps() {
   assert(doc.getElementById('map-message').textContent === win.ADMIN_TEXT.en.store_error_bookings_conflict && doc.getElementById('map-checks').textContent.includes('#21'),
     `Publishing must be refused, naming booth #21: ${doc.getElementById('map-checks').textContent}`);
   doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+  await settle();
   assert(draftBooth('21') && !win.adminMapEditor.isDirty(), "Discard changes goes back to the published map");
 }
 
@@ -1618,8 +1640,8 @@ const testCases = [
       try { await win.auth.addAdmin({ email: 'new.helper@example.com', name: '', role: 'staff' }); } catch (err) { error = err; }
       assert(error && error.code === 'duplicate_admin', "The same email cannot be added twice");
 
-      // Remove the new admin with the button (confirm dialog answered yes)
-      win.confirm = () => true;
+      // Remove the new admin with the button (question answered yes)
+      answerDialogs(win, true);
       doc.querySelector('[data-remove-admin="new.helper@example.com"]').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => doc.querySelectorAll('#admins-table-body tr').length === 2, 2000, "Removed admin should disappear from the list");
 
@@ -2435,7 +2457,7 @@ const testCases = [
       assert(doc.querySelector('#types-legend-preview [data-legend-type="Food"]').textContent.includes('$1,200 / $1,600'), "The legend preview shows the new price");
 
       // Retire: blocked while booths use the type, allowed otherwise
-      win.confirm = () => true;
+      answerDialogs(win, true);
       doc.querySelector('#types-table-body tr[data-type-key="Food"] [data-type-action="retire"]').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => isShown(doc.getElementById('types-message')), 2000, "Retiring a used type shows a message");
       assert(/can't be retired: booths .*#14/.test(doc.getElementById('types-message').textContent), `The message names the booths: ${doc.getElementById('types-message').textContent}`);
@@ -2668,8 +2690,9 @@ const testCases = [
         win.adminMapEditor.selectBooth('39');
         doc.getElementById('map-editor-canvas').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
         assert(win.adminMapEditor.isDirty() && leaving(), "Unpublished changes: the browser asks before leaving");
-        win.confirm = () => true;
+        answerDialogs(win, true);
         doc.getElementById('btn-map-discard').dispatchEvent(new MouseEvent('click'));
+        await settle();
         assert(!leaving(), "After Discard changes: leaving is not stopped");
         await openAdmin('staff', 'admin.html?as=staff#map');
         ({ win } = getApp());
@@ -2732,7 +2755,7 @@ const testCases = [
       await openAdmin('owner', 'admin.html#event');
       let { win, doc } = getApp();
       await waitFor(() => doc.getElementById('event-name-en').value.includes('(sample)'), 3000, "The form is filled from the settings");
-      assert(doc.getElementById('event-checks').textContent.includes('still says "(sample)"'), "The sample name gets a warning");
+      assert(doc.getElementById('event-checks').textContent.includes('The English event name still says it is a sample: “HAI New Year Festival (sample)”.'), "The sample name gets a warning");
       assert(isShown(doc.getElementById('backup-card')), "The settings backup stays on this tab");
       const set = (values) => Object.keys(values).forEach(id => { doc.getElementById(id).value = values[id]; });
       set({ 'event-name-en': 'HAI New Year 2027', 'event-name-hm': 'Noj Peb Caug 2027', 'event-start': '2027-11-28', 'event-end': '2027-11-27',
@@ -2775,7 +2798,7 @@ const testCases = [
       try {
         await openAdmin('owner', 'admin.html#map');
         let { win, doc } = getApp();
-        win.confirm = () => true;
+        answerDialogs(win, true);
         await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
 
         // 1. A new booth type (Booth types & prices tab)
@@ -2942,7 +2965,7 @@ const testCases = [
   },
   {
     id: "admin-settings-backup",
-    name: "Admin backup: download settings JSON; owners restore after checks and a question; logged in history",
+    name: "Admin backup: download settings JSON; owners restore after checks and a preview with Restore / Cancel; logged in history",
     fn: async () => {
       await openAdmin('owner', 'admin.html#event');
       const { win, doc } = getApp();
@@ -2975,7 +2998,7 @@ const testCases = [
         if (expectMessage) await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       };
       assert(isShown(doc.getElementById('backup-restore')), "Owners should see the restore option");
-      win.confirm = () => { throw new Error('Must not ask before the file is checked'); };
+      answerDialogs(win, () => { throw new Error('Must not ask before the file is checked'); });
       await choose(JSON.stringify(broken));
       assert(doc.querySelectorAll('#backup-problems li').length >= 3, "The problems should be listed");
       assert(doc.getElementById('backup-problems').textContent.includes('listed twice'), "Problems should be in plain words");
@@ -2983,18 +3006,22 @@ const testCases = [
       assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_error_not_json, "A non-JSON file should be refused");
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Settings must not change after a refused file");
 
-      // A good backup with a new price: asked first, then saved and logged
+      // A good backup with a new price: shown first, nothing changes until "Restore this backup"
+      answerDialogs(win, () => { throw new Error('No extra question: the Restore button is the question'); });
       const changed = JSON.parse(JSON.stringify(backup));
       changed.settings.boothTypes.Food.fullPrice = 1600;
-      let asked = '';
-      win.confirm = (question) => { asked = question; return false; };
       await choose(JSON.stringify(changed), false);
-      await waitFor(() => asked !== '', 2000, "Restoring a good backup should ask first");
-      assert(asked.includes(backup.exportedAt.slice(0, 4)), "The question should name the backup's date");
-      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Answering No must not change the settings");
-      win.confirm = () => true;
-      await choose(JSON.stringify(changed));
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "Choosing a good file shows what is in it");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Choosing a file must not change the settings");
+      doc.getElementById('btn-backup-cancel').dispatchEvent(new MouseEvent('click'));
+      assert(!isShown(doc.getElementById('backup-preview')), "Cancel hides the preview");
+      assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Cancel must not change the settings");
+      await choose(JSON.stringify(changed), false);
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "The preview is shown again");
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.backup_restored, 3000, `Restoring should succeed: ${doc.getElementById('backup-message').textContent}`);
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1600, "The backup should replace the settings");
+      assert(!isShown(doc.getElementById('backup-preview')), "The preview closes after restoring");
       assert((await win.store.listHistory()).some(e => e.action === 'settings_restored' && e.user === 'owner@example.com'), "Restoring should be logged in the history");
     }
   },
@@ -3006,12 +3033,112 @@ const testCases = [
       const { win, doc } = getApp();
       assert(isShown(doc.getElementById('btn-backup-download')), "Staff can download a backup");
       assert(!isShown(doc.getElementById('backup-restore')), "Staff must not see the restore option");
-      win.confirm = () => true;
+      answerDialogs(win, true);
       const backup = win.adminExport.buildBackup(await win.store.getSettings());
       backup.settings.boothTypes.Food.fullPrice = 9999;
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Staff must not be able to restore settings");
       assert(doc.getElementById('backup-message').textContent === win.ADMIN_TEXT.en.auth_error_owner_only, "Staff should be told only owners can restore");
+    }
+  },
+  {
+    id: "security-restore-preview-escaped",
+    name: "Settings restore: a backup whose file name, event name, booth type names, landmark labels and export date are web code (<img onerror>) shows them as plain text; no picture is made and no pop-up opens",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const evil = '<img src=x onerror=alert(1)>';
+      // Any pop-up box (alert, confirm, prompt) would mean the web code ran
+      const popups = [];
+      ['alert', 'confirm', 'prompt'].forEach(name => { win[name] = (text) => { popups.push(`${name}(${text})`); }; });
+      answerDialogs(win, () => { popups.push('confirmDialog'); return false; });
+
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.exportedAt = evil;
+      b.settings.event.name = { en: `${evil} (sample)`, hm: `${evil} (piv txwv)` };   // sample-name warnings quote the names
+      b.settings.event.organizer = { en: evil, hm: evil };
+      b.settings.boothTypes.Evil = { name: { en: evil, hm: '' }, shortName: { en: evil, hm: '' }, size: evil,
+        depositPrice: 10, fullPrice: 10, reservable: true, color: '#ffffff' };           // unused, no Hmong name: warnings name it
+      b.settings.landmarks.push({ kind: 'text', x: b.settings.map.width + 50, y: 10, text: { en: evil, hm: evil } }); // outside the map: warning names it
+
+      const input = doc.getElementById('backup-file');
+      const transfer = new win.DataTransfer();
+      transfer.items.add(new win.File([JSON.stringify(b)], `${evil}.json`, { type: 'application/json' }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+      await waitFor(() => isShown(doc.getElementById('backup-preview')) || isShown(doc.getElementById('backup-message')), 3000,
+        "Choosing the backup should show its preview (or a message)");
+      assert(isShown(doc.getElementById('backup-preview')), `The backup should be shown in the preview, but the page said: ${doc.getElementById('backup-message').textContent}`);
+      await new Promise(r => setTimeout(r, 200)); // give a broken image time to fire onerror
+
+      const preview = doc.getElementById('backup-preview');
+      const summary = doc.getElementById('backup-summary').textContent;
+      const warnings = doc.getElementById('backup-warnings').textContent;
+      assert(summary.includes(`${evil}.json`) && summary.includes(evil), `The file name and event name should be shown as plain text: ${summary}`);
+      assert(warnings.split(evil).length - 1 >= 3, `The warnings should quote the event name, type name and landmark label as plain text: ${warnings}`);
+      const images = preview.querySelectorAll('img').length + doc.getElementById('backup-problems').querySelectorAll('img').length +
+        doc.getElementById('backup-message').querySelectorAll('img').length;
+      assert(images === 0, `The backup's text was turned into ${images} picture(s) on the page: text from a file must never become web code`);
+      assert(popups.length === 0, `A pop-up box opened while showing the backup (the file's web code ran): ${popups.join(', ')}`);
+      assert((await win.store.getSettings()).event.name.en !== b.settings.event.name.en, "Choosing a file must not change the settings");
+    }
+  },
+  {
+    id: "security-restore-staff-after-choosing",
+    name: "Settings restore: if the signed-in owner becomes staff after choosing a backup, 'Restore this backup' is refused with 'Only an owner can do this.' and nothing changes",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const before = JSON.stringify(await win.store.getSettings());
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.settings.boothTypes.Food.fullPrice = 1999;
+      await win.adminExport.chooseBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      assert(isShown(doc.getElementById('backup-preview')), "(test setup) the owner should see the backup's preview");
+
+      // The stored demo sign-in now belongs to a staff member (as if another tab signed in as staff)
+      localStorage.setItem('hai_demo_session', JSON.stringify({ email: 'staff@example.com' }));
+      assert(win.adminApp.user.role === 'owner', "(test setup) the page still thinks an owner is signed in");
+      // The page itself must check who is signed in before asking to save
+      const realSave = win.store.saveSettings;
+      let saveAsked = 0;
+      win.store.saveSettings = function () { saveAsked++; return realSave.apply(this, arguments); };
+      try {
+        doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => isShown(doc.getElementById('backup-message')), 3000, "Pressing 'Restore this backup' should show a message");
+      } finally {
+        win.store.saveSettings = realSave;
+      }
+      const message = doc.getElementById('backup-message').textContent;
+      assert(message === win.ADMIN_TEXT.en.auth_error_owner_only, `Staff should be told "Only an owner can do this.", but the page said: ${message}`);
+      assert(JSON.stringify(await win.store.getSettings()) === before, "The settings changed although a staff member pressed Restore");
+      assert(saveAsked === 0, "The page tried to save the backup for a staff member: it must check who is signed in first");
+      assert(!isShown(doc.getElementById('backup-preview')), "The preview should close after the refusal");
+    }
+  },
+  {
+    id: "security-restore-booked-after-choosing",
+    name: "Settings restore: if a vendor books a booth after the backup was chosen, and the backup has no such booth, 'Restore this backup' is refused naming the booth; nothing changes",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const b = win.adminExport.buildBackup(await win.store.getSettings());
+      b.settings.booths = b.settings.booths.filter(booth => booth.id !== '16');
+      b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '16');
+      await win.adminExport.chooseBackup(new win.File([JSON.stringify(b)], 'b.json'));
+      assert(isShown(doc.getElementById('backup-preview')), `(test setup) booth 16 has no booking yet, so the backup should be shown: ${doc.getElementById('backup-message').textContent}`);
+
+      // Meanwhile a vendor books booth 16 on the public page
+      await win.store.addBooking({ boothId: '16', name: 'Neng Her', email: 'neng@example.com', phone: '479-555-0199', business: 'Her Kitchen' });
+      const before = JSON.stringify(await win.store.getSettings());
+      answerDialogs(win, () => { throw new Error('Must not ask: the backup is refused first'); });
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('backup-message')), 3000, "Pressing 'Restore this backup' should show a message");
+      const message = doc.getElementById('backup-message').textContent;
+      const list = doc.getElementById('backup-problems').textContent;
+      assert(message === win.ADMIN_TEXT.en.backup_breaks_bookings, `The restore should be refused because booth 16 is now booked, but the page said: ${message}`);
+      assert(/#16\b/.test(list), `The refusal should name booth 16: ${list}`);
+      assert(JSON.stringify(await win.store.getSettings()) === before, "The settings changed although the backup would delete a booked booth");
+      assert((await win.store.getSettings()).booths.some(booth => booth.id === '16'), "Booth 16 must still be on the map");
     }
   },
   // ===========================================================================
@@ -3082,7 +3209,7 @@ const testCases = [
       b.settings.booths[0].style = 'x';
       b.settings.event.venue.extra = 'x';
       assert(problemsOf(b).length === 0, `Unknown extra fields alone are not a problem, got ${problemsOf(b).join(', ')}`);
-      win.confirm = () => true;
+      answerDialogs(win, true);
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
       const saved = await win.store.getSettings();
       assert(saved.evil === undefined && saved.boothTypes.Food.onclick === undefined && saved.booths[0].style === undefined && saved.event.venue.extra === undefined,
@@ -3102,7 +3229,7 @@ const testCases = [
       b.settings.booths.find(booth => booth.id === '39').type = 'Food';          // 39 has an active booking
       b.settings.booths.find(booth => booth.id === '15').id = '15b';             // 15 has a cancelled booking: renumbered
       b.settings.prereservedIds = b.settings.prereservedIds.filter(id => id !== '15');
-      win.confirm = () => { throw new Error('Must not ask: the backup is refused first'); };
+      answerDialogs(win, () => { throw new Error('Must not ask: the backup is refused first'); });
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(b)], 'b.json'));
       const message = doc.getElementById('backup-message').textContent;
       const list = doc.getElementById('backup-problems').textContent;
@@ -3113,11 +3240,9 @@ const testCases = [
       // Moving booked booths is fine: asked, then restored
       const moved = win.adminExport.buildBackup(await win.store.getSettings());
       moved.settings.booths.find(booth => booth.id === '14').x += 4;
-      let asked = false;
-      win.confirm = () => { asked = true; return true; };
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(moved)], 'b.json'));
-      assert(asked && (await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
-        "A backup that keeps every booked booth is restored after asking");
+      assert((await win.store.getSettings()).booths.find(booth => booth.id === '14').x === moved.settings.booths.find(booth => booth.id === '14').x,
+        "A backup that keeps every booked booth can be restored");
     }
   },
   {
@@ -3172,7 +3297,7 @@ const testCases = [
       assert(!(await refusal(s)), "Retyping a booth with only a cancelled booking and moving booked booths is allowed");
 
       // The booth types page counts cancelled bookings too
-      win.confirm = () => { throw new Error('Must not ask: retiring is blocked first'); };
+      answerDialogs(win, () => { throw new Error('Must not ask: retiring is blocked first'); });
       await win.adminBoothTypes.retireType('Crafts');
       assert(doc.getElementById('types-message').textContent.includes('#old1') && doc.getElementById('types-message').textContent.includes("can't be retired"),
         `Retiring Crafts is blocked by the cancelled booking: ${doc.getElementById('types-message').textContent}`);
@@ -3469,7 +3594,7 @@ const testCases = [
       await win.auth.signOut();
       await win.auth.signIn('staff@example.com', 'demo');
       assert(win.adminApp.user.role === 'owner', "(test setup) the page still thinks an owner is signed in");
-      win.confirm = () => true;
+      answerDialogs(win, true);
       const backup = win.adminExport.buildBackup(await win.store.getSettings());
       backup.settings.boothTypes.Food.fullPrice = 9999;
       await win.adminExport.restoreBackup(new win.File([JSON.stringify(backup)], 'b.json'));
@@ -3786,13 +3911,13 @@ const testCases = [
       doc.getElementById('btn-export-csv').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => isShown(doc.getElementById('bookings-message')), 2000, "Export should show a message");
       const text = doc.getElementById('bookings-message').textContent;
-      assert(text.includes('1') && text.includes('Deposit paid'), `The message should say 1 booking and the filter: ${text}`);
+      assert(text === 'Exported the 1 bookings shown in the table (filter: Deposit paid).', `The message should say 1 booking shown and the filter: ${text}`);
       setControl(doc, 'filter-status', 'all');
       setControl(doc, 'bookings-search', 'Foods');
       doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
       await waitFor(() => doc.getElementById('bookings-message').textContent !== text, 2000, "Payments export should show a message");
       const payText = doc.getElementById('bookings-message').textContent;
-      assert(payText.includes('1') && payText.includes('Foods') && payText.includes('All'), `The message should say the payments, the search and the filter: ${payText}`);
+      assert(payText === 'Exported all 3 payments of all 4 bookings (search and filters not used).', `The message should say all payments were exported: ${payText}`);
       win.adminApp.setLanguage('hm');
       assert(doc.getElementById('bookings-message').textContent !== payText, "The message switches to Hmong");
     }
@@ -3852,17 +3977,20 @@ const testCases = [
       const raw = JSON.parse(JSON.stringify(await win.store.getSettings()));
       raw.boothTypes.Food.fullPrice = 1700;
       assert(win.adminExport.validateBackup(raw).length === 0, "A plain settings object should pass the checks");
-      const choose = async (text) => {
+      const choose = async (text, expectMessage = true) => {
         doc.getElementById('backup-message').hidden = true;
         const input = doc.getElementById('backup-file');
         const transfer = new win.DataTransfer();
         transfer.items.add(new win.File([text], 'settings.json', { type: 'application/json' }));
         input.files = transfer.files;
         input.dispatchEvent(new Event('change'));
-        await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
+        if (expectMessage) await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       };
-      win.confirm = () => true;
-      await choose(JSON.stringify(raw));
+      await choose(JSON.stringify(raw), false); // a good file shows the preview, not a message
+      await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "A plain settings file is shown in the preview");
+      assert(doc.getElementById('backup-summary').textContent.includes('not known'), "A plain settings file has no export date");
+      doc.getElementById('btn-backup-restore').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => isShown(doc.getElementById('backup-message')), 2000, "Restoring should show a message");
       assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1700, "The plain settings file should be restored");
       await choose(JSON.stringify({ hello: 1 }));
       assert(doc.getElementById('backup-message').textContent === 'This file is not a settings backup from this site.', `Unexpected message: ${doc.getElementById('backup-message').textContent}`);
@@ -4022,6 +4150,453 @@ const testCases = [
         assert(r.width >= 44 && r.height >= 44, "Zoom buttons should stay at least 44x44px");
       });
     }
+  },
+  // ===========================================================================
+  // QUESTIONS BEFORE AN ACTION (confirmDialog in shared.js)
+  // ===========================================================================
+  {
+    id: "no-browser-dialogs",
+    name: "No page uses the browser's confirm() or alert() boxes (they can't be translated); confirmDialog is used instead",
+    fn: async () => {
+      const files = ['app.js', 'payments.js', 'shared.js', 'store.js', 'map-draw.js', 'admin/admin.js', 'admin/admins.js', 'admin/auth.js',
+        'admin/bookings.js', 'admin/booth-types.js', 'admin/charts.js', 'admin/event-details.js', 'admin/export.js', 'admin/map-editor.js', 'admin/receipt.js'];
+      for (const file of files) {
+        const code = (await (await fetch(file)).text()).split('\n')
+          .filter(line => !/^\s*(\/\/|\/?\*)/.test(line)) // leave out comments
+          .join('\n');
+        const found = code.match(/(?<![\w.])(?:window\.)?(?:confirm|alert)\s*\(/g);
+        assert(!found, `${file} still uses ${found && found.join(', ')}: use confirmDialog() from shared.js`);
+      }
+    }
+  },
+  {
+    id: "confirm-dialog-admin",
+    name: "Admin questions: an in-page dialog names the action (\"Delete booth 39\"), starts on Cancel for risky actions, Escape or Cancel keeps everything, focus goes back to the button; in Hmong too",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      try {
+        await openAdmin('owner', 'admin.html#map');
+        const { win, doc } = getApp();
+        win.confirm = win.alert = () => { throw new Error('The browser box must not be used'); };
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "The map editor should be drawn");
+        const inDraft = (id) => win.adminMapEditor.draft.booths.some(b => b.id === id);
+        const deleteButton = doc.getElementById('btn-delete-booth');
+
+        // Ask, then answer with Escape (the browser sends "cancel")
+        win.adminMapEditor.selectBooth('39');
+        deleteButton.focus();
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        let dialog = doc.getElementById('confirm-dialog');
+        assert(dialog && dialog.open && dialog.matches(':modal'), "A modal dialog opens (the page behind can't be used)");
+        assert(doc.getElementById('confirm-dialog-title').textContent === 'Delete booth 39 from the draft map?', `Title: ${doc.getElementById('confirm-dialog-title').textContent}`);
+        assert(doc.getElementById('confirm-dialog-confirm').textContent === 'Delete booth 39', "The button names the action, not OK");
+        assert(doc.getElementById('confirm-dialog-cancel').textContent === 'Cancel', "There is a Cancel button");
+        assert(doc.activeElement === doc.getElementById('confirm-dialog-cancel'), "For a risky action the keyboard starts on Cancel");
+        assert(dialog.getAttribute('aria-labelledby') === 'confirm-dialog-title', "Screen readers read the title");
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        await settle();
+        assert(!doc.getElementById('confirm-dialog') && inDraft('39'), "Escape closes the dialog and keeps the booth");
+        assert(doc.activeElement === deleteButton, "The keyboard goes back to the Delete button");
+
+        // Cancel button, then the action button
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        doc.getElementById('confirm-dialog-cancel').dispatchEvent(new MouseEvent('click'));
+        await settle();
+        assert(inDraft('39'), "Cancel keeps the booth");
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        doc.getElementById('confirm-dialog-confirm').dispatchEvent(new MouseEvent('click'));
+        await settle();
+        assert(!inDraft('39') && !doc.getElementById('confirm-dialog'), "The action button deletes the booth");
+
+        // Hmong
+        win.adminApp.setLanguage('hm');
+        win.adminMapEditor.selectBooth('38');
+        deleteButton.dispatchEvent(new MouseEvent('click'));
+        assert(doc.getElementById('confirm-dialog-confirm').textContent === 'Tshem booth 38' && doc.getElementById('confirm-dialog-cancel').textContent === win.ADMIN_TEXT.hm.btn_cancel,
+          `The dialog is in Hmong: ${doc.getElementById('confirm-dialog').textContent}`);
+        dialog = doc.getElementById('confirm-dialog');
+        dialog.dispatchEvent(new MouseEvent('click', { bubbles: true })); // the dark area around the box
+        await settle();
+        assert(inDraft('38') && !doc.getElementById('confirm-dialog'), "A click outside the box is Cancel");
+        win.adminApp.setLanguage('en');
+        win.adminMapEditor.resetDraft();
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "confirm-dialog-public",
+    name: "Public page questions: Reset Map and missing form fields use the in-page dialog (no browser boxes) with named buttons",
+    fn: async () => {
+      const { win, doc } = getApp();
+      win.confirm = win.alert = () => { throw new Error('The browser box must not be used'); };
+      doc.getElementById('btn-reset-cache').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('confirm-dialog').open, "Reset Map asks in the page");
+      assert(doc.getElementById('confirm-dialog-confirm').textContent === win.TRANSLATIONS.en.title_reset, "The button says what it does");
+      doc.getElementById('confirm-dialog-cancel').dispatchEvent(new MouseEvent('click'));
+      await settle();
+      assert(!doc.getElementById('confirm-dialog'), "Cancel closes it");
+
+      // Paying with empty fields lists them
+      doc.querySelector('rect.svg-booth[data-booth-id="39"]').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('confirm-dialog'), 2000, "Missing fields should be shown in the dialog");
+      const text = doc.getElementById('confirm-dialog').textContent;
+      assert(text.includes(win.TRANSLATIONS.en.alert_correct_fields) && text.includes('Contact Full Name') && text.includes('Email Address'), `The missing fields are listed: ${text}`);
+      assert(!doc.getElementById('confirm-dialog-cancel') && doc.getElementById('confirm-dialog-confirm').textContent === 'Back to the form', "One button that says where it goes");
+      doc.getElementById('confirm-dialog-confirm').dispatchEvent(new MouseEvent('click'));
+      await settle();
+      assert(!doc.getElementById('confirm-dialog') && !win.checkoutInProgress, "Nothing is paid");
+    }
+  },
+  // ===========================================================================
+  // EXPORT AND SETTINGS RESTORE: say what they do, ask before changing
+  // ===========================================================================
+  {
+    id: "admin-export-all",
+    name: "Admin export: 'Export what's shown (N bookings)' follows the filters; 'Export all bookings' and 'Export all payments' ignore them (cancelled included) and say so",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const files = catchDownloads(win);
+      setControl(doc, 'filter-status', 'deposit');
+      assert(doc.getElementById('btn-export-csv').textContent === "Export what's shown (1 booking) (CSV)", `The button says how many: ${doc.getElementById('btn-export-csv').textContent}`);
+      assert(doc.getElementById('btn-export-all').textContent === 'Export all bookings (CSV)' && doc.getElementById('btn-export-payments').textContent === 'Export all payments (CSV)',
+        "The other buttons say 'all'");
+      doc.getElementById('btn-export-all').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 1, 2000, "Export all bookings did not offer a file");
+      assert(/^hai-bookings-all-\d{4}-\d{2}-\d{2}\.csv$/.test(files[0].name), `Unexpected file name ${files[0].name}`);
+      const lines = files[0].text.slice(1).split('\r\n').filter(Boolean);
+      assert(lines.length === 5 && lines.some(l => l.startsWith('"15",') && l.includes('"Cancelled"')), `All 4 bookings, the cancelled one too, got ${lines.length - 1}`);
+      assert(doc.getElementById('bookings-message').textContent === 'Exported all 4 bookings, cancelled ones included (search and filters not used).',
+        `The message says all were exported: ${doc.getElementById('bookings-message').textContent}`);
+      doc.getElementById('btn-export-payments').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => files.length === 2, 2000, "Export payments did not offer a file");
+      assert(files[1].text.slice(1).split('\r\n').filter(Boolean).length === 4, "All 3 payments are exported, whatever the filter");
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('btn-export-csv').textContent === win.ADMIN_TEXT.hm.btn_export_shown.replace('{count}', '1'), "The button switches to Hmong with its number");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  {
+    id: "admin-backup-preview",
+    name: "Settings restore: 'Choose backup file…' (no browser file text) only shows what is in the file; nothing changes until 'Restore this backup'; Cancel forgets it",
+    fn: async () => {
+      iframe.style.width = "375px";
+      try {
+        await openAdmin('owner', 'admin.html#event');
+        const { win, doc } = getApp();
+        answerDialogs(win, true); // the old flow restored at once after a yes
+        const input = doc.getElementById('backup-file');
+        const button = doc.getElementById('backup-file-button');
+        assert(isShown(button) && button.textContent === 'Choose backup file…' && input.labels[0] === button, "A translated button labels the file input");
+        const box = input.getBoundingClientRect();
+        assert(box.width <= 1 && box.height <= 1, "The browser's own file box is hidden");
+        assert(button.getBoundingClientRect().height >= 44, "The button is easy to tap");
+
+        const backup = win.adminExport.buildBackup(await win.store.getSettings());
+        backup.settings.event.name.en = 'HAI New Year 2027';
+        backup.settings.boothTypes.Food.fullPrice = 1600;
+        const transfer = new win.DataTransfer();
+        transfer.items.add(new win.File([JSON.stringify(backup)], 'my-backup.json', { type: 'application/json' }));
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change'));
+        await waitFor(() => isShown(doc.getElementById('backup-preview')), 2000, "Choosing a file shows what is in it");
+        const summary = doc.getElementById('backup-summary').textContent;
+        const types = Object.keys(backup.settings.boothTypes).length;
+        assert(summary.includes('my-backup.json') && summary.includes('HAI New Year 2027') && summary.includes(`Booth types${types}`) && summary.includes('Booths on the map59') &&
+               summary.includes(win.displayDateTime(backup.exportedAt, 'en')), `The file name, event name, counts and export date are shown: ${summary}`);
+        assert(isShown(doc.getElementById('btn-backup-restore')) && doc.getElementById('btn-backup-restore').textContent === 'Restore this backup' && isShown(doc.getElementById('btn-backup-cancel')),
+          "Restore this backup and Cancel buttons");
+        assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "Choosing a file must not change the settings");
+        win.adminApp.setLanguage('hm');
+        assert(button.textContent === win.ADMIN_TEXT.hm.btn_choose_backup && doc.getElementById('backup-summary').textContent.includes(win.ADMIN_TEXT.hm.backup_summary_booths),
+          "The button and the preview switch to Hmong");
+        win.adminApp.setLanguage('en');
+        doc.getElementById('btn-backup-cancel').dispatchEvent(new MouseEvent('click'));
+        assert(!isShown(doc.getElementById('backup-preview')) && doc.activeElement === input, "Cancel hides the preview and puts the keyboard back on the choose button");
+        await win.adminExport.restoreChosen();
+        assert((await win.store.getSettings()).boothTypes.Food.fullPrice === 1500, "After Cancel nothing can be restored");
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  // ===========================================================================
+  // SETTINGS WARNINGS AND NOTES: clear about what is wrong and who can change it
+  // ===========================================================================
+  {
+    id: "settings-warning-sample-fields",
+    name: "Settings warnings: the sample-name warning says which name (English or Hmong) still has the sample text and quotes it",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const settings = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      settings.event.name = { en: 'HAI New Year 2027', hm: 'Noj Peb Caug HAI (piv txwv)' };
+      const warnings = win.store.settingsWarnings(settings).filter(w => w.code.startsWith('event_sample'));
+      assert(warnings.length === 1 && warnings[0].code === 'event_sample_hm' && warnings[0].values.name === 'Noj Peb Caug HAI (piv txwv)',
+        `Only the Hmong name is named: ${JSON.stringify(warnings)}`);
+      settings.event.name = { en: 'HAI New Year (sample)', hm: 'Noj Peb Caug 2027' };
+      assert(win.store.settingsWarnings(settings).filter(w => w.code.startsWith('event_sample')).map(w => w.code).join() === 'event_sample_en', "Only the English name is named");
+      const checks = doc.getElementById('event-checks').textContent;
+      assert(checks.includes('The English event name still says it is a sample: “HAI New Year Festival (sample)”.') &&
+             checks.includes('The Hmong event name still says it is a sample: “Noj Peb Caug HAI (piv txwv)”.'), `Both names are listed separately: ${checks}`);
+      win.adminApp.setLanguage('hm');
+      assert(doc.getElementById('event-checks').textContent.includes('“Noj Peb Caug HAI (piv txwv)”') && doc.getElementById('event-checks').textContent.includes('lus Hmoob'), "In Hmong too");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  {
+    id: "settings-warning-no-contact",
+    name: "Event details: with no contact email and no phone, a warning next to the contact fields says vendors will not see a way to contact you",
+    fn: async () => {
+      await openAdmin('owner', 'admin.html#event');
+      const { win, doc } = getApp();
+      const settings = JSON.parse(JSON.stringify(await win.store.getSettings()));
+      settings.event.contact = { name: 'Committee', email: '', phone: '' };
+      assert(win.store.settingsWarnings(settings).some(w => w.code === 'event_no_contact' && w.area === 'event'), "settingsWarnings warns about no contact");
+      const box = doc.getElementById('event-contact-checks');
+      const set = (id, value) => { const el = doc.getElementById(id); el.value = value; el.dispatchEvent(new Event('input')); };
+      set('event-contact-email', 'vendors@example.org');
+      assert(!isShown(box), "No warning while there is a contact");
+      set('event-contact-email', '');
+      set('event-contact-phone', '');
+      assert(isShown(box) && box.textContent.includes('Vendors will not see a way to contact you'), `The warning shows as soon as both are empty: ${box.textContent}`);
+      assert(box.closest('fieldset') === doc.getElementById('event-contact-phone').closest('fieldset'), "The warning is next to the contact fields");
+      submitForm(doc, 'form-event');
+      await waitFor(() => doc.getElementById('event-message').textContent.includes('Event details saved'), 3000, "Saving without a contact is allowed");
+      assert(isShown(box) && !doc.getElementById('event-checks').textContent.includes('contact you'), "After saving it stays next to the contact fields (not twice)");
+      set('event-contact-phone', '479-555-0100');
+      assert(!isShown(box), "Typing a phone number removes the warning");
+    }
+  },
+  {
+    id: "staff-notes-only-owners",
+    name: "Staff on Booth map, Booth types & prices and Event details see only 'Only owners can change …', not the owners' 'live straight away' or 'draft until Publish' lines",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      try {
+        await openAdmin('staff', 'admin.html#types');
+        const { win, doc } = getApp();
+        await waitFor(() => doc.querySelectorAll('#types-table-body tr').length > 0, 3000, "Staff can see the booth types");
+        const shown = (id) => isShown(doc.getElementById(id));
+        assert(shown('types-staff-note') && !shown('types-live-note'), "Booth types: only the owners-only line");
+        win.adminApp.showSection('map');
+        await waitFor(() => doc.querySelectorAll('#map-editor-canvas rect.svg-booth').length === 59, 3000, "Staff can see the map");
+        assert(shown('map-staff-note') && !shown('map-draft-note'), "Booth map: only the owners-only line");
+        win.adminApp.showSection('event');
+        assert(shown('event-staff-note') && !shown('event-live-note'), "Event details: only the owners-only line");
+        await openAdmin('owner', 'admin.html?as=owner#types');
+        const owner = getApp().doc;
+        assert(isShown(owner.getElementById('types-live-note')) && !isShown(owner.getElementById('types-staff-note')), "Owners still see the live line");
+      } finally {
+        iframe.style.width = "100%";
+      }
+    }
+  },
+  {
+    id: "walkin-optional-labels",
+    name: "Walk-in and edit forms: Email and Phone are both marked (optional), in English and Hmong",
+    fn: async () => {
+      await openAdminBookings();
+      const { win, doc } = getApp();
+      const label = (id) => doc.querySelector(`label[for="${id}"]`).textContent;
+      assert(label('walkin-email') === 'Email (optional)' && label('walkin-phone') === 'Phone (optional)', `Walk-in: ${label('walkin-email')} / ${label('walkin-phone')}`);
+      assert(label('edit-email') === 'Email (optional)' && label('edit-phone') === 'Phone (optional)', "Edit form: the same");
+      win.adminApp.setLanguage('hm');
+      const hm = win.ADMIN_TEXT.hm;
+      assert(label('walkin-phone') === hm.label_phone_optional && label('walkin-email') === hm.label_email_optional && hm.label_phone_optional.endsWith('(yog tsis sau los tau)'),
+        "Hmong marks them the same way");
+      win.adminApp.setLanguage('en');
+    }
+  },
+  // ===========================================================================
+  // PUBLIC PAGE: confirmation, look-up and small fixes
+  // ===========================================================================
+  {
+    id: "zoom-controls-no-overlap-landmarks",
+    name: "Desktop (1280px): the zoom buttons never cover a landmark (dumpster, tents, labels, arrows) or a booth",
+    fn: async () => {
+      iframe.style.width = "1280px";
+      iframe.style.height = "800px";
+      try {
+        await reloadApp();
+        const { win, doc } = getApp();
+        const viewport = doc.getElementById('canvas-viewport');
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const check = (where) => {
+          const controls = doc.querySelector('.zoom-controls').getBoundingClientRect();
+          const view = viewport.getBoundingClientRect();
+          const marks = Array.from(doc.querySelectorAll('g.map-landmark > *, rect.svg-booth'));
+          assert(marks.length > 59, "Landmarks and booths are drawn");
+          marks.forEach(el => {
+            const r = el.getBoundingClientRect();
+            const visible = { left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
+                              top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom) };
+            if (visible.left >= visible.right || visible.top >= visible.bottom) return; // scrolled out of sight
+            const name = el.closest('g.map-landmark') ? `landmark "${el.closest('g.map-landmark').textContent.trim() || el.tagName}"` : `booth ${el.getAttribute('data-booth-id')}`;
+            assert(!overlaps(visible, controls), `[${where}] The zoom buttons cover ${name}`);
+          });
+        };
+        for (const zoomClicks of [0, 2]) {
+          for (let i = 0; i < zoomClicks; i++) doc.getElementById('btn-zoom-in').dispatchEvent(new MouseEvent('click'));
+          viewport.scrollTo(0, 0);
+          await new Promise(r => setTimeout(r, 50));
+          check(`zoom ${win.currentZoom}, top left`);
+          viewport.scrollTo(viewport.scrollWidth, 0);
+          await new Promise(r => setTimeout(r, 50));
+          check(`zoom ${win.currentZoom}, top right`);
+        }
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "booking-confirmation-txid",
+    name: "Booking confirmation (375px): the Transaction ID is big at the top with Copy, 'Keep this ID…', and 'Print or save this confirmation' prints only the confirmation",
+    fn: async () => {
+      iframe.style.width = "375px";
+      iframe.style.height = "667px";
+      try {
+        await reloadApp();
+        const { win, doc } = getApp();
+        fillAndSelect(win, doc, '39');
+        doc.getElementById('btn-demo-pay-paypal').dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('modal-receipt').classList.contains('active'), 3000, "The booking should complete");
+        const saved = await win.store.getBooking('39');
+        const idEl = doc.getElementById('rec-transaction-id');
+        const id = idEl.textContent;
+        assert(id === win.displayReference(saved.transactionId) && id.startsWith('DEMO-'), `The ID shown is the booking's: ${id}`);
+        const box = idEl.closest('.txid-box');
+        assert(box && box === doc.querySelector('.receipt-content').firstElementChild, "The ID box is the first thing in the confirmation");
+        assert(parseFloat(win.getComputedStyle(idEl).fontSize) >= 18, "The ID is big");
+        assert(box.textContent.includes('Keep this ID — you need it to look up your booking.'), "Vendors are told to keep the ID");
+        assert(box.getBoundingClientRect().right <= doc.documentElement.clientWidth, "The ID box fits a 375px screen");
+        const copy = doc.getElementById('btn-copy-txid');
+        assert(copy.textContent === 'Copy' && copy.getAttribute('aria-label') === 'Copy the Transaction ID' && copy.getBoundingClientRect().height >= 44, "A Copy button, easy to tap");
+
+        // Copy: to the clipboard, or (if the browser refuses) the ID is selected
+        let copied = null;
+        Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: (text) => { copied = text; return Promise.resolve(); } } });
+        copy.dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('rec-txid-copied').textContent === 'Copied.', 2000, "Copy should say Copied.");
+        assert(copied === id, `The ID is copied: ${copied}`);
+        Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('not allowed')) } });
+        copy.dispatchEvent(new MouseEvent('click'));
+        await waitFor(() => doc.getElementById('rec-txid-copied').textContent === win.TRANSLATIONS.en.txid_copy_failed, 2000, "A refused copy says so");
+        assert(win.getSelection().toString() === id, "The ID is selected so it can be copied by hand");
+
+        // Print: only the confirmation
+        const print = doc.getElementById('btn-print-receipt');
+        assert(print.textContent === '🖨 Print or save this confirmation', `Print button: ${print.textContent}`);
+        let printedWith = null;
+        win.print = () => { printedWith = doc.body.className; };
+        print.dispatchEvent(new MouseEvent('click'));
+        assert(printedWith && printedWith.includes('print-receipt'), "Printing marks which confirmation is printed");
+        win.dispatchEvent(new Event('afterprint'));
+        assert(!doc.body.classList.contains('print-receipt'), "The mark is removed after printing");
+
+        win.setLanguage('hm');
+        assert(box.textContent.includes(win.TRANSLATIONS.hm.txid_keep_note) && copy.textContent === win.TRANSLATIONS.hm.btn_copy_txid, "The box switches to Hmong");
+        assert(doc.getElementById('rec-txid-copied').textContent === win.TRANSLATIONS.hm.txid_copy_failed, "The copy message switches too");
+        win.setLanguage('en');
+        assert(await win.store.findBooking({ email: 'race@example.com', transactionId: id }), "The ID shown finds the booking");
+      } finally {
+        iframe.style.width = "100%";
+        iframe.style.height = "100%";
+      }
+    }
+  },
+  {
+    id: "balance-confirmation-txid",
+    name: "Balance payment confirmation: shows the new Transaction ID with Copy, what was paid, and 'Print or save this confirmation' (print styles show only it)",
+    fn: async () => {
+      const { win, doc } = getApp();
+      await win.store.addBooking(rawBooking('16', 'Food', { name: 'Neng Her', email: 'neng@example.com', business: 'Her Kitchen',
+        payments: [rawPayment(1000, 'paypal', 'demo-paypal:DEMO-BALTEST1')] }));
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      doc.getElementById('input-lookup-email').value = 'neng@example.com';
+      doc.getElementById('input-lookup-txid').value = 'DEMO-BALTEST1';
+      doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "Lookup did not find the deposit booking");
+      doc.getElementById('btn-demo-pay-paypal-balance').dispatchEvent(new MouseEvent('click'));
+      await waitFor(() => doc.getElementById('lookup-success').style.display === 'block', 3000, "Balance payment did not finish");
+      const saved = await win.store.getBooking('16');
+      const newId = win.displayReference(saved.payments[1].txId);
+      const success = doc.getElementById('lookup-success');
+      assert(doc.getElementById('balance-transaction-id').textContent === newId && newId !== 'DEMO-BALTEST1', `The new ID is shown: ${doc.getElementById('balance-transaction-id').textContent}`);
+      assert(doc.getElementById('balance-paid-now').textContent === '$500' && doc.getElementById('balance-booth').textContent === '#16' &&
+             doc.getElementById('balance-business').textContent === 'Her Kitchen', "What was paid is shown");
+      assert(success.textContent.includes('Keep this ID') && !success.textContent.includes('**'), "Keep-this-ID note, and no stray ** marks");
+      assert(isShown(doc.getElementById('btn-copy-balance-txid')), "A Copy button");
+      let printedWith = null;
+      win.print = () => { printedWith = doc.body.className; };
+      doc.getElementById('btn-print-balance').dispatchEvent(new MouseEvent('click'));
+      assert(printedWith && printedWith.includes('print-balance'), "Printing marks the balance confirmation");
+      win.dispatchEvent(new Event('afterprint'));
+
+      // The print styles show only the confirmation, without buttons
+      const printRules = [];
+      Array.from(doc.styleSheets).filter(sheet => (sheet.href || '').includes('styles.css')).forEach(sheet => Array.from(sheet.cssRules).forEach(rule => {
+        if (rule.media && rule.media.mediaText === 'print') Array.from(rule.cssRules).forEach(r => printRules.push(r.cssText));
+      }));
+      const printCss = printRules.join('\n');
+      assert(/body\.print-balance[^{]*#lookup-success[^{]*\{[^}]*visibility: visible/.test(printCss), "Printing a balance shows the confirmation");
+      assert(/\.txid-copy[^{]*\{[^}]*display: none/.test(printCss), "The Copy and Print buttons are not printed");
+      assert(await win.store.findBooking({ email: 'neng@example.com', transactionId: newId }), "The new ID finds the booking too");
+    }
+  },
+  {
+    id: "lookup-forgiving",
+    name: "Look up by contact details is forgiving: email any case with spaces, name any case with extra spaces, phone by digits (with or without +1)",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const match = win.store.matchesQuery;
+      const booking = { email: 'Mai@Example.com', name: 'Mai Vang', phone: '(479) 555-0101', transactionId: 'demo-paypal:DEMO-ABCD2345' };
+      assert(match(booking, { email: '  MAI@example.COM ', name: '  mai   VANG ', phone: '479-555-0101' }), "Email and name: any case, extra spaces");
+      assert(match({ ...booking, name: 'Mai  Vang ' }, { email: 'mai@example.com', name: 'mai vang', phone: '4795550101' }), "Extra spaces saved in the booking don't matter either");
+      assert(match(booking, { email: 'mai@example.com', name: 'Mai Vang', phone: '+1 (479) 555-0101' }), "A +1 in front of the phone number is fine");
+      assert(!match(booking, { email: 'mai@example.com', name: 'Mai Vang', phone: '479-555-0102' }), "A different phone number does not match");
+      assert(!match(booking, { email: 'mai@example.com', name: 'Pa Lee', phone: '479-555-0101' }), "A different name does not match");
+
+      // Through the page
+      await win.store.addBooking(rawBooking('16', 'Food', { name: 'Neng Her', email: 'neng@example.com', phone: '479-555-0199',
+        payments: [rawPayment(1000, 'paypal', 'demo-paypal:DEMO-FORGIVE1')] }));
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      win.switchLookupTab('details');
+      doc.getElementById('input-lookup-email').value = ' NENG@Example.com ';
+      doc.getElementById('input-lookup-name').value = '  neng    HER ';
+      doc.getElementById('input-lookup-phone').value = '+1 479.555.0199';
+      doc.getElementById('form-lookup').dispatchEvent(new Event('submit', { cancelable: true }));
+      await waitFor(() => doc.getElementById('lookup-results').style.display === 'flex', 3000, "The booking should be found");
+    }
+  },
+  {
+    id: "public-small-fixes",
+    name: "Public page: 'Search Reservation' looks like the other primary buttons; the empty checkout hint names no colours; the subtitle hides once a booth is chosen",
+    fn: async () => {
+      const { win, doc } = getApp();
+      const search = win.getComputedStyle(doc.getElementById('btn-lookup-search'));
+      const directions = win.getComputedStyle(doc.getElementById('btn-directions'));
+      assert(search.backgroundColor === 'rgb(37, 99, 235)' && search.color === 'rgb(255, 255, 255)', `Search Reservation is a blue primary button: ${search.backgroundColor} / ${search.color}`);
+      assert(directions.backgroundColor === search.backgroundColor, "Same look as Get Directions");
+      doc.getElementById('link-lookup-booking').dispatchEvent(new MouseEvent('click'));
+      assert(doc.getElementById('btn-lookup-search').getBoundingClientRect().height >= 44, "Easy to tap");
+      doc.getElementById('btn-lookup-close').dispatchEvent(new MouseEvent('click'));
+
+      const colourWords = /white|peach|green|blue|grey|gray|red|yellow|orange|purple|pink|xim/i;
+      ['en', 'hm'].forEach(lang => {
+        const hint = win.TRANSLATIONS[lang].checkout_empty_hint;
+        assert(!colourWords.test(hint), `The ${lang} hint must not name colours (they come from the settings): ${hint}`);
+      });
+      const subtitle = doc.getElementById('checkout-subtitle');
+      assert(isShown(subtitle), "Before choosing, the subtitle says what to do");
+      doc.querySelector('rect.svg-booth[data-booth-id="39"]').dispatchEvent(new MouseEvent('click'));
+      assert(!isShown(subtitle), "After choosing a booth the subtitle is hidden");
+    }
   }
 ];
 
@@ -4056,12 +4631,13 @@ function initUI() {
     card.id = `tc-${tc.id}`;
     card.innerHTML = `
       <div class="test-header">
-        <span class="test-name">${tc.name}</span>
+        <span class="test-name"></span>
         <span class="test-badge badge-pending" id="badge-${tc.id}">Pending</span>
       </div>
       <div class="test-error" id="err-${tc.id}"></div>
       <span class="test-time" id="time-${tc.id}">-- ms</span>
     `;
+    card.querySelector('.test-name').textContent = tc.name; // plain text: test names may mention web code like <img>
     listContainer.appendChild(card);
   });
 }
@@ -4158,7 +4734,7 @@ window.addEventListener('load', () => {
     runBtn.disabled = true;
     runBtn.style.opacity = '0.5';
     runBtn.style.cursor = 'not-allowed';
-    runBtn.title = 'Please use the local server http://localhost:8080/tests.html to run tests.';
+    runBtn.title = 'Double-click run-tests.bat (Windows) or run-tests.command (Mac) to run the tests.';
   } else {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('auto') === 'true') {

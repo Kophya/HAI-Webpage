@@ -47,7 +47,8 @@ jobs:
           rsync -a ./ _site/ \
             --exclude '.git' --exclude '.github' --exclude '.claude' \
             --exclude '_site' --exclude 'docs' --exclude 'Documents' \
-            --exclude '*.py' --exclude '*.md' --exclude '.gitignore'
+            --exclude '*.py' --exclude '*.md' --exclude '.gitignore' \
+            --exclude 'run-tests.bat' --exclude 'run-tests.command'
           touch _site/.nojekyll
           ls -la _site
       - uses: actions/configure-pages@v5

@@ -68,7 +68,7 @@ const TRANSLATIONS = {
     // Sidebar/Checkout
     sidebar_title: "Reserve Spot",
     sidebar_subtitle: "Select an available booth on the layout to begin",
-    checkout_empty_hint: "Click on any light-colored booth (white, peach, green, blue) on the floor map to configure your registration.",
+    checkout_empty_hint: "Click any open booth on the map to start your booking.",
     label_selected_booth: "Selected Booth",
     label_category: "Category",
     label_dimensions: "Dimensions",
@@ -137,8 +137,17 @@ const TRANSLATIONS = {
     receipt_label_txid: "Transaction ID",
     receipt_label_date: "Date & Time",
     receipt_label_amount_paid: "Amount Paid",
-    btn_print_receipt: "🖨 Print / Save PDF",
+    btn_print_receipt: "🖨 Print or save this confirmation",
+    txid_your_id: "Your Transaction ID",
+    txid_keep_note: "Keep this ID — you need it to look up your booking.",
+    btn_copy_txid: "Copy",
+    aria_copy_txid: "Copy the Transaction ID",
+    txid_copied: "Copied.",
+    txid_copy_failed: "Could not copy. The ID is selected: copy it by hand.",
+    balance_paid_now: "Paid now",
     btn_close: "Close",
+    btn_cancel: "Cancel",
+    btn_fix_fields: "Back to the form",
     
     // Lookup Modal
     lookup_title: "Look Up Reservation",
@@ -164,7 +173,7 @@ const TRANSLATIONS = {
     lookup_balance_note: "You previously paid the deposit. The remaining registration balance must be paid to secure your reserved booth.",
     lookup_label_payment_method: "Select Payment Method",
     lookup_success_title: "Payment Successful!",
-    lookup_success_msg: "Your remaining balance has been paid in full and your reservation has been updated to **Fully Paid**. Thank you!",
+    lookup_success_msg: "Your remaining balance has been paid in full. Your booking is now fully paid. Thank you!",
     btn_lookup_close: "Close",
     
     // Map labels
@@ -211,7 +220,7 @@ const TRANSLATIONS = {
     // Sidebar/Checkout
     sidebar_title: "Ceev Ib Qho Chaw",
     sidebar_subtitle: "Xaiv ib lub chaw dawb hauv daim duab mus pib",
-    checkout_empty_hint: "Nyem rau ntawm lub chaw dawb (xim dawb, xim duav, xim ntsuab, xim xiav) hauv daim duab mus sau npe ceev chaw.",
+    checkout_empty_hint: "Nyem rau ib lub chaw uas tseem khoob hauv daim duab mus pib ceev chaw.",
     label_selected_booth: "Lub Chaw Xaiv Tseg",
     label_category: "Hom Chaw",
     label_dimensions: "Qhov Loj (Ntsuas)",
@@ -280,8 +289,17 @@ const TRANSLATIONS = {
     receipt_label_txid: "Tus ID Them Nyiaj",
     receipt_label_date: "Hnub & Sij Hawm",
     receipt_label_amount_paid: "Tus Nyiaj Them Lawm",
-    btn_print_receipt: "🖨 Luam Ntawv / Khaws PDF",
+    btn_print_receipt: "🖨 Luam ntawv lossis khaws daim ntawv lees paub no",
+    txid_your_id: "Koj Tus ID Them Nyiaj",
+    txid_keep_note: "Khaws tus ID no cia — koj yuav tsum siv nws thaum nrhiav koj qhov ceev chaw.",
+    btn_copy_txid: "Theej",
+    aria_copy_txid: "Theej tus ID them nyiaj",
+    txid_copied: "Theej lawm.",
+    txid_copy_failed: "Theej tsis tau. Tus ID raug xaiv lawm: koj theej nws koj tus kheej.",
+    balance_paid_now: "Them tam sim no",
     btn_close: "Kaw",
+    btn_cancel: "Tso tseg",
+    btn_fix_fields: "Rov qab mus rau daim ntawv",
     
     // Lookup Modal
     lookup_title: "Nrhiav Kev Ceev Chaw",
@@ -307,7 +325,7 @@ const TRANSLATIONS = {
     lookup_balance_note: "Koj tau them qhov ceev (deposit) ua ntej lawm. Koj yuav tsum them tus nqi tshuav kom tiav thiaj ceev tau koj lub booth.",
     lookup_label_payment_method: "Xaiv Cov Kev Them Nyiaj",
     lookup_success_title: "Them Nyiaj Tau Lawm!",
-    lookup_success_msg: "Koj cov nyiaj tshuav tau them tiav lawm thiab koj qhov chaw ceev tau hloov mus rau **Them Tag Nrho Lawm**. Ua tsaug ntau!",
+    lookup_success_msg: "Koj cov nyiaj tshuav tau them tiav lawm. Koj qhov chaw ceev twb them tag nrho lawm. Ua tsaug ntau!",
     btn_lookup_close: "Kaw",
     
     // Map labels
@@ -761,7 +779,13 @@ async function loadReservations() {
 // Reset button: forget bookings kept in this browser (demo bookings, or the
 // live-mode offline copy) and reload them
 elements.btnResetCache.addEventListener('click', async () => {
-  if (confirm(t('confirm_reset_demo'))) {
+  const yes = await confirmDialog({
+    title: t('confirm_reset_demo'),
+    confirmText: t('title_reset'),
+    cancelText: t('btn_cancel'),
+    danger: true
+  });
+  if (yes) {
     await store.resetLocalBookings();
     selectedBooth = null;
     updateCheckoutPanel();
@@ -880,6 +904,8 @@ function scrollCheckoutIntoView() {
 }
 
 function updateCheckoutPanel() {
+  // "Select an available booth…" is only needed until a booth is chosen
+  document.getElementById('checkout-subtitle').hidden = !!selectedBooth;
   if (!selectedBooth) {
     elements.checkoutEmpty.style.display = "flex";
     elements.checkoutActive.style.display = "none";
@@ -993,9 +1019,12 @@ function setupEventListeners() {
     }
   });
 
-  // Receipt printing
-  elements.btnPrintReceipt.addEventListener('click', () => {
-    window.print();
+  // "Print or save this confirmation" (the print styles show only the
+  // confirmation) and the "Copy" buttons next to Transaction IDs
+  elements.btnPrintReceipt.addEventListener('click', () => printConfirmation('receipt'));
+  document.getElementById('btn-print-balance').addEventListener('click', () => printConfirmation('balance'));
+  document.querySelectorAll('[data-copy-from]').forEach(button => {
+    button.addEventListener('click', () => copyTransactionId(button));
   });
 
   // Close Receipt Modal
@@ -1165,7 +1194,7 @@ function setupEventListeners() {
         const txid = inputLookupTxid.value.trim();
         performLookup(email, txid);
       } else {
-        const name = document.getElementById('input-lookup-name').value.trim();
+        const name = document.getElementById('input-lookup-name').value.trim().replace(/\s+/g, ' ');
         const phone = document.getElementById('input-lookup-phone').value.trim();
         performLookup(email, null, name, phone);
       }
@@ -1234,7 +1263,12 @@ function renderCheckoutPayment(price, description) {
     validate: () => {
       const validation = validateForm();
       if (!validation.valid) {
-        alert(t('alert_correct_fields') + "\n\n- " + validation.errors.join("\n- "));
+        confirmDialog({
+          title: t('alert_correct_fields'),
+          message: validation.errors.map(error => `- ${error}`).join('\n'),
+          confirmText: t('btn_fix_fields'),
+          cancelText: null
+        });
       }
       return validation.valid;
     },
@@ -1412,6 +1446,7 @@ async function completeBooking(transactionId, checkout) {
   elements.recPaymentMethod.setAttribute('data-txid-method', saved.transactionId);
   elements.recPaymentMethod.textContent = getPaymentMethodFromTxId(saved.transactionId);
   elements.recTransactionId.textContent = payments.displayTxId(saved.transactionId);
+  clearCopyStatus('rec-txid-copied');
   elements.recDate.textContent = saved.date;
   elements.recTotalPaid.textContent = formatMoney(checkout.amount);
 
@@ -1420,6 +1455,42 @@ async function completeBooking(transactionId, checkout) {
   
   // Show Modal receipt
   elements.modalReceipt.classList.add('active');
+}
+
+// --- CONFIRMATION: COPY THE TRANSACTION ID, PRINT ---
+// "Copy" puts the Transaction ID shown next to the button on the clipboard
+// and says "Copied." If the browser does not allow that, the ID is
+// selected so the vendor can copy it by hand.
+async function copyTransactionId(button) {
+  const idEl = document.getElementById(button.getAttribute('data-copy-from'));
+  const status = document.getElementById(button.getAttribute('data-copy-status'));
+  const text = idEl.textContent.trim();
+  try {
+    await navigator.clipboard.writeText(text);
+    setTranslatedText(status, 'txid_copied');
+  } catch (err) {
+    const range = document.createRange();
+    range.selectNodeContents(idEl);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    setTranslatedText(status, 'txid_copy_failed');
+  }
+}
+
+// Empty the "Copied." line (also for the next language switch)
+function clearCopyStatus(id) {
+  const status = document.getElementById(id);
+  setTranslatedText(status, null);
+  status.textContent = '';
+}
+
+// Print only the confirmation ('receipt' after booking, 'balance' after a
+// balance payment). styles.css (@media print) hides everything else.
+function printConfirmation(kind) {
+  document.body.classList.add(`print-${kind}`);
+  window.addEventListener('afterprint', () => document.body.classList.remove(`print-${kind}`), { once: true });
+  window.print();
 }
 
 // --- RESERVATION LOOKUP & BALANCE PAYMENT FLOW ---
@@ -1547,6 +1618,13 @@ async function completeBalancePayment(booking, balanceDue, balanceTxId) {
   }
   balanceInProgress = false;
 
+  // Fill in the confirmation: what was paid and the new Transaction ID
+  document.getElementById('balance-business').textContent = booking.business || '--';
+  document.getElementById('balance-booth').textContent = `#${boothLabel(booking.boothId)}`;
+  document.getElementById('balance-paid-now').textContent = formatMoney(balanceDue);
+  document.getElementById('balance-transaction-id').textContent = payments.displayTxId(balanceTxId);
+  clearCopyStatus('balance-txid-copied');
+
   // Redraw map with updated status
   renderMap();
 
@@ -1608,6 +1686,7 @@ Object.defineProperty(window, 'currentLang', {
 });
 
 window.switchLookupTab = switchLookupTab;
+window.printConfirmation = printConfirmation;
 window.getPaymentMethodFromTxId = getPaymentMethodFromTxId;
 
 Object.defineProperty(window, 'activeLookupTab', {

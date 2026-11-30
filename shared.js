@@ -279,3 +279,83 @@ function fillText(text, values) {
     (result, key) => result.split(`{${key}}`).join(String(values[key] ?? '')),
     String(text ?? ''));
 }
+
+// --- ASKING BEFORE AN ACTION (in-page dialog) ---
+// Use this instead of the browser's confirm() and alert() boxes, which
+// cannot be translated or styled and only say "OK" / "Cancel".
+//
+//   const yes = await confirmDialog({
+//     title: 'Delete booth 12?',             // short question (required)
+//     message: 'It is removed from the map.', // more detail (optional)
+//     confirmText: 'Delete booth 12',         // name the action, never "OK"
+//     cancelText: 'Cancel',                   // null = only one button
+//     danger: true                            // red button for things that remove data
+//   });
+//
+// Gives true when the action button is pressed, false for Cancel, Escape
+// or a click outside the box. While it is open, the rest of the page cannot
+// be used (keyboard focus stays in the dialog); afterwards the keyboard goes
+// back to the button that opened it. Texts are shown as plain text, never
+// as HTML. Without a cancelText the dialog is a message with one button.
+const DIALOG_CANCEL_TEXT = { en: 'Cancel', hm: 'Tso tseg' };
+let openDialogAnswer = null; // answers the open dialog (only one at a time)
+
+function confirmDialog(options) {
+  const opts = options || {};
+  if (openDialogAnswer) openDialogAnswer(false);
+  const lang = document.documentElement.lang === 'hmn' ? 'hm' : 'en';
+  const trigger = document.activeElement;
+  const parts = buildDialog(opts, lang);
+  document.body.appendChild(parts.dialog);
+  return new Promise((resolve) => {
+    const answer = (value) => {
+      if (openDialogAnswer !== answer) return;
+      openDialogAnswer = null;
+      if (parts.dialog.open) parts.dialog.close();
+      parts.dialog.remove();
+      if (trigger && trigger.focus && document.contains(trigger)) trigger.focus();
+      resolve(value);
+    };
+    openDialogAnswer = answer;
+    parts.confirm.addEventListener('click', () => answer(true));
+    if (parts.cancel) parts.cancel.addEventListener('click', () => answer(false));
+    // Escape: the browser sends "cancel"
+    parts.dialog.addEventListener('cancel', (event) => { event.preventDefault(); answer(false); });
+    // ...and the page's own Escape handlers (closing panels) do not hear it
+    parts.dialog.addEventListener('keydown', (event) => { if (event.key === 'Escape') event.stopPropagation(); });
+    // A click on the dark area around the box
+    parts.dialog.addEventListener('click', (event) => { if (event.target === parts.dialog) answer(false); });
+    parts.dialog.showModal();
+    (opts.danger && parts.cancel ? parts.cancel : parts.confirm).focus();
+  });
+}
+
+// The dialog's elements: title, message, then the buttons (Cancel first)
+function buildDialog(opts, lang) {
+  const dialog = makeEl('dialog', 'confirm-dialog');
+  dialog.id = 'confirm-dialog';
+  dialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
+  const title = makeEl('h2', 'confirm-dialog-title', opts.title || '');
+  title.id = 'confirm-dialog-title';
+  dialog.appendChild(title);
+  if (opts.message) {
+    const message = makeEl('p', 'confirm-dialog-message', opts.message);
+    message.id = 'confirm-dialog-message';
+    dialog.setAttribute('aria-describedby', message.id);
+    dialog.appendChild(message);
+  }
+  const buttons = makeEl('div', 'confirm-dialog-buttons');
+  let cancel = null;
+  if (opts.cancelText !== null) {
+    cancel = makeEl('button', 'confirm-dialog-cancel', opts.cancelText || DIALOG_CANCEL_TEXT[lang]);
+    cancel.type = 'button';
+    cancel.id = 'confirm-dialog-cancel';
+    buttons.appendChild(cancel);
+  }
+  const confirm = makeEl('button', `confirm-dialog-confirm${opts.danger ? ' confirm-dialog-danger' : ''}`, opts.confirmText || opts.title || '');
+  confirm.type = 'button';
+  confirm.id = 'confirm-dialog-confirm';
+  buttons.appendChild(confirm);
+  dialog.appendChild(buttons);
+  return { dialog, confirm, cancel };
+}

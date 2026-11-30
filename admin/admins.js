@@ -54,7 +54,14 @@
 
   async function removeAdmin(email) {
     app.hideMessage('admins-message');
-    if (!window.confirm(app.t('confirm_remove_admin', { email: email }))) return;
+    const yes = await confirmDialog({
+      title: app.t('confirm_remove_admin', { email: email }),
+      message: app.t('confirm_remove_admin_detail'),
+      confirmText: app.t('btn_remove_admin_named', { email: email }),
+      cancelText: app.t('btn_cancel'),
+      danger: true
+    });
+    if (!yes) return;
     try {
       await auth.removeAdmin(email);
       app.showMessage('admins-message', 'admin_removed', { email: email }, 'success');

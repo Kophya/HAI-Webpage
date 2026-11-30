@@ -36,7 +36,8 @@
     pay_demo_card_amount: 'Pay {amount} – Card (demo)',
     pay_processing: 'Processing...',
     payment_sdk_failed: 'PayPal could not be loaded. Please check your internet connection and try again.',
-    alert_paypal_error: 'PayPal could not complete the payment. Please try again.'
+    alert_paypal_error: 'PayPal could not complete the payment. Please try again.',
+    btn_close: 'Close'
   };
 
   // --- TRANSACTION IDS ---
@@ -197,7 +198,7 @@
         },
         onError: function (err) {
           console.error("PayPal integration error: ", err);
-          alert(textFor(options, 'alert_paypal_error'));
+          confirmDialog({ title: textFor(options, 'alert_paypal_error'), confirmText: textFor(options, 'btn_close'), cancelText: null });
           if (options.onCancel) options.onCancel(context);
         }
       }).render(container);

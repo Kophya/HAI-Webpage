@@ -104,8 +104,9 @@
             <h2 data-i18n="tab_bookings">Bookings</h2>
             <div class="button-row" id="bookings-actions">
               <button class="btn-primary-admin" id="btn-add-walkin" type="button" data-i18n="btn_add_walkin">+ Add walk-in booking</button>
-              <button class="btn-secondary" id="btn-export-csv" type="button" data-i18n="btn_export_csv">Export to Excel (CSV)</button>
-              <button class="btn-secondary" id="btn-export-payments" type="button" data-i18n="btn_export_payments">Export payments (CSV)</button>
+              <button class="btn-secondary" id="btn-export-csv" type="button">Export what's shown (CSV)</button>
+              <button class="btn-secondary" id="btn-export-all" type="button" data-i18n="btn_export_all">Export all bookings (CSV)</button>
+              <button class="btn-secondary" id="btn-export-payments" type="button" data-i18n="btn_export_payments">Export all payments (CSV)</button>
             </div>
           </div>
           <p class="muted" data-i18n="receipts_hint">Receipts are opened from a booking.</p>
@@ -203,7 +204,7 @@
               <button class="btn-danger" id="btn-map-discard" type="button" data-i18n="btn_discard">Discard changes</button>
             </div>
           </div>
-          <p class="note-box note-strong" id="map-draft-note" data-i18n="map_draft_note">Changes are a draft until you press Publish.</p>
+          <p class="note-box note-strong" id="map-draft-note" data-i18n="map_draft_note" hidden>Changes are a draft until you press Publish.</p>
           <p class="muted" id="map-intro" data-i18n="map_intro">Drag a booth to move it.</p>
           <p class="note-box" id="map-small-screen" data-i18n="map_small_screen" hidden>The map editor needs a bigger screen.</p>
           <p class="note-box" id="map-staff-note" data-i18n="map_staff_note" hidden>Only owners can change the map.</p>
@@ -372,9 +373,9 @@
               <button class="btn-primary-admin" id="btn-add-type" type="button" data-i18n="btn_add_type" hidden>+ Add booth type</button>
             </div>
           </div>
-          <p class="note-box note-strong" id="types-live-note" data-i18n="types_live_note">Saving here changes the live website straight away. New prices apply to new bookings only.</p>
+          <p class="note-box note-strong" id="types-live-note" data-i18n="types_live_note" hidden>Saving here changes the live website straight away. New prices apply to new bookings only.</p>
           <p class="muted" data-i18n="types_intro">Each booth on the map has a booth type.</p>
-          <p class="muted" id="types-staff-note" data-i18n="types_staff_note" hidden>Only owners can change booth types.</p>
+          <p class="note-box" id="types-staff-note" data-i18n="types_staff_note" hidden>Only owners can change booth types.</p>
           <p class="form-message" id="types-message" role="alert" hidden></p>
           <div class="table-scroll">
             <table class="data-table types-table">
@@ -555,12 +556,13 @@
                 <input id="event-contact-phone" type="tel" maxlength="200" autocomplete="off">
                 <p class="field-error" id="event-contact-phone-error" hidden></p>
               </div>
-              </div>
+              <!-- "Vendors will not see a way to contact you" (event-details.js) -->
+              <div class="checks-box" id="event-contact-checks" hidden></div>
             </fieldset>
             <div class="checks-box" id="event-checks" hidden></div>
             <div class="button-row">
               <button class="btn-primary-admin" id="btn-save-event" type="submit" data-i18n="btn_save_event">Save event details</button>
-              <p class="save-live-note" id="event-live-note" data-i18n="event_live_note">Saving here changes the live website straight away.</p>
+              <p class="save-live-note" id="event-live-note" data-i18n="event_live_note" hidden>Saving here changes the live website straight away.</p>
             </div>
           </form>
         </div>
@@ -574,10 +576,24 @@
           </div>
           <div class="detail-block" id="backup-restore" hidden>
             <h3 data-i18n="backup_restore_title">Restore settings backup (owners only)</h3>
-            <p class="muted" data-i18n="backup_restore_intro">Choose a backup file. It is checked first, and you are asked before the current settings are replaced.</p>
-            <div class="field">
-              <label for="backup-file" data-i18n="label_backup_file">Backup file (.json)</label>
-              <input id="backup-file" type="file" accept=".json,application/json">
+            <p class="muted" data-i18n="backup_restore_intro">Choose a backup file. You see what is in it first; nothing changes until you press "Restore this backup".</p>
+            <!-- The browser's own file box is hidden (its "Browse…" text can't be
+                 translated); the label below is the button people see. The input
+                 itself still gets keyboard focus and is read by screen readers. -->
+            <div class="file-choose">
+              <input id="backup-file" class="file-input-hidden" type="file" accept=".json,application/json">
+              <label for="backup-file" class="btn-secondary file-button" id="backup-file-button" data-i18n="btn_choose_backup">Choose backup file…</label>
+            </div>
+            <!-- What is in the chosen file (filled in by export.js) -->
+            <div class="backup-preview" id="backup-preview" hidden>
+              <h4 data-i18n="backup_preview_title">This backup contains</h4>
+              <dl class="detail-summary" id="backup-summary"></dl>
+              <div class="checks-box" id="backup-warnings" hidden></div>
+              <p class="note-box note-strong" data-i18n="backup_preview_note">Restoring replaces the booth types, prices, booth map and event details on the live website.</p>
+              <div class="button-row">
+                <button class="btn-primary-admin" id="btn-backup-restore" type="button" data-i18n="btn_restore_backup">Restore this backup</button>
+                <button class="btn-secondary" id="btn-backup-cancel" type="button" data-i18n="btn_cancel">Cancel</button>
+              </div>
             </div>
           </div>
           <p class="form-message" id="backup-message" role="alert" hidden></p>
@@ -749,12 +765,12 @@
               <p class="field-error" id="edit-business-error" hidden></p>
             </div>
             <div class="field">
-              <label for="edit-email" data-i18n="label_email">Email</label>
+              <label for="edit-email" data-i18n="label_email_optional">Email (optional)</label>
               <input id="edit-email" type="email" maxlength="254" autocomplete="off">
               <p class="field-error" id="edit-email-error" hidden></p>
             </div>
             <div class="field">
-              <label for="edit-phone" data-i18n="label_phone">Phone</label>
+              <label for="edit-phone" data-i18n="label_phone_optional">Phone (optional)</label>
               <input id="edit-phone" type="tel" maxlength="30" autocomplete="off">
               <p class="field-error" id="edit-phone-error" hidden></p>
             </div>
@@ -808,7 +824,7 @@
               <p class="field-error" id="walkin-email-error" hidden></p>
             </div>
             <div class="field">
-              <label for="walkin-phone" data-i18n="label_phone">Phone</label>
+              <label for="walkin-phone" data-i18n="label_phone_optional">Phone (optional)</label>
               <input id="walkin-phone" type="tel" maxlength="30" autocomplete="off">
               <p class="field-error" id="walkin-phone-error" hidden></p>
             </div>

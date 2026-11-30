@@ -350,10 +350,10 @@ header {
 /* Scrollable Viewport inside the white card */
 .map-viewport {
   position: absolute;
-  top: 0;
+  top: 64px; /* below the zoom buttons' strip */
   left: 0;
   width: 100%;
-  height: 100%;
+  height: calc(100% - 64px);
   overflow: auto; /* Scrollable viewport for the zoomed canvas */
   display: flex;
   cursor: grab;
@@ -1123,18 +1123,21 @@ body.payment-processing .svg-booth {
   50% { transform: translateY(-6px); }
 }
 
-/* --- FLOATING ZOOM CONTROLS --- */
+/* --- ZOOM CONTROLS ---
+   The zoom buttons get their own strip at the top of the map frame, and
+   the scrollable map (.map-viewport) starts below it, so the buttons never
+   cover a booth or a landmark (dumpster, tents, labels), at any screen size. */
 .zoom-controls {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  top: 6px;
+  right: 6px;
   background: rgba(255, 255, 255, 0.95);
   border: 2px solid var(--border-color);
   border-radius: var(--border-radius-md);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 4px 8px;
   z-index: 10;
   box-shadow: 0 10px 20px -5px rgba(0, 0, 0, 0.1);
   pointer-events: auto; /* Ensure zoom buttons intercept clicks */
@@ -1189,19 +1192,6 @@ body.payment-processing .svg-booth {
 
 /* --- PHONES: header, legend and buttons fit a 375px screen --- */
 @media (max-width: 768px) {
-  /* Zoom buttons get their own strip at the top of the map frame, and the
-     scrollable map starts below it, so the buttons never cover a booth. */
-  .zoom-controls {
-    top: 6px;
-    right: 6px;
-    padding: 4px 8px;
-  }
-
-  .map-viewport {
-    top: 64px;
-    height: calc(100% - 64px);
-  }
-
   header {
     flex-wrap: wrap;
     padding: 12px 16px;
@@ -1390,4 +1380,241 @@ body.payment-processing .svg-booth {
   color: var(--text-muted);
   display: inline-block;
   padding: 12px 8px;
+}
+
+/* --- ASKING BEFORE AN ACTION (confirmDialog in shared.js) ---
+   One small box in the middle of the screen; the page behind it is dimmed
+   and cannot be used until a button is pressed. Used on every page. */
+.confirm-dialog {
+  margin: auto;
+  width: min(440px, calc(100vw - 32px));
+  border: 2px solid var(--border-color);
+  border-radius: var(--border-radius-lg);
+  padding: 20px;
+  background: #ffffff;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.35);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.confirm-dialog-title {
+  font-size: 1.1rem;
+  margin: 0 0 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-message {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-line; /* keep line breaks in lists of problems */
+  overflow-wrap: anywhere;
+  margin: 0 0 16px 0;
+}
+
+.confirm-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.confirm-dialog-buttons button {
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: var(--border-radius-md);
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-cancel {
+  background: #ffffff;
+  color: var(--text-secondary);
+  border: 2px solid var(--border-color);
+}
+
+.confirm-dialog-confirm {
+  background: #1d4ed8;
+  color: #ffffff;
+  border: 2px solid #1d4ed8;
+}
+
+.confirm-dialog-confirm.confirm-dialog-danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.confirm-dialog-buttons button:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+/* --- PRIMARY BUTTONS (e.g. "Search Reservation", "Get Directions") ---
+   Blue with white text (contrast 5.2:1), at least 44px tall to tap. */
+.btn-primary {
+  background: var(--color-primary-hover);
+  color: #ffffff;
+  border: 2px solid var(--color-primary-hover);
+  padding: 10px 20px;
+  min-height: 44px;
+  border-radius: var(--border-radius-md);
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+}
+
+.btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.btn-primary:focus-visible,
+.txid-copy:focus-visible,
+.receipt-btn-print:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+/* A button as wide as its box */
+.btn-wide {
+  width: 100%;
+  margin-top: 6px;
+}
+
+/* --- TRANSACTION ID ON THE CONFIRMATION ---
+   Big, easy to copy, with a reminder to keep it (vendors need it to look
+   up their booking). Used after booking and after paying a balance. */
+.txid-box {
+  background: #eff6ff;
+  border: 2px solid #1d4ed8;
+  border-radius: var(--border-radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  color: #0f172a;
+  text-align: left;
+}
+
+.txid-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1e3a8a;
+}
+
+.txid-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.txid-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  min-width: 0;
+  user-select: all; /* one tap selects the whole ID */
+}
+
+.txid-copy {
+  min-height: 44px;
+  min-width: 64px;
+  padding: 8px 14px;
+  background: #ffffff;
+  color: #1e3a8a;
+  border: 2px solid #1d4ed8;
+  border-radius: var(--border-radius-md);
+  font-family: var(--font-sans);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.txid-keep {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #1e3a8a;
+  margin: 0;
+}
+
+.txid-copied {
+  font-size: 0.85rem;
+  color: #065f46;
+  margin: 0;
+  min-height: 1em;
+}
+
+/* What was paid, on the balance payment confirmation */
+.balance-summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 10px 0 4px;
+  color: #0f172a;
+}
+
+.balance-summary dt {
+  font-weight: 600;
+}
+
+.balance-summary dd {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+#btn-print-balance {
+  min-height: 44px;
+}
+
+/* --- PRINTING A CONFIRMATION ---
+   "Print or save this confirmation" prints only the confirmation: after
+   booking the receipt (body.print-receipt), after paying a balance the
+   green confirmation (body.print-balance). Buttons are not printed. */
+@media print {
+  .receipt-modal,
+  .receipt-content {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .txid-copy,
+  .txid-copied,
+  #btn-print-balance {
+    display: none !important;
+  }
+
+  body.print-balance .modal-overlay.active .lookup-modal {
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.print-balance .modal-overlay.active .lookup-modal #lookup-success,
+  body.print-balance .modal-overlay.active .lookup-modal #lookup-success * {
+    visibility: visible !important;
+  }
+
+  body.print-balance #lookup-success {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0 !important;
+  }
 }
